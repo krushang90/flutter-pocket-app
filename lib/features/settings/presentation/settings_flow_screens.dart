@@ -8,6 +8,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../../core/widgets/pocket_notice.dart';
 import '../../auth/data/mock_auth.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
@@ -115,7 +116,10 @@ class _NameEditScreenState extends ConsumerState<NameEditScreen> {
         busy: _busy,
         onPressed: () async {
           final name = _name.text.trim();
-          if (name.isEmpty) return;
+          if (name.isEmpty) {
+            showPocketNotice(context, 'Enter your name.');
+            return;
+          }
           setState(() => _busy = true);
           try {
             await ref.read(pocketMemberRepositoryProvider).updateProfile({
@@ -202,6 +206,7 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
           if (_house.text.trim().isEmpty ||
               _city.text.trim().isEmpty ||
               _pin.text.trim().length != 6) {
+            showPocketNotice(context, 'Full address is required.');
             return;
           }
           setState(() => _busy = true);
@@ -284,7 +289,10 @@ class _ChangeMobileScreenState extends ConsumerState<ChangeMobileScreen> {
         label: 'Verify and save',
         onPressed: () {
           if (!_sent) {
-            if (_phone.text.replaceAll(RegExp(r'\D'), '').length != 10) return;
+            if (_phone.text.replaceAll(RegExp(r'\D'), '').length != 10) {
+              showPocketNotice(context, 'Enter a 10-digit mobile number.');
+              return;
+            }
             setState(() => _sent = true);
             return;
           }
@@ -446,7 +454,10 @@ class _DobEditScreenState extends ConsumerState<DobEditScreen> {
         busy: _busy,
         onPressed: () async {
           final iso = parseDobInput(_dob.text);
-          if (iso == null) return;
+          if (iso == null) {
+            showPocketNotice(context, 'Enter a valid date of birth.');
+            return;
+          }
           setState(() => _busy = true);
           try {
             await ref.read(pocketMemberRepositoryProvider).updateProfile({
@@ -618,6 +629,11 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
             final weightRaw = double.tryParse(_weight.text) ?? 0;
             final heightCm = _heightUnit == 'ft' ? heightRaw * 30.48 : heightRaw;
             final weightKg = _weightUnit == 'lb' ? weightRaw / 2.2 : weightRaw;
+            if (heightCm < 80 || weightKg < 20) {
+              if (mounted) setState(() => _busy = false);
+              showPocketNotice(context, 'Check height and weight.');
+              return;
+            }
             await ref.read(pocketMemberRepositoryProvider).updateProfile({
               'height_cm': heightCm,
               'weight_kg': weightKg,

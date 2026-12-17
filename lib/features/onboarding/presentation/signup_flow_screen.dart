@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../../core/widgets/pocket_notice.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
@@ -52,7 +53,7 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
     final draft = ref.read(signupControllerProvider);
     final error = draft.validateCurrent();
     if (error != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error)));
+      showPocketNotice(context, error);
       return;
     }
     if (draft.current == SignupStepId.about && draft.isMinor && !draft.guardianConsent) {
@@ -62,12 +63,9 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
     if (draft.current == SignupStepId.injuries) {
       if (draft.medicalProblems.any((m) => m.toLowerCase() == 'other')) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              "A medical problem asks for your doctor's OK. 'Other' stops here: please consult your doctor.",
-            ),
-          ),
+        showPocketNotice(
+          context,
+          "A medical problem asks for your doctor's OK. 'Other' stops here: please consult your doctor.",
         );
         return;
       }

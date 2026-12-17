@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_logo.dart';
+import '../../../core/widgets/pocket_notice.dart';
 import 'auth_controller.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
@@ -29,6 +30,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final digits = _phone.text.replaceAll(RegExp(r'\D'), '');
     if (digits.length != 10) {
       setState(() => _localError = 'Enter a 10-digit mobile number.');
+      showPocketNotice(context, 'Enter a 10-digit mobile number.');
       return;
     }
     setState(() => _localError = null);

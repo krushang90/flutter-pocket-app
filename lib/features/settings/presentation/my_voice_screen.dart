@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../../core/widgets/pocket_notice.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 
@@ -54,10 +55,12 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
     final message = _message.text.trim();
     if (_topic == null) {
       setState(() => _error = 'Pick a topic');
+      showPocketNotice(context, 'Pick a topic');
       return;
     }
     if (message.isEmpty) {
       setState(() => _error = 'Enter your message');
+      showPocketNotice(context, 'Enter your message');
       return;
     }
     if (message.length > 1000) return;
