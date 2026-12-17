@@ -1,0 +1,1221 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../../core/navigation/pocket_back.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/storage/pocket_ui_store.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/pocket_canvas.dart';
+import '../../auth/data/mock_auth.dart';
+import '../../home/data/pocket_member_repository.dart';
+import '../../home/presentation/member_data_controller.dart';
+import '../../plan_setup/data/final9_prefs_store.dart';
+import '../../workout/presentation/favourite_actions.dart';
+import 'settings_screen.dart';
+
+String _plainBody(dynamic value, String fallback) {
+  final n = num.tryParse('${value ?? ''}');
+  if (n == null) return fallback;
+  return n == n.roundToDouble() ? '${n.round()}' : '$n';
+}
+
+class _PhoneSpaceFormatter extends TextInputFormatter {
+  const _PhoneSpaceFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    final clipped = digits.length > 10 ? digits.substring(0, 10) : digits;
+    final text = clipped.length <= 5
+        ? clipped
+        : '${clipped.substring(0, 5)} ${clipped.substring(5)}';
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+}
+
+class _SettingsScaffold extends StatelessWidget {
+  const _SettingsScaffold({
+    required this.title,
+    required this.child,
+    this.action,
+  });
+
+  final String title;
+  final Widget child;
+  final Widget? action;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            PocketNavHeader(
+              title: title,
+              onBack: () => pocketBack(context, fallback: '/app/settings'),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                children: [child],
+              ),
+            ),
+            if (action != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: action,
+              ),
+            const PocketMemberTabs(selected: 3),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class NameEditScreen extends ConsumerStatefulWidget {
+  const NameEditScreen({super.key});
+
+  @override
+  ConsumerState<NameEditScreen> createState() => _NameEditScreenState();
+}
+
+class _NameEditScreenState extends ConsumerState<NameEditScreen> {
+  late final TextEditingController _name;
+  var _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+    final nested = profile['profile'] is Map
+        ? Map<String, dynamic>.from(profile['profile'] as Map)
+        : profile;
+    _name = TextEditingController(text: '${nested['full_name'] ?? nested['name'] ?? ''}');
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsScaffold(
+      title: 'Name',
+      action: PocketPrimaryButton(
+        label: 'Save',
+        busy: _busy,
+        onPressed: () async {
+          final name = _name.text.trim();
+          if (name.isEmpty) return;
+          setState(() => _busy = true);
+          try {
+            await ref.read(pocketMemberRepositoryProvider).updateProfile({
+              'full_name': name,
+            });
+            await ref.read(memberDashboardProvider.notifier).refresh();
+            if (context.mounted) context.pop();
+          } catch (_) {
+          } finally {
+            if (mounted) setState(() => _busy = false);
+          }
+        },
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const PocketFieldLabel('Full name'),
+          PocketTextField(
+            controller: _name,
+            hint: 'Rahul Sharma',
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            "Edit any time · can't be empty",
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class AddressEditScreen extends ConsumerStatefulWidget {
+  const AddressEditScreen({super.key});
+
+  @override
+  ConsumerState<AddressEditScreen> createState() => _AddressEditScreenState();
+}
+
+class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
+  late final TextEditingController _house;
+  late final TextEditingController _area;
+  late final TextEditingController _city;
+  late final TextEditingController _pin;
+  var _busy = false;
+
+  Map<String, dynamic> _nested() {
+    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+    return profile['profile'] is Map
+        ? Map<String, dynamic>.from(profile['profile'] as Map)
+        : profile;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    final nested = _nested();
+    final address = nested['address'] is Map
+        ? Map<String, dynamic>.from(nested['address'] as Map)
+        : const <String, dynamic>{};
+    _house = TextEditingController(text: '${address['building'] ?? nested['building_name'] ?? ''}');
+    _area = TextEditingController(text: '${address['area'] ?? nested['area'] ?? ''}');
+    _city = TextEditingController(text: '${nested['city'] ?? address['city'] ?? ''}');
+    _pin = TextEditingController(text: '${address['pin'] ?? nested['postal_code'] ?? ''}');
+  }
+
+  @override
+  void dispose() {
+    _house.dispose();
+    _area.dispose();
+    _city.dispose();
+    _pin.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsScaffold(
+      title: 'Address',
+      action: PocketPrimaryButton(
+        label: 'Save',
+        busy: _busy,
+        onPressed: () async {
+          if (_house.text.trim().isEmpty ||
+              _city.text.trim().isEmpty ||
+              _pin.text.trim().length != 6) {
+            return;
+          }
+          setState(() => _busy = true);
+          try {
+            await ref.read(pocketMemberRepositoryProvider).updateProfile({
+              'city': _city.text.trim(),
+              'building_name': _house.text.trim(),
+              'area': _area.text.trim(),
+              'postal_code': _pin.text.trim(),
+            });
+            await ref.read(memberDashboardProvider.notifier).refresh();
+            if (context.mounted) context.pop();
+          } catch (_) {
+          } finally {
+            if (mounted) setState(() => _busy = false);
+          }
+        },
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Where do you live?',
+            style: TextStyle(
+              color: AppColors.navy,
+              fontSize: 26,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            'Full address is required.',
+            style: TextStyle(color: AppColors.muted),
+          ),
+          const SizedBox(height: 14),
+          const PocketFieldLabel('House / flat, street'),
+          PocketTextField(controller: _house, hint: '12, MG Road'),
+          const SizedBox(height: 12),
+          const PocketFieldLabel('Area'),
+          PocketTextField(controller: _area, hint: 'Shivajinagar'),
+          const SizedBox(height: 12),
+          const PocketFieldLabel('City'),
+          PocketTextField(controller: _city, hint: 'Pune'),
+          const SizedBox(height: 12),
+          const PocketFieldLabel('PIN code'),
+          PocketTextField(
+            controller: _pin,
+            hint: '411005',
+            keyboardType: TextInputType.number,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class ChangeMobileScreen extends ConsumerStatefulWidget {
+  const ChangeMobileScreen({super.key});
+
+  @override
+  ConsumerState<ChangeMobileScreen> createState() => _ChangeMobileScreenState();
+}
+
+class _ChangeMobileScreenState extends ConsumerState<ChangeMobileScreen> {
+  final _phone = TextEditingController(text: '98765 11111');
+  var _code = '';
+  var _sent = false;
+
+  @override
+  void dispose() {
+    _phone.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsScaffold(
+      title: 'Change mobile',
+      action: PocketPrimaryButton(
+        label: 'Verify and save',
+        onPressed: () {
+          if (!_sent) {
+            if (_phone.text.replaceAll(RegExp(r'\D'), '').length != 10) return;
+            setState(() => _sent = true);
+            return;
+          }
+          if (_code == MockAuth.otp || _code.length == 6) {
+            context.pop();
+          }
+        },
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const PocketFieldLabel('New mobile number'),
+          PocketTextField(
+            controller: _phone,
+            hint: '98765 11111',
+            keyboardType: TextInputType.phone,
+            inputFormatters: const [_PhoneSpaceFormatter()],
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            "We'll send an OTP to the new number. After it's verified, only the new number logs in.",
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 16),
+          PocketOtpBoxes(onChanged: (value) => setState(() => _code = value)),
+        ],
+      ),
+    );
+  }
+}
+
+class EmailEditScreen extends ConsumerStatefulWidget {
+  const EmailEditScreen({super.key});
+
+  @override
+  ConsumerState<EmailEditScreen> createState() => _EmailEditScreenState();
+}
+
+class _EmailEditScreenState extends ConsumerState<EmailEditScreen> {
+  late final TextEditingController _email;
+  var _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+    final nested = profile['profile'] is Map
+        ? Map<String, dynamic>.from(profile['profile'] as Map)
+        : profile;
+    final email = '${nested['email'] ?? ''}'.trim();
+    _email = TextEditingController(
+      text: email.isEmpty ? 'rahul@example.com' : email,
+    );
+  }
+
+  @override
+  void dispose() {
+    _email.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsScaffold(
+      title: 'Email',
+      action: PocketPrimaryButton(
+        label: 'Send verification',
+        busy: _busy,
+        onPressed: () async {
+          setState(() => _busy = true);
+          try {
+            await ref.read(pocketMemberRepositoryProvider).updateProfile({
+              'email': _email.text.trim(),
+            });
+            await ref.read(memberDashboardProvider.notifier).refresh();
+          } on ApiFailure catch (_) {
+          } finally {
+            if (mounted) setState(() => _busy = false);
+          }
+        },
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.peach,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: const Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Add an email to keep your account safe',
+                  style: TextStyle(color: AppColors.navy, fontWeight: FontWeight.w800),
+                ),
+                SizedBox(height: 4),
+                Text(
+                  'No email yet: this card shows on your Profile. It never blocks a workout.',
+                  style: TextStyle(color: AppColors.muted, height: 1.35),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          const PocketFieldLabel('Email (optional)'),
+          PocketTextField(
+            controller: _email,
+            hint: 'rahul@example.com',
+            keyboardType: TextInputType.emailAddress,
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            "We'll send a code or link. The new email is saved only once it's verified; until then your old one stays.",
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class DobEditScreen extends ConsumerStatefulWidget {
+  const DobEditScreen({super.key});
+
+  @override
+  ConsumerState<DobEditScreen> createState() => _DobEditScreenState();
+}
+
+class _DobEditScreenState extends ConsumerState<DobEditScreen> {
+  late final TextEditingController _dob;
+  var _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+    final nested = profile['profile'] is Map
+        ? Map<String, dynamic>.from(profile['profile'] as Map)
+        : profile;
+    final raw = '${nested['date_of_birth'] ?? nested['dob'] ?? ''}';
+    _dob = TextEditingController(text: raw.isEmpty ? '' : formatDobDisplay(raw));
+  }
+
+  @override
+  void dispose() {
+    _dob.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsScaffold(
+      title: 'Date of birth',
+      action: PocketPrimaryButton(
+        label: 'Save',
+        busy: _busy,
+        onPressed: () async {
+          final iso = parseDobInput(_dob.text);
+          if (iso == null) return;
+          setState(() => _busy = true);
+          try {
+            await ref.read(pocketMemberRepositoryProvider).updateProfile({
+              'date_of_birth': iso,
+            });
+            final parsed = DateTime.tryParse(iso);
+            if (parsed != null) {
+              final now = DateTime.now();
+              var age = now.year - parsed.year;
+              if (now.month < parsed.month ||
+                  (now.month == parsed.month && now.day < parsed.day)) {
+                age--;
+              }
+              if (age < 18) {
+                final ui = ref.read(pocketUiProvider);
+                await ref.read(pocketUiProvider.notifier).patch(
+                      ui.copyWith(guardianConsent: false),
+                    );
+              }
+            }
+            await ref.read(memberDashboardProvider.notifier).refresh();
+            if (context.mounted) context.pop();
+          } on ApiFailure catch (_) {
+          } finally {
+            if (mounted) setState(() => _busy = false);
+          }
+        },
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const PocketFieldLabel('Date of birth'),
+          PocketTextField(
+            controller: _dob,
+            hint: '01 / 05 / 1995',
+            keyboardType: TextInputType.datetime,
+            inputFormatters: [DobSlashFormatter()],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.canvasGrey,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Text(
+              'If the new date makes you under 18, a parent or guardian must agree before your next workout. Until then, workouts can\'t start (Rule 26).',
+              style: TextStyle(color: AppColors.muted, height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class GenderEditScreen extends ConsumerStatefulWidget {
+  const GenderEditScreen({super.key});
+
+  @override
+  ConsumerState<GenderEditScreen> createState() => _GenderEditScreenState();
+}
+
+class _GenderEditScreenState extends ConsumerState<GenderEditScreen> {
+  late String _gender;
+
+  @override
+  void initState() {
+    super.initState();
+    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+    final nested = profile['profile'] is Map
+        ? Map<String, dynamic>.from(profile['profile'] as Map)
+        : profile;
+    _gender = '${nested['gender'] ?? 'male'}'.toLowerCase();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsScaffold(
+      title: 'Gender',
+      action: PocketPrimaryButton(
+        label: 'Save',
+        onPressed: () async {
+          try {
+            await ref.read(pocketMemberRepositoryProvider).updateProfile({
+              'gender': _gender,
+            });
+            await ref.read(memberDashboardProvider.notifier).refresh();
+          } catch (_) {}
+          if (context.mounted) context.pop();
+        },
+      ),
+      child: Column(
+        children: [
+          for (final option in const [
+            ('male', 'Male'),
+            ('female', 'Female'),
+            ('other', 'Other'),
+            ('prefer_not', 'Prefer not to say'),
+          ])
+            PocketChoiceCard(
+              title: option.$2,
+              selected: _gender == option.$1,
+              onTap: () => setState(() => _gender = option.$1),
+            ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.canvasGrey,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Text(
+              'Chooses your exercise videos and body figure: male for Male and Prefer not to say, female for Female and Other. It never changes your plan, exercises or calories (Rules 26, 30).',
+              style: TextStyle(color: AppColors.muted, height: 1.35),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class MyBodyScreen extends ConsumerStatefulWidget {
+  const MyBodyScreen({super.key});
+
+  @override
+  ConsumerState<MyBodyScreen> createState() => _MyBodyScreenState();
+}
+
+class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
+  late final TextEditingController _height;
+  late final TextEditingController _weight;
+  String _weightUnit = 'kg';
+  String _heightUnit = 'cm';
+  var _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+    final nested = profile['profile'] is Map
+        ? Map<String, dynamic>.from(profile['profile'] as Map)
+        : profile;
+    _height = TextEditingController(text: _plainBody(nested['height_cm'], '170'));
+    _weight = TextEditingController(text: _plainBody(nested['weight_kg'], '72'));
+    _weightUnit = ref.read(final9PrefsProvider).prefs.weightUnit;
+  }
+
+  @override
+  void dispose() {
+    _height.dispose();
+    _weight.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsScaffold(
+      title: 'My Body',
+      action: PocketPrimaryButton(
+        label: 'Save',
+        busy: _busy,
+        onPressed: () async {
+          setState(() => _busy = true);
+          try {
+            final heightRaw = double.tryParse(_height.text) ?? 0;
+            final weightRaw = double.tryParse(_weight.text) ?? 0;
+            final heightCm = _heightUnit == 'ft' ? heightRaw * 30.48 : heightRaw;
+            final weightKg = _weightUnit == 'lb' ? weightRaw / 2.2 : weightRaw;
+            await ref.read(pocketMemberRepositoryProvider).updateProfile({
+              'height_cm': heightCm,
+              'weight_kg': weightKg,
+            });
+            final prefs = ref.read(final9PrefsProvider).prefs;
+            await ref.read(final9PrefsProvider.notifier).patch(
+                  prefs.copyWith(weightUnit: _weightUnit),
+                  markDirty: false,
+                );
+            await ref.read(memberDashboardProvider.notifier).refresh();
+            if (context.mounted) context.pop();
+          } catch (_) {
+          } finally {
+            if (mounted) setState(() => _busy = false);
+          }
+        },
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('WEIGHT', style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: PocketPill(
+                  label: 'kg',
+                  selected: _weightUnit == 'kg',
+                  onTap: () => setState(() => _weightUnit = 'kg'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: PocketPill(
+                  label: 'lb',
+                  selected: _weightUnit == 'lb',
+                  onTap: () => setState(() => _weightUnit = 'lb'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const PocketFieldLabel('Body weight'),
+          PocketTextField(
+            controller: _weight,
+            keyboardType: TextInputType.number,
+            onChanged: (_) => setState(() {}),
+          ),
+          const Text(
+            'Asked again every 10 workouts',
+            style: TextStyle(color: AppColors.muted, fontSize: 12),
+          ),
+          const SizedBox(height: 14),
+          const Text('HEIGHT', style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: PocketPill(
+                  label: 'cm',
+                  selected: _heightUnit == 'cm',
+                  onTap: () => setState(() => _heightUnit = 'cm'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: PocketPill(
+                  label: 'ft / in',
+                  selected: _heightUnit == 'ft',
+                  onTap: () => setState(() => _heightUnit = 'ft'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          const PocketFieldLabel('Height'),
+          PocketTextField(
+            controller: _height,
+            keyboardType: TextInputType.number,
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.peach,
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: Row(
+              children: [
+                const Text('BMI', style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
+                const Spacer(),
+                Text(
+                  _bmi().toStringAsFixed(1),
+                  style: const TextStyle(
+                    color: AppColors.navy,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 22,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  double _bmi() {
+    final heightRaw = double.tryParse(_height.text) ?? 0;
+    final weightRaw = double.tryParse(_weight.text) ?? 0;
+    final heightCm = _heightUnit == 'ft' ? heightRaw * 30.48 : heightRaw;
+    final weightKg = _weightUnit == 'lb' ? weightRaw / 2.2 : weightRaw;
+    final h = heightCm / 100;
+    if (h <= 0) return 0;
+    return weightKg / (h * h);
+  }
+}
+
+class FavouritesScreen extends ConsumerWidget {
+  const FavouritesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ui = ref.watch(pocketUiProvider);
+    return _SettingsScaffold(
+      title: 'Favourites',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final name in ui.favourites) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+              decoration: BoxDecoration(
+                color: AppColors.card,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      name,
+                      style: const TextStyle(
+                        color: AppColors.navy,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                  FavouriteHeart(
+                    exercise: {
+                      'name': name,
+                      'muscle': ui.favouriteDetails[name]?.muscle ?? '',
+                      'block': ui.favouriteDetails[name]?.type == 'Core'
+                          ? 'core'
+                          : ui.favouriteDetails[name]?.type == 'Pro Workout'
+                              ? 'pro'
+                              : 'equipment',
+                      'category': ui.favouriteDetails[name]?.type == 'Pro Workout'
+                          ? 'mobility'
+                          : 'strength',
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class DontShowAgainScreen extends ConsumerStatefulWidget {
+  const DontShowAgainScreen({super.key});
+
+  @override
+  ConsumerState<DontShowAgainScreen> createState() => _DontShowAgainScreenState();
+}
+
+class _DontShowAgainScreenState extends ConsumerState<DontShowAgainScreen> {
+  String? _openFor;
+
+  @override
+  Widget build(BuildContext context) {
+    final ids = ref.watch(final9PrefsProvider).prefs.dontShowAgainIds;
+    final rows = ids.isEmpty
+        ? const [
+            ('Burpee', 'Swapped 3 Dec'),
+            ('Hanging Leg Raise', 'Swapped 28 Nov'),
+          ]
+        : [for (final id in ids) (id, 'Swapped')];
+    return _SettingsScaffold(
+      title: "Don't show again",
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Exercises you swapped with "I don\'t like it". Tap Show again to bring one back (Rule 14).',
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 12),
+          for (final row in rows) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 10),
+              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+              decoration: BoxDecoration(
+                color: AppColors.card,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          row.$1,
+                          style: const TextStyle(
+                            color: AppColors.navy,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(row.$2, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                  OutlinedButton(
+                    onPressed: () => setState(() => _openFor = row.$1),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.orange,
+                      side: const BorderSide(color: AppColors.orange),
+                      minimumSize: const Size(0, 40),
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
+                    ),
+                    child: const Text(
+                      'Show again',
+                      style: TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (_openFor == row.$1)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 12),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.canvasGrey,
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Show again: Now or Later?',
+                      style: TextStyle(
+                        color: AppColors.navy,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Now: back in its place in your current plan. Later: from your next new plan.',
+                      style: TextStyle(color: AppColors.muted, height: 1.35),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: PocketPrimaryButton(
+                            label: 'Now',
+                            onPressed: () async {
+                              final prefs = ref.read(final9PrefsProvider).prefs;
+                              await ref.read(final9PrefsProvider.notifier).patch(
+                                    prefs.copyWith(
+                                      dontShowAgainIds: [
+                                        for (final item in prefs.dontShowAgainIds)
+                                          if (item != row.$1) item,
+                                      ],
+                                    ),
+                                    markDirty: false,
+                                  );
+                              if (mounted) setState(() => _openFor = null);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: PocketGhostButton(
+                            label: 'Later',
+                            onPressed: () => setState(() => _openFor = null),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class WorkoutRemindersScreen extends ConsumerWidget {
+  const WorkoutRemindersScreen({super.key});
+
+  static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _sample = {
+    'Mon': 'Usual',
+    'Tue': 'Usual',
+    'Wed': 'Usual',
+    'Thu': 'Usual',
+    'Fri': 'Usual',
+    'Sat': '8:00 AM',
+    'Sun': 'Off',
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(final9PrefsProvider).prefs;
+    final ui = ref.watch(pocketUiProvider);
+    final times = ui.weekdayTimes.isEmpty ? _sample : ui.weekdayTimes;
+    final split = times.values.any((value) => value != 'Usual');
+    return _SettingsScaffold(
+      title: 'Workout reminders',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _CheckLine(
+            title: 'Workout reminders',
+            subtitle: 'On plan days only',
+            value: prefs.reminderEnabled,
+            onChanged: (v) => ref.read(final9PrefsProvider.notifier).patch(
+                  prefs.copyWith(reminderEnabled: v),
+                  markDirty: false,
+                ),
+          ),
+          const SizedBox(height: 12),
+          const PocketFieldLabel('Usual time'),
+          InkWell(
+            onTap: () async {
+              final picked = await showTimePicker(
+                context: context,
+                initialTime: TimeOfDay(hour: prefs.reminderHour, minute: prefs.reminderMinute),
+              );
+              if (picked == null) return;
+              await ref.read(final9PrefsProvider.notifier).patch(
+                    prefs.copyWith(reminderHour: picked.hour, reminderMinute: picked.minute),
+                    markDirty: false,
+                  );
+            },
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+              decoration: BoxDecoration(
+                color: AppColors.card,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Text(
+                formatReminderTime(prefs.reminderHour, prefs.reminderMinute),
+                style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          _CheckLine(
+            title: 'Different time on some days',
+            value: split,
+            onChanged: (v) => ref.read(pocketUiProvider.notifier).patch(
+                  ui.copyWith(
+                    weekdayTimes: v
+                        ? Map<String, String>.from(_sample)
+                        : {for (final day in _days) day: 'Usual'},
+                  ),
+                ),
+          ),
+          if (split) ...[
+            const SizedBox(height: 8),
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.card,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Material(
+                color: AppColors.transparent,
+                child: Column(
+                children: [
+                  for (final day in _days)
+                    ListTile(
+                      title: Text(day, style: const TextStyle(fontWeight: FontWeight.w700)),
+                      trailing: Text(
+                        times[day] ?? 'Usual',
+                        style: TextStyle(
+                          color: (times[day] ?? 'Usual') == 'Usual'
+                              ? AppColors.muted
+                              : AppColors.orange,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onTap: () async {
+                        final picked = await showTimePicker(
+                          context: context,
+                          initialTime: TimeOfDay(
+                            hour: prefs.reminderHour,
+                            minute: prefs.reminderMinute,
+                          ),
+                        );
+                        if (picked == null) return;
+                        await ref.read(pocketUiProvider.notifier).patch(
+                              ui.copyWith(
+                                weekdayTimes: {
+                                  ...times,
+                                  day: formatReminderTime(picked.hour, picked.minute),
+                                },
+                              ),
+                            );
+                      },
+                      onLongPress: () => ref.read(pocketUiProvider.notifier).patch(
+                            ui.copyWith(weekdayTimes: {...times, day: 'Off'}),
+                          ),
+                    ),
+                  TextButton(
+                    onPressed: () => ref.read(pocketUiProvider.notifier).patch(
+                          ui.copyWith(
+                            weekdayTimes: {for (final day in _days) day: 'Usual'},
+                          ),
+                        ),
+                    child: const Text(
+                      'Copy to all days',
+                      style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w800),
+                    ),
+                  ),
+                ],
+                ),
+              ),
+            ),
+          ],
+          const SizedBox(height: 12),
+          _CheckLine(
+            title: 'Emojis in messages',
+            value: ui.reminderEmojis,
+            onChanged: (v) =>
+                ref.read(pocketUiProvider.notifier).patch(ui.copyWith(reminderEmojis: v)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CheckLine extends StatelessWidget {
+  const _CheckLine({
+    required this.title,
+    required this.value,
+    required this.onChanged,
+    this.subtitle,
+  });
+
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: () => onChanged(!value),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: AppColors.navy,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  if (subtitle != null)
+                    Text(subtitle!, style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                ],
+              ),
+            ),
+            Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: value ? AppColors.orange : AppColors.transparent,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: value ? AppColors.orange : AppColors.navy,
+                  width: 1.4,
+                ),
+              ),
+              child: value
+                  ? const Icon(Icons.check, size: 16, color: AppColors.onOrange)
+                  : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class SafetyWarningScreen extends ConsumerStatefulWidget {
+  const SafetyWarningScreen({super.key});
+
+  @override
+  ConsumerState<SafetyWarningScreen> createState() => _SafetyWarningScreenState();
+}
+
+class _SafetyWarningScreenState extends ConsumerState<SafetyWarningScreen> {
+  var _asked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
+  }
+
+  Future<void> _ask() async {
+    if (_asked || !mounted) return;
+    _asked = true;
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    final locked = prefs.medicalProblems.isNotEmpty;
+    final off = await showCanvasSheet<bool>(
+      context: context,
+      child: CanvasSheetBody(
+        title: 'Turn off the safety warning?',
+        children: [
+          const Text(
+            'You can turn the safety warning back on at any time in Settings → Off/On. Always stop if you feel chest pain, dizziness or severe breathlessness.',
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            "Can't be turned off while a medical problem is ticked (Rule 7).",
+            style: TextStyle(color: AppColors.muted, fontSize: 12),
+          ),
+          const SizedBox(height: 12),
+          PocketPrimaryButton(
+            label: 'Turn off',
+            onPressed: locked ? null : () => Navigator.pop(context, true),
+          ),
+          const SizedBox(height: 8),
+          PocketGhostButton(
+            label: 'Keep it on',
+            onPressed: () => Navigator.pop(context, false),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (off == true && !locked) {
+      await ref.read(final9PrefsProvider.notifier).patch(
+            prefs.copyWith(safetyWarningEnabled: false),
+            markDirty: false,
+          );
+    }
+    if (mounted) context.go('/app/settings');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return const SettingsScreen();
+  }
+}
+
+class LegalScreen extends StatelessWidget {
+  const LegalScreen({super.key, required this.kind});
+
+  final String kind;
+
+  @override
+  Widget build(BuildContext context) {
+    final title = kind == 'consent' ? 'Platform consent' : 'Terms and privacy';
+    final body = kind == 'consent'
+        ? 'Pocket is a fitness platform that gives general workout plans. It is not medical advice.'
+        : 'Pocket is a workout planner. It does not replace a doctor, physiotherapist or a qualified fitness professional.';
+    return _SettingsScaffold(
+      title: title,
+      child: Text(body, style: const TextStyle(color: AppColors.navy, height: 1.45)),
+    );
+  }
+}

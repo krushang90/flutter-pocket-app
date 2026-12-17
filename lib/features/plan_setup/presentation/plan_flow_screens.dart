@@ -1,0 +1,1962 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/navigation/pocket_back.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/pocket_canvas.dart';
+import '../../equipment/data/home_equipment_catalog.dart';
+import '../../home/data/pocket_member_repository.dart';
+import '../../home/presentation/member_data_controller.dart';
+import '../data/final9_prefs_store.dart';
+import '../data/home_profile_options.dart';
+import 'plan_setup_screen.dart';
+
+class MyEquipmentScreen extends ConsumerStatefulWidget {
+  const MyEquipmentScreen({super.key});
+
+  @override
+  ConsumerState<MyEquipmentScreen> createState() => _MyEquipmentScreenState();
+}
+
+class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
+  var _place = 'gym';
+  var _originalPlace = 'gym';
+  final _selected = <String>{};
+  final _original = <String>{};
+  final _expanded = <String>{};
+  final _scroll = ScrollController();
+  final _equipmentKey = GlobalKey();
+  final _accessoriesKey = GlobalKey();
+  final _cardioKey = GlobalKey();
+  var _asked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _askSaved());
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Widget _tabRow(int selected) {
+    return Row(
+      children: [
+        for (final tab in const ['Equipment', 'Accessories', 'Cardio'])
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: PocketPill(
+                label: tab,
+                selected: selected == const ['Equipment', 'Accessories', 'Cardio'].indexOf(tab),
+                onTap: () async {
+                  final index = const ['Equipment', 'Accessories', 'Cardio'].indexOf(tab);
+                  final key = switch (index) {
+                    1 => _accessoriesKey,
+                    2 => _cardioKey,
+                    _ => _equipmentKey,
+                  };
+                  await WidgetsBinding.instance.endOfFrame;
+                  final target = key.currentContext;
+                  if (target != null && target.mounted) {
+                    await Scrollable.ensureVisible(
+                      target,
+                      alignment: 0.02,
+                      duration: const Duration(milliseconds: 180),
+                    );
+                  }
+                },
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  List<Widget> _groupBlock(String title, List<CatalogItem> items) {
+    return [
+      const SizedBox(height: 12),
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: const TextStyle(
+                color: AppColors.muted,
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
+              ),
+            ),
+          ),
+          Text(
+            _groupCount(title),
+            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+          ),
+        ],
+      ),
+      if (title == 'MACHINES' && _place == 'gym') ...[
+        const SizedBox(height: 4),
+        Text(
+          canvasMachineSummary(_selected).split('|').last,
+          style: const TextStyle(
+            color: AppColors.muted,
+            fontSize: 12,
+            height: 1.3,
+          ),
+        ),
+      ] else ...[
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final item in items)
+              PocketChip(
+                label: canvasEquipmentLabel(item),
+                selected: _selected.contains(item.id),
+                locked: _place == 'gym' && gymFixedItemIds.contains(item.id),
+                lockedLabel: 'Locked at a gym',
+                onTap: () => setState(() {
+                  if (_place == 'gym' && gymFixedItemIds.contains(item.id)) {
+                    return;
+                  }
+                  if (_selected.contains(item.id)) {
+                    _selected.remove(item.id);
+                  } else {
+                    _selected.add(item.id);
+                  }
+                }),
+              ),
+          ],
+        ),
+      ],
+      if (_hiddenCount(title) > 0)
+        TextButton(
+          onPressed: () => setState(() => _expanded.add(title)),
+          child: Text(
+            '+ ${_hiddenCount(title)} more, unticked ›',
+            style: const TextStyle(
+              color: AppColors.orange,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ),
+    ];
+  }
+
+  Widget _addMoreLine(String countLine) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextButton(
+          onPressed: () async {
+            final next = await context.push<List<String>>(
+              '/app/add-equipment',
+              extra: _selected.toList(),
+            );
+            if (next == null || !mounted) return;
+            setState(() {
+              _selected
+                ..clear()
+                ..addAll(next);
+            });
+          },
+          child: const Text('+ Add more equipment ›'),
+        ),
+        Text(
+          countLine,
+          style: const TextStyle(color: AppColors.muted, fontSize: 12),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _askSaved() async {
+    if (_asked) return;
+    _asked = true;
+    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+    final nested = profile['profile'] is Map
+        ? Map<String, dynamic>.from(profile['profile'] as Map)
+        : profile;
+    final place = '${nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}';
+    if (mounted) {
+      setState(() {
+        _place = place == 'home' || place == 'none' ? place : 'gym';
+        _originalPlace = _place;
+      });
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList('pocket_saved_equipment') ?? const <String>[];
+    if (!mounted) return;
+    if (saved.isEmpty) {
+      setState(() {
+        _selected
+          ..clear()
+          ..addAll(_place == 'gym' ? _gymDefaultIds() : const <String>[]);
+        _original
+          ..clear()
+          ..addAll(_selected);
+      });
+      return;
+    }
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(saved);
+      _original
+        ..clear()
+        ..addAll(_selected);
+    });
+  }
+
+  Future<void> _askSavedForPlace(String place) async {
+    if (place != 'gym' && place != 'home') return;
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getStringList('pocket_saved_equipment') ?? const <String>[];
+    if (!mounted || saved.isEmpty) return;
+    final use = await showCanvasSheet<bool>(
+      context: context,
+      child: CanvasSheetBody(
+        title: 'Use your saved ${_placeLabel(place)} list?',
+        children: [
+          const Text('Saved 3 Dec', style: TextStyle(color: AppColors.muted)),
+          Text(
+            '${saved.length} items · ${saved.where((id) => id.startsWith('cardio__')).length} cardio machines',
+            style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Use saved list opens your old ticks (Equipment, Accessories, Cardio) to check and save. Start fresh opens the default gym set again. Either way nothing is saved until you tap Save changes, and leaving lets you discard.',
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          PocketPrimaryButton(
+            label: 'Use saved list',
+            onPressed: () => Navigator.pop(context, true),
+          ),
+          const SizedBox(height: 8),
+          PocketGhostButton(
+            label: 'Start fresh',
+            onPressed: () => Navigator.pop(context, false),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Shown when you go back to At a Gym or Home with equipment and that place has a saved list. Saving builds a new plan (Rules 8, 11).',
+            style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    setState(() {
+      _selected
+        ..clear()
+        ..addAll(use == true ? saved : gymFixedItemIds);
+      if (use != true && _place == 'gym') {
+        _selected.addAll(_gymDefaultIds());
+      }
+    });
+  }
+
+  String _placeLabel(String place) {
+    return switch (place) {
+      'home' => 'Home with equipment',
+      'none' => 'No equipment',
+      _ => 'At a Gym',
+    };
+  }
+
+  bool _isCardioId(String id) => id.startsWith('cardio__');
+
+  bool _strengthNone(Set<String> ids) =>
+      ids.where((id) => !_isCardioId(id)).isEmpty;
+
+  List<String> _gymDefaultIds() {
+    return [...gymUsualEquipmentIds(), ...gymUsualCardioIds];
+  }
+
+  bool get _dirty =>
+      _place != _originalPlace ||
+      _selected.length != _original.length ||
+      !_selected.containsAll(_original);
+
+  Future<bool> _confirmLeave() async {
+    if (!_dirty) return true;
+    final discard = await showCanvasSheet<bool>(
+      context: context,
+      child: CanvasSheetBody(
+        title: 'Discard your changes?',
+        children: [
+          const Text(
+            "You changed your equipment but didn't save. Discard keeps your current plan and your saved lists exactly as they were.",
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          PocketPrimaryButton(
+            label: 'Discard',
+            onPressed: () => Navigator.pop(context, true),
+          ),
+          const SizedBox(height: 8),
+          PocketGhostButton(
+            label: 'Keep editing',
+            onPressed: () => Navigator.pop(context, false),
+          ),
+          const SizedBox(height: 8),
+          const Text(
+            'Shown when you leave My Equipment (back, another tab) with unsaved changes, for example after tapping Start fresh by mistake (Rule 11).',
+            style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
+          ),
+        ],
+      ),
+    );
+    return discard == true;
+  }
+
+  Future<void> _persistSelection() async {
+    final rows = selectionToEquipmentRows(_selected, placeIsGym: _place == 'gym');
+    try {
+      await ref.read(equipmentListProvider.notifier).replaceAll(
+            rows.map((r) => r.toApiJson()).toList(),
+          );
+    } catch (_) {}
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList('pocket_saved_equipment', _selected.toList());
+  }
+
+  Future<void> _save() async {
+    final addedIds = _selected.difference(_original);
+    final removedIds = _original.difference(_selected);
+    final placeChanged = _place != _originalPlace;
+    final strengthFlip = _strengthNone(_original) != _strengthNone(_selected);
+    final cardioOnly = addedIds.every(_isCardioId) && removedIds.every(_isCardioId);
+    final needsNewPlan = placeChanged || strengthFlip;
+
+    if (needsNewPlan) {
+      final save = await showCanvasSheet<bool>(
+        context: context,
+        child: CanvasSheetBody(
+          title: 'Saving builds a new plan.',
+          children: [
+            const Text(
+              'You changed where you train (or went from no strength equipment to some, or back), so Pocket builds a new plan from your new list. Your level and workout days stay the same; at least 60% of exercises are new.',
+              style: TextStyle(color: AppColors.muted, height: 1.35),
+            ),
+            const SizedBox(height: 14),
+            PocketPrimaryButton(
+              label: 'Save',
+              onPressed: () => Navigator.pop(context, true),
+            ),
+            const SizedBox(height: 8),
+            PocketGhostButton(
+              label: 'Cancel',
+              onPressed: () => Navigator.pop(context, false),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Cancel keeps you on My Equipment with your changes. Also shown when a removed item leaves an exercise with no replacement. A cardio-only change saves without this question and keeps your plan (Rules 8, 11, 23).',
+              style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
+            ),
+          ],
+        ),
+      );
+      if (save != true || !mounted) return;
+      await _persistSelection();
+      if (mounted) context.push('/app/plan-ready-new');
+      return;
+    }
+
+    if (removedIds.isNotEmpty && !cardioOnly) {
+      await _persistSelection();
+      if (mounted) context.push('/app/exercises-changed');
+      return;
+    }
+
+    if (addedIds.isNotEmpty && !cardioOnly) {
+      final added = findCatalogItem(addedIds.first)?.name;
+      final useNow = await showCanvasSheet<bool>(
+        context: context,
+        child: CanvasSheetBody(
+          title: 'Use your new equipment now?',
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+              decoration: BoxDecoration(
+                color: AppColors.canvasGrey,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                children: [
+                  const Text('Added', style: TextStyle(color: AppColors.muted)),
+                  const Spacer(),
+                  Text(
+                    added ?? 'Pec Deck',
+                    style: const TextStyle(
+                      color: AppColors.navy,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Keep my plan: your exercises and plan days stay as they are; ${added ?? 'Pec Deck'} joins your next plan. New plan now: Pocket builds a new plan with it today.',
+              style: const TextStyle(color: AppColors.muted, height: 1.35),
+            ),
+            const SizedBox(height: 14),
+            PocketPrimaryButton(
+              label: 'Keep my plan',
+              onPressed: () => Navigator.pop(context, false),
+            ),
+            const SizedBox(height: 8),
+            PocketGhostButton(
+              label: 'New plan now',
+              onPressed: () => Navigator.pop(context, true),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Shown when you add items in the same place and save. Removed items in the same save are handled first (Rule 11).',
+              style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
+            ),
+          ],
+        ),
+      );
+      if (useNow == null || !mounted) return;
+      await _persistSelection();
+      if (!mounted) return;
+      if (useNow == true) {
+        context.push('/app/plan-ready-new');
+      }
+      return;
+    }
+
+    await _persistSelection();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = ref.watch(final9PrefsProvider).prefs;
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        if (await _confirmLeave() && context.mounted) {
+          pocketBack(context, fallback: '/app/plan-setup');
+        }
+      },
+      child: Scaffold(
+        backgroundColor: AppColors.bg,
+        body: SafeArea(
+          child: Column(
+            children: [
+              PocketNavHeader(
+                title: 'My Equipment',
+                onBack: () async {
+                  if (await _confirmLeave() && context.mounted) {
+                    pocketBack(context, fallback: '/app/plan-setup');
+                  }
+                },
+              ),
+              Expanded(
+                child: ListView(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 72),
+                  children: [
+                    const Text(
+                      'WHERE DO YOU TRAIN?',
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        for (final place in const [
+                          ('gym', 'At a Gym'),
+                          ('home', 'Home with equipment'),
+                          ('none', 'No equipment'),
+                        ])
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: PocketPill(
+                                label: place.$2,
+                                selected: _place == place.$1,
+                                maxLines: 2,
+                                onTap: () async {
+                                  final next = place.$1;
+                                  if (next == _place) return;
+                                  setState(() {
+                                    _place = next;
+                                    _selected
+                                      ..clear()
+                                      ..addAll(
+                                        next == 'gym'
+                                            ? (_originalPlace == 'gym' && _original.isNotEmpty
+                                                ? _original
+                                                : _gymDefaultIds())
+                                            : const <String>[],
+                                      );
+                                  });
+                                  await _askSavedForPlace(next);
+                                },
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    if (_place == 'gym')
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 10),
+                        child: Text.rich(
+                          TextSpan(
+                            style: TextStyle(color: AppColors.muted, height: 1.35, fontSize: 13),
+                            children: [
+                              TextSpan(
+                                text:
+                                    'Each place keeps its own Equipment, Accessories and Cardio ticks; switch back and choose ',
+                              ),
+                              TextSpan(
+                                text: 'your saved list or start fresh',
+                                style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(text: ' (Rule 11). '),
+                              TextSpan(
+                                text: 'Home with equipment',
+                                style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(text: ' shows a short list first.'),
+                            ],
+                          ),
+                        ),
+                      ),
+                    KeyedSubtree(key: _equipmentKey, child: _tabRow(0)),
+                    if (_place == 'home')
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Common home equipment. Tick only what you have.',
+                          style: TextStyle(color: AppColors.muted),
+                        ),
+                      ),
+                    if (_place != 'none') ...[
+                      for (final group in _canvasGroups().where((group) => group.$1 != 'ACCESSORIES' && group.$1 != 'CARDIO'))
+                        ..._groupBlock(group.$1, group.$2),
+                      if (_place == 'home') _addMoreLine('57 more equipment items'),
+                      const SizedBox(height: 12),
+                      KeyedSubtree(key: _accessoriesKey, child: _tabRow(1)),
+                      for (final group in _canvasGroups().where((group) => group.$1 == 'ACCESSORIES'))
+                        ..._groupBlock(group.$1, group.$2),
+                      if (_place == 'home') _addMoreLine('20 more accessories'),
+                      const SizedBox(height: 12),
+                      KeyedSubtree(key: _cardioKey, child: _tabRow(2)),
+                      for (final group in _canvasGroups().where((group) => group.$1 == 'CARDIO'))
+                        ..._groupBlock(group.$1, group.$2),
+                    ],
+                    if (_place == 'gym')
+                      InkWell(
+                      onTap: () => ref.read(final9PrefsProvider.notifier).patch(
+                            prefs.copyWith(
+                              outdoorCardioEnabled: !prefs.outdoorCardioEnabled,
+                            ),
+                            markDirty: false,
+                          ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Include outdoor walk / run',
+                                    style: TextStyle(
+                                      color: AppColors.navy,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    'Walk and interval run outside, in your cardio',
+                                    style: TextStyle(color: AppColors.muted, fontSize: 12),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Container(
+                              width: 24,
+                              height: 24,
+                              decoration: BoxDecoration(
+                                color: prefs.outdoorCardioEnabled
+                                    ? AppColors.orange
+                                    : AppColors.transparent,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: prefs.outdoorCardioEnabled
+                                      ? AppColors.orange
+                                      : AppColors.border,
+                                ),
+                              ),
+                              child: prefs.outdoorCardioEnabled
+                                  ? const Icon(Icons.check, size: 16, color: AppColors.onOrange)
+                                  : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_place == 'gym')
+                      const Padding(
+                        padding: EdgeInsets.only(top: 4, bottom: 8),
+                        child: Text.rich(
+                          TextSpan(
+                            style: TextStyle(color: AppColors.muted, height: 1.35, fontSize: 12),
+                            children: [
+                              TextSpan(
+                                text:
+                                    "'A / B' items mean either one is enough. Nothing changes until you tap Save changes. Added items: you choose ",
+                              ),
+                              TextSpan(
+                                text: 'Keep my plan or New plan now',
+                                style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(text: '; removed items: '),
+                              TextSpan(
+                                text: 'only those exercises change',
+                                style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(
+                                text:
+                                    '; a new place builds a new plan; cardio only keeps it (Rules 11, 23). ',
+                              ),
+                              TextSpan(
+                                text: 'Leaving without saving',
+                                style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(text: ' asks first.'),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (_place == 'home')
+                      const Padding(
+                        padding: EdgeInsets.only(top: 8, bottom: 8),
+                        child: Text.rich(
+                          TextSpan(
+                            style: TextStyle(color: AppColors.muted, height: 1.35, fontSize: 12),
+                            children: [
+                              TextSpan(text: 'Short list from the Equipment List\'s "'),
+                              TextSpan(
+                                text: 'Home List',
+                                style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(text: '" column, nothing ticked. Items you tick under '),
+                              TextSpan(
+                                text: 'Add more',
+                                style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(
+                                text: ' show here too. Cardio: the whole list. Nothing changes until you tap ',
+                              ),
+                              TextSpan(
+                                text: 'Save changes',
+                                style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(text: '; added items ask '),
+                              TextSpan(
+                                text: 'Keep my plan / New plan now',
+                                style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(text: '; removed items change '),
+                              TextSpan(
+                                text: 'only those exercises',
+                                style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
+                              ),
+                              TextSpan(text: ' (Rules 8, 11, 23).'),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: PocketPrimaryButton(label: 'Save changes', onPressed: _save),
+              ),
+              const PocketMemberTabs(selected: 2),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<CatalogItem> _cardioItems() {
+    return [
+      for (final cat in homeEquipmentCatalog)
+        if (cat.id == 'cardio') ...cat.items,
+      const CatalogItem(
+        id: 'cardio__exercise_bike',
+        name: 'Exercise Bike Training',
+        categoryId: 'cardio',
+      ),
+    ];
+  }
+
+  List<CatalogItem> _categoryItems(String categoryId) {
+    return homeEquipmentCatalog.firstWhere((c) => c.id == categoryId).items;
+  }
+
+  List<CatalogItem> _visibleGroup(String title, List<String> visibleIds, List<CatalogItem> all) {
+    if (_place != 'gym' || _expanded.contains(title)) return all;
+    return [
+      ...catalogItemsByIds(visibleIds),
+      for (final item in all)
+        if (!visibleIds.contains(item.id) && _selected.contains(item.id)) item,
+    ];
+  }
+
+  String _groupCount(String title) {
+    if (title == 'MACHINES' && _place == 'gym') {
+      return canvasMachineSummary(_selected).split('|').first;
+    }
+    if (title == 'CARDIO') {
+      final items = _cardioItems();
+      final ticked = items.where((item) => _selected.contains(item.id)).length;
+      return '$ticked of ${items.length}';
+    }
+    final all = switch (title) {
+      'BENCHES, BARS, RACK' => _place == 'home'
+          ? catalogItemsByIds(canvasHomeEquipmentIds.take(3))
+          : _categoryItems('benches_bars_rack'),
+      'CABLES' => _place == 'home'
+          ? catalogItemsByIds(canvasHomeEquipmentIds.skip(3).take(2))
+          : _categoryItems('cables'),
+      'BARBELLS AND DUMBBELLS' => _place == 'home'
+          ? catalogItemsByIds(canvasHomeEquipmentIds.skip(5).take(2))
+          : _categoryItems('barbells_dumbbells'),
+      'MACHINES' => catalogItemsByIds(canvasHomeEquipmentIds.skip(7)),
+      'ACCESSORIES' => _place == 'home'
+          ? [
+              ...catalogItemsByIds(canvasHomeAccessoryIds),
+              for (final item in _categoryItems('accessories'))
+                if (!canvasHomeAccessoryIds.contains(item.id) &&
+                    _selected.contains(item.id))
+                  item,
+            ]
+          : _categoryItems('accessories'),
+      _ => const <CatalogItem>[],
+    };
+    final ticked = all.where((item) => _selected.contains(item.id)).length;
+    return '$ticked of ${all.length}';
+  }
+
+  int _hiddenCount(String title) {
+    if (_place != 'gym' || _expanded.contains(title) || title == 'MACHINES') return 0;
+    if (title == 'CARDIO') {
+      return _cardioItems().length - canvasGymCardioVisibleIds.length;
+    }
+    final all = switch (title) {
+      'BENCHES, BARS, RACK' => _categoryItems('benches_bars_rack'),
+      'CABLES' => _categoryItems('cables'),
+      'ACCESSORIES' => _categoryItems('accessories'),
+      _ => const <CatalogItem>[],
+    };
+    final visible = switch (title) {
+      'BENCHES, BARS, RACK' => canvasGymBenchIds,
+      'CABLES' => canvasGymCableIds,
+      'ACCESSORIES' => canvasGymAccessoryIds,
+      _ => const <String>[],
+    };
+    return all.where((item) => !visible.contains(item.id)).length;
+  }
+
+  List<(String, List<CatalogItem>)> _canvasGroups() {
+    final accessoryAll = _categoryItems('accessories');
+    final accessoryIds = _place == 'home' ? canvasHomeAccessoryIds : canvasGymAccessoryIds;
+    final accessories = _place == 'gym'
+        ? _visibleGroup('ACCESSORIES', accessoryIds, accessoryAll)
+        : [
+            ...catalogItemsByIds(accessoryIds),
+            for (final item in accessoryAll)
+              if (!accessoryIds.contains(item.id) && _selected.contains(item.id)) item,
+          ];
+    final cardioAll = _cardioItems();
+    final cardio = _place == 'gym'
+        ? _visibleGroup('CARDIO', canvasGymCardioVisibleIds, cardioAll)
+        : cardioAll;
+    if (_place == 'home') {
+      return [
+        ('BENCHES, BARS, RACK', catalogItemsByIds(canvasHomeEquipmentIds.take(3))),
+        ('CABLES', catalogItemsByIds(canvasHomeEquipmentIds.skip(3).take(2))),
+        ('BARBELLS AND DUMBBELLS', catalogItemsByIds(canvasHomeEquipmentIds.skip(5).take(2))),
+        ('MACHINES', catalogItemsByIds(canvasHomeEquipmentIds.skip(7))),
+        ('ACCESSORIES', accessories),
+        ('CARDIO', cardio),
+      ];
+    }
+    return [
+      (
+        'BENCHES, BARS, RACK',
+        _visibleGroup('BENCHES, BARS, RACK', canvasGymBenchIds, _categoryItems('benches_bars_rack')),
+      ),
+      (
+        'CABLES',
+        _visibleGroup('CABLES', canvasGymCableIds, _categoryItems('cables')),
+      ),
+      (
+        'BARBELLS AND DUMBBELLS',
+        _categoryItems('barbells_dumbbells'),
+      ),
+      ('MACHINES', const <CatalogItem>[]),
+      ('ACCESSORIES', accessories),
+      ('CARDIO', cardio),
+    ];
+  }
+}
+
+class AddEquipmentScreen extends ConsumerStatefulWidget {
+  const AddEquipmentScreen({super.key, this.initialIds = const []});
+
+  final List<String> initialIds;
+
+  @override
+  ConsumerState<AddEquipmentScreen> createState() => _AddEquipmentScreenState();
+}
+
+class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
+  late final Set<String> _selected;
+  final _query = TextEditingController();
+  final _scroll = ScrollController();
+  final _equipmentKey = GlobalKey();
+  final _accessoriesKey = GlobalKey();
+  final _cardioKey = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = {...widget.initialIds};
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  Future<void> _jump(GlobalKey key) async {
+    await WidgetsBinding.instance.endOfFrame;
+    final target = key.currentContext;
+    if (target != null && target.mounted) {
+      await Scrollable.ensureVisible(
+        target,
+        alignment: 0.02,
+        duration: const Duration(milliseconds: 180),
+      );
+    }
+  }
+
+  Widget _tabRow(String selected) {
+    return Row(
+      children: [
+        for (final tab in const ['Equipment', 'Accessories', 'Cardio'])
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: PocketPill(
+                label: tab,
+                selected: tab == selected,
+                onTap: () => _jump(
+                  switch (tab) {
+                    'Accessories' => _accessoriesKey,
+                    'Cardio' => _cardioKey,
+                    _ => _equipmentKey,
+                  },
+                ),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _itemRow(CatalogItem item) {
+    final selected = _selected.contains(item.id);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: InkWell(
+        onTap: () => setState(() {
+          if (selected) {
+            _selected.remove(item.id);
+          } else {
+            _selected.add(item.id);
+          }
+        }),
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            color: selected ? AppColors.peach : AppColors.card,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? AppColors.orange : AppColors.border,
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: selected ? AppColors.orange : AppColors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: selected ? AppColors.orange : AppColors.border,
+                  ),
+                ),
+                child: selected
+                    ? const Icon(Icons.check, size: 16, color: AppColors.onOrange)
+                    : null,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  canvasEquipmentLabel(item),
+                  style: TextStyle(
+                    color: selected ? AppColors.orange : AppColors.navy,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _query.text.trim().toLowerCase();
+    final shortIds = {
+      ...canvasHomeEquipmentIds,
+      ...canvasHomeAccessoryIds,
+      for (final item in homeEquipmentCatalog)
+        if (item.id == 'cardio')
+          for (final machine in item.items) machine.id,
+      'cardio__exercise_bike',
+    };
+    const order = [
+      'benches_bars_rack',
+      'barbells_dumbbells',
+      'cables',
+      'chest',
+      'shoulders',
+      'back',
+      'arms',
+      'abs',
+      'glutes',
+      'legs',
+      'accessories',
+      'cardio',
+    ];
+    const summarized = {
+      'cables',
+      'chest',
+      'shoulders',
+      'back',
+      'arms',
+      'abs',
+      'glutes',
+      'legs',
+    };
+    final categories = [
+      for (final id in order)
+        CatalogCategory(
+          id: id,
+          label: switch (id) {
+            'benches_bars_rack' => 'Benches, Bars, Rack',
+            'barbells_dumbbells' => 'Barbells and Dumbbells',
+            _ => homeEquipmentCatalog.firstWhere((cat) => cat.id == id).label,
+          },
+          items: [
+            for (final item in homeEquipmentCatalog.firstWhere((cat) => cat.id == id).items)
+              if (!shortIds.contains(item.id) &&
+                  (q.isNotEmpty || !summarized.contains(id)))
+                item,
+          ],
+        ),
+    ].where((cat) => cat.items.isNotEmpty).toList();
+    final visible = [
+      for (final cat in categories)
+        CatalogCategory(
+          id: cat.id,
+          label: cat.label,
+          items: [
+            for (final item in cat.items)
+              if (q.isEmpty ||
+                  canvasEquipmentLabel(item).toLowerCase().contains(q) ||
+                  item.name.toLowerCase().contains(q))
+                item,
+          ],
+        ),
+    ].where((cat) => cat.items.isNotEmpty).toList();
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            PocketNavHeader(
+              title: 'Add more equipment',
+              onBack: () => pocketBack(context, fallback: '/app/equipment'),
+            ),
+            Expanded(
+              child: ListView(
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                children: [
+                  const Text(
+                    'Search 77 items',
+                    style: TextStyle(color: AppColors.muted, fontSize: 13),
+                  ),
+                  const SizedBox(height: 6),
+                  PocketTextField(
+                    controller: _query,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                  const SizedBox(height: 10),
+                  if (visible.isEmpty || visible.first.id != 'accessories' && visible.first.id != 'cardio')
+                    ...[
+                      KeyedSubtree(key: _equipmentKey, child: _tabRow('Equipment')),
+                      const SizedBox(height: 12),
+                    ],
+                  for (final cat in visible) ...[
+                    if (cat.id == 'accessories')
+                      KeyedSubtree(key: _accessoriesKey, child: _tabRow('Accessories')),
+                    if (cat.id == 'cardio')
+                      KeyedSubtree(key: _cardioKey, child: _tabRow('Cardio')),
+                    if (cat.id == 'accessories' || cat.id == 'cardio')
+                      const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            cat.label.toUpperCase(),
+                            style: const TextStyle(
+                              color: AppColors.muted,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          '${cat.items.length} items',
+                          style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    for (final item in cat.items) _itemRow(item),
+                    if (cat.id == 'barbells_dumbbells' && q.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 8),
+                        child: Text(
+                          'Also: Cables 2 · Chest 7 · Shoulders 4 · Back 4 · Arm 3 · Abs 3 · Glute 4 · Leg 15 machines.',
+                          style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
+                        ),
+                      ),
+                  ],
+                  const SizedBox(height: 12),
+                  KeyedSubtree(key: _cardioKey, child: _tabRow('Cardio')),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Ticked items (here: Squat Rack) show on your Home list. Cardio machines are in the Cardio list.',
+                    style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: PocketPrimaryButton(
+                label: 'Done',
+                onPressed: () => context.pop(_selected.toList()),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class CustomPlansScreen extends ConsumerStatefulWidget {
+  const CustomPlansScreen({super.key});
+
+  @override
+  ConsumerState<CustomPlansScreen> createState() => _CustomPlansScreenState();
+}
+
+class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
+  List<Map<String, dynamic>> _plans = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final raw = (await SharedPreferences.getInstance()).getString('pocket_custom_plans');
+    if (!mounted) return;
+    const canvas = [
+      {'name': 'Full Body', 'days': 4, 'saved': '5 Dec', 'designed': true},
+      {'name': 'Upper Body', 'designed': false},
+      {'name': 'Lower Body', 'days': 3, 'saved': '8 Dec', 'designed': true},
+    ];
+    if (raw == null) {
+      setState(() => _plans = canvas);
+      return;
+    }
+    final decoded = jsonDecode(raw);
+    final loaded = decoded is List
+        ? [
+            for (final item in decoded)
+              item is Map
+                  ? Map<String, dynamic>.from(item)
+                  : {'name': '$item', 'days': 4},
+          ]
+        : <Map<String, dynamic>>[];
+    final names = {for (final plan in loaded) '${plan['name']}'};
+    setState(() {
+      _plans = [
+        ...loaded,
+        for (final plan in canvas)
+          if (!names.contains(plan['name'])) plan,
+      ];
+    });
+  }
+
+  Future<void> _persist() async {
+    await (await SharedPreferences.getInstance())
+        .setString('pocket_custom_plans', jsonEncode(_plans));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final using = ref.watch(final9PrefsProvider).prefs.planType == 'custom';
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            PocketNavHeader(
+              title: 'Your Custom plans',
+              onBack: () => pocketBack(context, fallback: '/app/plan-setup'),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                children: [
+                  const Text(
+                    'One saved plan per area. Use starts it as it is; Edit opens it; New starts blank (Rule 24).',
+                    style: TextStyle(color: AppColors.muted, height: 1.35),
+                  ),
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < _plans.length; i++)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.card,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${_plans[i]['name']}',
+                                  style: const TextStyle(
+                                    color: AppColors.navy,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 18,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                _plans[i]['designed'] == false
+                                    ? 'not designed yet'
+                                    : '${_plans[i]['days'] ?? 4} days · saved ${_plans[i]['saved'] ?? '5 Dec'}',
+                                style: TextStyle(
+                                  color: _plans[i]['designed'] == false
+                                      ? AppColors.muted
+                                      : AppColors.orange,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 10),
+                          if (_plans[i]['designed'] == false)
+                            PocketGhostButton(
+                              label: 'Design',
+                              onPressed: () => context.push('/app/custom-setup'),
+                            )
+                          else
+                            Row(
+                              children: [
+                                for (final action in const ['Use', 'Edit', 'New', 'Delete'])
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: OutlinedButton(
+                                        onPressed: action == 'Delete' && using && i == 0
+                                            ? null
+                                            : () async {
+                                                if (action == 'Use') {
+                                                  await ref
+                                                      .read(final9PrefsProvider.notifier)
+                                                      .patch(
+                                                        ref
+                                                            .read(final9PrefsProvider)
+                                                            .prefs
+                                                            .copyWith(planType: 'custom'),
+                                                      );
+                                                } else if (action == 'Delete') {
+                                                  setState(() => _plans = [..._plans]..removeAt(i));
+                                                  await _persist();
+                                                } else {
+                                                  context.push('/app/custom-setup');
+                                                }
+                                              },
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor: action == 'Delete'
+                                              ? AppColors.danger
+                                              : AppColors.navy,
+                                          side: const BorderSide(color: AppColors.border),
+                                          padding: const EdgeInsets.symmetric(vertical: 12),
+                                        ),
+                                        child: Text(
+                                          action,
+                                          style: TextStyle(
+                                            color: action == 'Use'
+                                                ? AppColors.orange
+                                                : action == 'Delete'
+                                                    ? AppColors.danger
+                                                    : AppColors.navy,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                        ],
+                      ),
+                    ),
+                  const Text(
+                    "The plan you're using can't be deleted.",
+                    style: TextStyle(color: AppColors.muted),
+                  ),
+                ],
+              ),
+            ),
+            const PocketMemberTabs(selected: 2),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class CustomSetupScreen extends ConsumerStatefulWidget {
+  const CustomSetupScreen({super.key});
+
+  @override
+  ConsumerState<CustomSetupScreen> createState() => _CustomSetupScreenState();
+}
+
+class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
+  int _days = 4;
+  final _picks = <int, Set<String>>{
+    1: {'Chest', 'Triceps'},
+    2: {'Legs'},
+    3: {'Back', 'Biceps'},
+    4: {'Shoulders', 'Abs'},
+  };
+
+  Future<void> _save() async {
+    for (var day = 1; day <= _days; day++) {
+      if ((_picks[day] ?? const <String>{}).isEmpty) return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('pocket_custom_plans');
+    final list = <Map<String, dynamic>>[];
+    if (raw != null) {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        for (final item in decoded) {
+          list.add(item is Map ? Map<String, dynamic>.from(item) : {'name': '$item'});
+        }
+      }
+    }
+    list.removeWhere((item) => item['name'] == 'Full Body');
+    list.add({
+      'name': 'Full Body',
+      'days': _days,
+      'saved': '5 Dec',
+      'designed': true,
+      'areas': [for (final set in _picks.values) ...set],
+    });
+    await prefs.setString('pocket_custom_plans', jsonEncode(list));
+    if (!mounted) return;
+    context.push('/app/replace-consent');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            PocketNavHeader(
+              title: 'Full Body · Custom',
+              onBack: () => pocketBack(context, fallback: '/app/custom-plans'),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                children: [
+                  const Text(
+                    'DAYS A WEEK',
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      for (final day in const [3, 4, 5, 6, 7])
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: PocketPill(
+                              label: '$day',
+                              selected: _days == day,
+                              onTap: () => setState(() => _days = day),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  for (var day = 1; day <= _days; day++) ...[
+                    Builder(
+                      builder: (context) {
+                        final maxPicks = ref
+                                .watch(final9PrefsProvider)
+                                .prefs
+                                .goal
+                                .toLowerCase()
+                                .contains('fat')
+                            ? 2
+                            : 3;
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Day $day',
+                                    style: const TextStyle(
+                                      color: AppColors.navy,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  '${(_picks[day] ?? {}).length} of $maxPicks picks',
+                                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final muscle in _picks[day] ?? const <String>{})
+                                  PocketPill(
+                                    label: '$muscle ×',
+                                    selected: true,
+                                    onTap: () =>
+                                        setState(() => _picks[day]?.remove(muscle)),
+                                  ),
+                                if ((_picks[day] ?? const <String>{}).length < maxPicks)
+                                  PocketPill(
+                                    label: '+ Add',
+                                    selected: false,
+                                    accent: true,
+                                    onTap: () => setState(() {
+                                      _picks.putIfAbsent(day, () => <String>{}).add('Abs');
+                                    }),
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.canvasGrey,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Text(
+                      'Week: every main muscle at least once · no muscle on two days in a row',
+                      style: TextStyle(color: AppColors.muted, height: 1.35),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Greyed-out muscles would clash with the day before or after. The app never picks for you.',
+                    style: TextStyle(color: AppColors.muted, height: 1.35),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: PocketPrimaryButton(label: 'Save plan', onPressed: _save),
+            ),
+            const PocketMemberTabs(selected: 2),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ReplaceConsentScreen extends StatefulWidget {
+  const ReplaceConsentScreen({super.key});
+
+  @override
+  State<ReplaceConsentScreen> createState() => _ReplaceConsentScreenState();
+}
+
+class _ReplaceConsentScreenState extends State<ReplaceConsentScreen> {
+  var _agree = true;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: Stack(
+        children: [
+          const IgnorePointer(child: CustomSetupScreen()),
+          const ColoredBox(color: AppColors.overlay, child: SizedBox.expand()),
+          SafeArea(
+            child: Column(
+              children: [
+                const Spacer(),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+                  decoration: const BoxDecoration(
+                    color: AppColors.card,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                  ),
+                  child: CanvasSheetBody(
+                    title: 'Replace your saved plan?',
+                    children: [
+                      const Text(
+                        'You already have a saved Full Body Custom plan (saved 5 Dec). Replace it with this new one?',
+                        style: TextStyle(color: AppColors.muted, height: 1.35),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.canvasGrey,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: const Text(
+                          'You designed this plan yourself. Please make sure it suits your health and fitness; use it at your own risk.',
+                          style: TextStyle(color: AppColors.muted, height: 1.35),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      PocketCheckRow(
+                        label: 'I agree',
+                        value: _agree,
+                        onChanged: (v) => setState(() => _agree = v),
+                      ),
+                      const SizedBox(height: 12),
+                      PocketPrimaryButton(
+                        label: 'Replace',
+                        onPressed: _agree ? () => context.push('/app/plan-ready-new') : null,
+                      ),
+                      const SizedBox(height: 8),
+                      PocketGhostButton(
+                        label: 'Keep old',
+                        onPressed: () => context.pop(),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class DaysPerWeekScreen extends StatelessWidget {
+  const DaysPerWeekScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return const PlanSetupScreen();
+  }
+}
+
+class HealthSafetyScreen extends ConsumerWidget {
+  const HealthSafetyScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final prefs = ref.watch(final9PrefsProvider).prefs;
+    final injuriesNone = prefs.injuries.isEmpty || prefs.injuries.contains('None');
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            PocketNavHeader(
+              title: 'Health & Safety',
+              onBack: () => pocketBack(context, fallback: '/app/plan-setup'),
+            ),
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                children: [
+                  const Text(
+                    'INJURIES',
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final injury in canvasInjuries)
+                        PocketChip(
+                          label: injury,
+                          showCheck: false,
+                          selected: prefs.injuries.contains(injury),
+                          onTap: () {
+                            final next = [...prefs.injuries]..remove('None');
+                            if (next.contains(injury)) {
+                              next.remove(injury);
+                            } else {
+                              next.add(injury);
+                            }
+                            ref.read(final9PrefsProvider.notifier).patch(
+                                  prefs.copyWith(injuries: next),
+                                );
+                          },
+                        ),
+                      PocketChip(
+                        label: 'No injuries',
+                        showCheck: false,
+                        selected: injuriesNone,
+                        onTap: () => ref.read(final9PrefsProvider.notifier).patch(
+                              prefs.copyWith(injuries: const ['None']),
+                            ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'MEDICAL PROBLEMS',
+                    style: TextStyle(
+                      color: AppColors.muted,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 12,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final problem in canvasMedical)
+                        PocketChip(
+                          label: problem,
+                          showCheck: false,
+                          selected: prefs.medicalProblems.contains(problem),
+                          onTap: () {
+                            final next = [...prefs.medicalProblems];
+                            if (next.contains(problem)) {
+                              next.remove(problem);
+                            } else {
+                              next.add(problem);
+                            }
+                            ref.read(final9PrefsProvider.notifier).patch(
+                                  prefs.copyWith(
+                                    medicalProblems: next,
+                                    medicalConsent: next.isEmpty,
+                                  ),
+                                );
+                          },
+                        ),
+                      PocketChip(
+                        label: 'None of these',
+                        showCheck: false,
+                        selected: prefs.medicalProblems.isEmpty,
+                        onTap: () => ref.read(final9PrefsProvider.notifier).patch(
+                              prefs.copyWith(
+                                medicalProblems: const [],
+                                medicalConsent: true,
+                              ),
+                            ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    "Muscles you injure are left out of your plan. A new medical problem puts the plan on hold until you tick your doctor's OK (Rule 7).",
+                    style: TextStyle(color: AppColors.muted, height: 1.35),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: PocketPrimaryButton(
+                label: 'Save',
+                onPressed: () async {
+                  final prefs = ref.read(final9PrefsProvider).prefs;
+                  if (prefs.medicalProblems.isNotEmpty && !prefs.medicalConsent) {
+                    var agreed = false;
+                    final cleared = await showCanvasSheet<bool>(
+                      context: context,
+                      child: StatefulBuilder(
+                        builder: (context, setSheet) {
+                          return CanvasSheetBody(
+                            title: 'Check with your doctor',
+                            children: [
+                              Text(
+                                "You ticked ${prefs.medicalProblems.first}. Please get your doctor's OK before training. Your plan avoids exercises that aren't safe for it.",
+                                style: const TextStyle(color: AppColors.muted, height: 1.35),
+                              ),
+                              const SizedBox(height: 14),
+                              PocketCheckRow(
+                                label: 'My doctor has cleared me to exercise.',
+                                value: agreed,
+                                onChanged: (v) => setSheet(() => agreed = v),
+                              ),
+                              const SizedBox(height: 14),
+                              PocketPrimaryButton(
+                                label: 'Continue',
+                                onPressed: agreed
+                                    ? () => Navigator.pop(context, true)
+                                    : null,
+                              ),
+                              const SizedBox(height: 10),
+                              const Text(
+                                "No tick: no plan until it's ticked (Rule 7).",
+                                style: TextStyle(color: AppColors.muted, fontSize: 13),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
+                    );
+                    if (cleared != true) return;
+                    await ref.read(final9PrefsProvider.notifier).patch(
+                          prefs.copyWith(medicalConsent: true),
+                        );
+                  }
+                  if (context.mounted) context.pop();
+                },
+              ),
+            ),
+            const PocketMemberTabs(selected: 2),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class NewPlanReadyScreen extends ConsumerStatefulWidget {
+  const NewPlanReadyScreen({super.key});
+
+  @override
+  ConsumerState<NewPlanReadyScreen> createState() => _NewPlanReadyScreenState();
+}
+
+class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
+  var _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _generate());
+  }
+
+  Future<void> _generate() async {
+    setState(() => _busy = true);
+    try {
+      final prefs = ref.read(final9PrefsProvider).prefs;
+      final repo = ref.read(pocketMemberRepositoryProvider);
+      final body = await repo.buildGeneratePayloadFromServer(prefs: prefs);
+      await repo.generateAndVerifyPlan(body);
+      await ref.read(memberDashboardProvider.notifier).refresh();
+    } catch (_) {}
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final prefs = ref.watch(final9PrefsProvider).prefs;
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: SafeArea(
+        child: Column(
+          children: [
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_busy) ...[
+                      const SizedBox(height: 16),
+                      const Center(child: CircularProgressIndicator(color: AppColors.orange)),
+                    ],
+                    const Spacer(),
+                    Center(
+                      child: Container(
+                        width: 72,
+                        height: 72,
+                        decoration: const BoxDecoration(
+                          color: AppColors.peach,
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(Icons.check, color: AppColors.orange, size: 36),
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'Your new plan is ready',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: AppColors.navy,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Built from your latest Plan Setup. At least 60% of exercises are new from your 2nd plan on (Rule 8).',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.muted, height: 1.35),
+                    ),
+                    const SizedBox(height: 12),
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        decoration: BoxDecoration(
+                          color: AppColors.peach,
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          '${goalLabelFromApi(prefs.goal)} · ${prefs.planType == 'upper_body' ? 'Upper Body' : prefs.planType == 'lower_body' ? 'Lower Body' : 'Full Body'} · 5 days · ${prefs.sessionMinutes} min',
+                          style: const TextStyle(
+                            color: AppColors.orange,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    PocketPrimaryButton(
+                      label: 'Go to Home',
+                      onPressed: () => context.go('/app/home'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const PocketMemberTabs(selected: 2),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class ExercisesChangedScreen extends StatelessWidget {
+  const ExercisesChangedScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: Stack(
+        children: [
+          SafeArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                PocketNavHeader(
+                  title: 'My Equipment',
+                  onBack: () => context.go('/app/plan-setup'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'WHERE DO YOU TRAIN?',
+                        style: TextStyle(
+                          color: AppColors.muted,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          for (final place in const [
+                            'At a Gym',
+                            'Home with equipment',
+                            'No equipment',
+                          ])
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: PocketPill(
+                                  label: place,
+                                  selected: place == 'At a Gym',
+                                  maxLines: 2,
+                                  onTap: () {},
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          for (final tab in const ['Equipment', 'Accessories', 'Cardio'])
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 6),
+                                child: PocketPill(
+                                  label: tab,
+                                  selected: tab == 'Equipment',
+                                  onTap: () {},
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Positioned.fill(
+            child: ColoredBox(color: AppColors.navy.withValues(alpha: 0.45)),
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+              decoration: const BoxDecoration(
+                color: AppColors.card,
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+              ),
+              child: CanvasSheetBody(
+                title: '2 exercises changed',
+                children: [
+                  const Text(
+                    'Leg Press was removed, so these exercises now use your other equipment. Everything else in your plan stays the same.',
+                    style: TextStyle(color: AppColors.muted, height: 1.35),
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.canvasGrey,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Day 3 · Leg Press → Goblet Squat'),
+                        SizedBox(height: 4),
+                        Text('Day 5 · Single Leg Press → Bulgarian Split Squat'),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  PocketPrimaryButton(
+                    label: 'OK',
+                    onPressed: () => context.go('/app/plan-setup'),
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    "Same muscle, your level, not in this or your last plan. These changes don't count as swaps. If an exercise can't be replaced, Pocket asks to build a new plan instead (Rule 11).",
+                    style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

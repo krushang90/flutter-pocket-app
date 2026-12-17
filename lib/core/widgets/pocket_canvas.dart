@@ -1,0 +1,1041 @@
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../theme/app_colors.dart';
+
+const canvasInjuries = <String>[
+  'Neck pain / stiff neck',
+  'Shoulder pain (rotator cuff, frozen shoulder)',
+  'Chest strain',
+  "Elbow pain (tennis / golfer's elbow)",
+  'Wrist pain',
+  'Upper back pain',
+  'Lower back pain',
+  'Abdominal strain',
+  'Groin strain',
+  'Hamstring strain',
+  'Knee pain',
+  'Calf strain / Achilles pain',
+];
+
+const canvasMedical = <String>[
+  'Heart condition',
+  'High blood pressure',
+  'Asthma',
+  'COPD or other lung disease',
+  'Diabetes',
+  'Thyroid problem',
+  'Kidney disease',
+  'Liver disease',
+  'Arthritis',
+  'Osteoporosis',
+  'Slipped disc',
+  'Recent surgery',
+  'Epilepsy / seizures',
+  'Stroke',
+  'Cancer (under treatment)',
+  'Hernia',
+  'Pregnancy',
+  'Other',
+];
+
+const canvasSessionMinutes = <int>[45, 60, 75, 90, 120];
+
+int signupPercent(int step) => ((step / 15) * 100).round();
+
+int sessionMinimumMinutes({
+  required String goal,
+  required String experience,
+  required String trainPlace,
+}) {
+  final level = experience.toLowerCase();
+  final beginner = level.contains('begin');
+  final advanced = level.contains('adv');
+  if (trainPlace == 'none') return advanced ? 50 : 40;
+  final goalKey = goal.toLowerCase();
+  if (goalKey.contains('fat')) {
+    if (beginner) return 20;
+    if (advanced) return 20;
+    return 15;
+  }
+  if (goalKey.contains('muscle')) return advanced ? 40 : 30;
+  if (beginner) return 40;
+  if (advanced) return 45;
+  return 35;
+}
+
+List<int> sessionChipsFor({
+  required String goal,
+  required String experience,
+  required String trainPlace,
+}) {
+  final min = sessionMinimumMinutes(
+    goal: goal,
+    experience: experience,
+    trainPlace: trainPlace,
+  );
+  return [for (final minutes in canvasSessionMinutes) if (minutes >= min) minutes];
+}
+
+int sessionDefaultMinutes({
+  required String goal,
+  required String experience,
+}) {
+  final fat = goal.toLowerCase().contains('fat');
+  final beginner = experience.toLowerCase().contains('begin');
+  return fat && beginner ? 45 : 60;
+}
+
+String formatPhoneLabel(String? phone) {
+  final digits = (phone ?? '').replaceAll(RegExp(r'\D'), '');
+  final local = digits.length > 10 ? digits.substring(digits.length - 10) : digits;
+  if (local.length != 10) return phone ?? '';
+  return '+91 ${local.substring(0, 5)} ${local.substring(5)}';
+}
+
+String formatDobDisplay(String iso) {
+  final parsed = DateTime.tryParse(iso);
+  if (parsed == null) return iso;
+  String two(int n) => n.toString().padLeft(2, '0');
+  return '${two(parsed.day)} / ${two(parsed.month)} / ${parsed.year}';
+}
+
+String formatDobRow(String iso) {
+  final parsed = DateTime.tryParse(iso);
+  if (parsed == null) return iso;
+  const months = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  return '${parsed.day} ${months[parsed.month - 1]} ${parsed.year}';
+}
+
+class DobSlashFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
+    final clipped = digits.length > 8 ? digits.substring(0, 8) : digits;
+    final buffer = StringBuffer();
+    for (var i = 0; i < clipped.length; i++) {
+      if (i == 2 || i == 4) buffer.write(' / ');
+      buffer.write(clipped[i]);
+    }
+    final text = buffer.toString();
+    return TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+  }
+}
+
+String? parseDobInput(String raw) {
+  final trimmed = raw.trim();
+  final iso = DateTime.tryParse(trimmed);
+  if (iso != null) {
+    return '${iso.year.toString().padLeft(4, '0')}-${iso.month.toString().padLeft(2, '0')}-${iso.day.toString().padLeft(2, '0')}';
+  }
+  final match = RegExp(r'^(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{4})$').firstMatch(trimmed);
+  if (match == null) return null;
+  final day = int.parse(match.group(1)!);
+  final month = int.parse(match.group(2)!);
+  final year = int.parse(match.group(3)!);
+  final date = DateTime(year, month, day);
+  if (date.year != year || date.month != month || date.day != day) return null;
+  return '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+}
+
+String formatClock(int totalSeconds) {
+  final safe = totalSeconds < 0 ? 0 : totalSeconds;
+  final m = safe ~/ 60;
+  final s = safe % 60;
+  return '$m:${s.toString().padLeft(2, '0')}';
+}
+
+String formatReminderTime(int hour, int minute) {
+  final h12 = hour % 12 == 0 ? 12 : hour % 12;
+  final suffix = hour >= 12 ? 'PM' : 'AM';
+  return '$h12:${minute.toString().padLeft(2, '0')} $suffix';
+}
+
+String greetingForNow([DateTime? now]) {
+  final hour = (now ?? DateTime.now()).hour;
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+class PocketNavHeader extends StatelessWidget {
+  const PocketNavHeader({
+    super.key,
+    required this.title,
+    this.onBack,
+    this.showBack = true,
+  });
+
+  final String title;
+  final VoidCallback? onBack;
+  final bool showBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(8, 4, 16, 0),
+      child: SizedBox(
+        height: 48,
+        child: Stack(
+          alignment: Alignment.center,
+          children: [
+            if (showBack)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: IconButton(
+                  onPressed: onBack ?? () => Navigator.maybePop(context),
+                  icon: const Icon(Icons.chevron_left, color: AppColors.navy, size: 28),
+                ),
+              ),
+            Text(
+              title,
+              style: const TextStyle(
+                color: AppColors.navy,
+                fontWeight: FontWeight.w800,
+                fontSize: 18,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class PocketStepBar extends StatelessWidget {
+  const PocketStepBar({super.key, required this.step, this.total = 15});
+
+  final int step;
+  final int total;
+
+  @override
+  Widget build(BuildContext context) {
+    final percent = ((step / total) * 100).round();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Text(
+                'Step $step of $total',
+                style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600),
+              ),
+              const Spacer(),
+              Text(
+                '$percent%',
+                style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              minHeight: 6,
+              value: (step / total).clamp(0, 1),
+              backgroundColor: AppColors.border,
+              color: AppColors.orange,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class PocketPrimaryButton extends StatelessWidget {
+  const PocketPrimaryButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.busy = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    return FilledButton(
+      onPressed: busy ? null : onPressed,
+      child: busy
+          ? const SizedBox(
+              height: 22,
+              width: 22,
+              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onOrange),
+            )
+          : Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+    );
+  }
+}
+
+class PocketGhostButton extends StatelessWidget {
+  const PocketGhostButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: onPressed,
+      child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+    );
+  }
+}
+
+class PocketFieldLabel extends StatelessWidget {
+  const PocketFieldLabel(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6, top: 4),
+      child: Text(
+        text,
+        style: const TextStyle(
+          color: AppColors.navy,
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+        ),
+      ),
+    );
+  }
+}
+
+class PocketTextField extends StatelessWidget {
+  const PocketTextField({
+    super.key,
+    required this.controller,
+    this.hint,
+    this.keyboardType,
+    this.inputFormatters,
+    this.onChanged,
+    this.maxLines = 1,
+    this.maxLength,
+  });
+
+  final TextEditingController controller;
+  final String? hint;
+  final TextInputType? keyboardType;
+  final List<TextInputFormatter>? inputFormatters;
+  final ValueChanged<String>? onChanged;
+  final int maxLines;
+  final int? maxLength;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextField(
+      controller: controller,
+      keyboardType: keyboardType,
+      inputFormatters: inputFormatters,
+      onChanged: onChanged,
+      maxLines: maxLines,
+      maxLength: maxLength,
+      style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w600),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w500),
+        counterText: '',
+      ),
+    );
+  }
+}
+
+class PocketChoiceCard extends StatelessWidget {
+  const PocketChoiceCard({
+    super.key,
+    required this.title,
+    this.subtitle,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final String? subtitle;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Material(
+        color: selected ? AppColors.peach : AppColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(
+            color: selected ? AppColors.orange : AppColors.border,
+            width: selected ? 1.6 : 1,
+          ),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 22,
+                  height: 22,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: selected ? AppColors.orange : AppColors.transparent,
+                    border: Border.all(
+                      color: selected ? AppColors.orange : AppColors.border,
+                      width: 1.6,
+                    ),
+                  ),
+                  child: selected
+                      ? const Icon(Icons.check, size: 14, color: AppColors.onOrange)
+                      : null,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                        ),
+                      ),
+                      if (subtitle != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle!,
+                          style: const TextStyle(color: AppColors.muted, height: 1.3),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PocketCheckRow extends StatelessWidget {
+  const PocketCheckRow({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String label;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: value ? AppColors.peach : AppColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: value ? AppColors.orange : AppColors.border, width: 1.5),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => onChanged(!value),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+          child: Row(
+            children: [
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  color: value ? AppColors.orange : AppColors.transparent,
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: value ? AppColors.orange : AppColors.border,
+                    width: 1.6,
+                  ),
+                ),
+                child: value ? const Icon(Icons.check, size: 16, color: AppColors.onOrange) : null,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                    color: AppColors.navy,
+                    fontWeight: FontWeight.w800,
+                    height: 1.3,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PocketChip extends StatelessWidget {
+  const PocketChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.locked = false,
+    this.lockedLabel,
+    this.showCheck = true,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback? onTap;
+  final bool locked;
+  final String? lockedLabel;
+  final bool showCheck;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.peach : AppColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: selected ? AppColors.orange : AppColors.border,
+          width: selected ? 1.5 : 1,
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: locked ? null : onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (showCheck) ...[
+                    Container(
+                      width: 18,
+                      height: 18,
+                      decoration: BoxDecoration(
+                        color: selected ? AppColors.orange : AppColors.transparent,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(
+                          color: selected ? AppColors.orange : AppColors.border,
+                        ),
+                      ),
+                      child: selected
+                          ? const Icon(Icons.check, size: 12, color: AppColors.onOrange)
+                          : null,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        color: selected ? AppColors.orangeDeep : AppColors.navy,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (locked && lockedLabel != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  lockedLabel!,
+                  style: const TextStyle(color: AppColors.muted, fontSize: 11),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class PocketPill extends StatelessWidget {
+  const PocketPill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+    this.maxLines = 1,
+    this.accent = false,
+    this.solid = false,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  final int maxLines;
+  final bool accent;
+  final bool solid;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final stretched =
+            constraints.maxWidth.isFinite && constraints.minWidth == constraints.maxWidth;
+        final text = Text(
+          label,
+          maxLines: maxLines,
+          overflow: maxLines == 1 ? TextOverflow.ellipsis : TextOverflow.visible,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            color: selected && solid
+                ? AppColors.onOrange
+                : selected || accent
+                    ? AppColors.orange
+                    : AppColors.navy,
+            fontWeight: FontWeight.w800,
+            fontSize: stretched ? 12 : 14,
+          ),
+        );
+        return Material(
+          color: selected && solid
+              ? AppColors.orange
+              : selected
+                  ? AppColors.peach
+                  : AppColors.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(99),
+            side: BorderSide(
+              color: selected || accent ? AppColors.orange : AppColors.border,
+            ),
+          ),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(99),
+            onTap: onTap,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                horizontal: stretched ? 6 : 14,
+                vertical: 10,
+              ),
+              child: stretched ? Center(child: text) : text,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class PocketOtpBoxes extends StatefulWidget {
+  const PocketOtpBoxes({
+    super.key,
+    required this.onChanged,
+    this.initial = '',
+  });
+
+  final ValueChanged<String> onChanged;
+  final String initial;
+
+  @override
+  State<PocketOtpBoxes> createState() => _PocketOtpBoxesState();
+}
+
+class _PocketOtpBoxesState extends State<PocketOtpBoxes> {
+  late final List<TextEditingController> _controllers;
+  late final List<FocusNode> _nodes;
+
+  @override
+  void initState() {
+    super.initState();
+    _controllers = List.generate(6, (i) {
+      final digit = i < widget.initial.length ? widget.initial[i] : '';
+      return TextEditingController(text: digit);
+    });
+    _nodes = List.generate(6, (_) => FocusNode());
+    for (final node in _nodes) {
+      node.addListener(_onFocus);
+    }
+  }
+
+  void _onFocus() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    for (final c in _controllers) {
+      c.dispose();
+    }
+    for (final n in _nodes) {
+      n.removeListener(_onFocus);
+      n.dispose();
+    }
+    super.dispose();
+  }
+
+  String get _code => _controllers.map((c) => c.text).join();
+
+  void _emit() => widget.onChanged(_code);
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        for (var i = 0; i < 6; i++) ...[
+          if (i > 0) const SizedBox(width: 8),
+          Expanded(
+            child: TextField(
+              controller: _controllers[i],
+              focusNode: _nodes[i],
+              autofocus: i == 0,
+              textAlign: TextAlign.center,
+              keyboardType: TextInputType.number,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(1),
+              ],
+              style: const TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                color: AppColors.navy,
+              ),
+              decoration: InputDecoration(
+                contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(
+                    color: _controllers[i].text.isNotEmpty
+                        ? AppColors.orange
+                        : AppColors.border,
+                    width: 1.4,
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: AppColors.orange, width: 1.6),
+                ),
+              ),
+              onChanged: (value) {
+                if (value.isNotEmpty && i < 5) {
+                  _nodes[i + 1].requestFocus();
+                } else if (value.isEmpty && i > 0) {
+                  _nodes[i - 1].requestFocus();
+                }
+                setState(_emit);
+              },
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class PocketMemberTabs extends StatelessWidget {
+  const PocketMemberTabs({super.key, required this.selected});
+
+  final int selected;
+
+  static const labels = ['Home', 'Workout', 'Plan Setup', 'Settings'];
+  static const paths = [
+    '/app/home',
+    '/app/workout',
+    '/app/plan-setup',
+    '/app/settings',
+  ];
+  static const icons = [
+    Icons.home_outlined,
+    Icons.fitness_center,
+    Icons.tune,
+    Icons.wb_sunny_outlined,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: AppColors.card,
+        border: Border(top: BorderSide(color: AppColors.border)),
+      ),
+      padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+      child: Row(
+        children: [
+          for (var i = 0; i < labels.length; i++)
+            Expanded(
+              child: InkWell(
+                onTap: () => context.go(paths[i]),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      icons[i],
+                      color: i == selected ? AppColors.orange : AppColors.navy,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      labels[i],
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: i == selected ? FontWeight.w800 : FontWeight.w600,
+                        color: i == selected ? AppColors.orange : AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+Future<T?> showCanvasSheet<T>({
+  required BuildContext context,
+  required Widget child,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: AppColors.transparent,
+    builder: (ctx) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+          decoration: const BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+          ),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+enum CanvasDayStatus { workout, partly, rest, absent, returnDay, upcoming, today }
+
+CanvasDayStatus canvasDayStatus(DateTime date, {DateTime? today}) {
+  final now = today ?? DateTime.now();
+  final day = DateTime(date.year, date.month, date.day);
+  final current = DateTime(now.year, now.month, now.day);
+  if (day.isAfter(current)) return CanvasDayStatus.upcoming;
+  if (date.year == 2026 && date.month == 12) {
+    const sample = <int, CanvasDayStatus>{
+      1: CanvasDayStatus.workout,
+      2: CanvasDayStatus.rest,
+      3: CanvasDayStatus.workout,
+      4: CanvasDayStatus.rest,
+      5: CanvasDayStatus.workout,
+      6: CanvasDayStatus.rest,
+      7: CanvasDayStatus.rest,
+      8: CanvasDayStatus.workout,
+      9: CanvasDayStatus.rest,
+      10: CanvasDayStatus.partly,
+      11: CanvasDayStatus.workout,
+    };
+    final hit = sample[date.day];
+    if (hit != null) return hit;
+  }
+  if (day == current) return CanvasDayStatus.today;
+  if (date.weekday >= DateTime.saturday) return CanvasDayStatus.rest;
+  return CanvasDayStatus.workout;
+}
+
+Color canvasDayFill(CanvasDayStatus status) {
+  return switch (status) {
+    CanvasDayStatus.workout => AppColors.orange,
+    CanvasDayStatus.partly => AppColors.calendarPartly,
+    CanvasDayStatus.rest => AppColors.calendarRest,
+    CanvasDayStatus.absent => AppColors.danger,
+    CanvasDayStatus.returnDay => AppColors.calendarReturn,
+    CanvasDayStatus.today || CanvasDayStatus.upcoming => AppColors.card,
+  };
+}
+
+Color canvasDayInk(CanvasDayStatus status) {
+  return switch (status) {
+    CanvasDayStatus.workout ||
+    CanvasDayStatus.partly ||
+    CanvasDayStatus.absent ||
+    CanvasDayStatus.returnDay =>
+      AppColors.onOrange,
+    CanvasDayStatus.rest ||
+    CanvasDayStatus.today ||
+    CanvasDayStatus.upcoming =>
+      AppColors.navy,
+  };
+}
+
+class CanvasDayCircle extends StatelessWidget {
+  const CanvasDayCircle({
+    super.key,
+    required this.day,
+    required this.status,
+    this.today = false,
+    this.selected = false,
+  });
+
+  final int day;
+  final CanvasDayStatus status;
+  final bool today;
+  final bool selected;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = today && !selected ? AppColors.card : canvasDayFill(status);
+    final ink = today && !selected ? AppColors.navy : canvasDayInk(status);
+    return Container(
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        color: fill,
+        shape: BoxShape.circle,
+        border: today || selected
+            ? Border.all(
+                color: selected ? AppColors.navy : AppColors.navy,
+                width: selected ? 2.4 : 1.6,
+              )
+            : null,
+      ),
+      child: Text(
+        '$day',
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          color: ink,
+        ),
+      ),
+    );
+  }
+}
+
+class CanvasWeekdayRow extends StatelessWidget {
+  const CanvasWeekdayRow({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    const labels = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+    return Row(
+      children: [
+        for (final label in labels)
+          Expanded(
+            child: Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: AppColors.muted,
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class CanvasCalendarLegend extends StatelessWidget {
+  const CanvasCalendarLegend({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    const items = [
+      (AppColors.orange, 'Workout'),
+      (AppColors.calendarPartly, 'Partly done'),
+      (AppColors.calendarRest, 'Rest'),
+      (AppColors.danger, 'Absent'),
+      (AppColors.calendarReturn, 'Return'),
+    ];
+    return Wrap(
+      spacing: 10,
+      runSpacing: 6,
+      children: [
+        for (final item in items)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: BoxDecoration(color: item.$1, shape: BoxShape.circle),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                item.$2,
+                style: const TextStyle(color: AppColors.muted, fontSize: 11),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class CanvasSheetBody extends StatelessWidget {
+  const CanvasSheetBody({
+    super.key,
+    required this.title,
+    required this.children,
+  });
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(
+            color: AppColors.navy,
+            fontWeight: FontWeight.w800,
+            fontSize: 22,
+          ),
+        ),
+        const SizedBox(height: 10),
+        ...children,
+      ],
+    );
+  }
+}

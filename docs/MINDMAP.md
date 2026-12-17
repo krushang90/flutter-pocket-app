@@ -1,0 +1,41 @@
+# MINDMAP.md
+
+```mermaid
+mindmap
+  root((Pocket Flutter))
+    AppShell
+      go_router
+      ModuleRegistry
+      ModuleFlags
+    Core
+      AppTheme
+      ApiClient
+      TokenStore
+      OnboardingStore
+    Features
+      auth
+      onboarding
+      home
+        dashboard
+        muscle
+        calendar
+      workout
+        list
+        active
+        timers
+        swap
+        detail
+        myPlan
+        regenerate
+      plan_setup
+        equipmentCatalog
+      settings
+        profileAvatar
+        renewalsCheckout
+        notifications
+        helpLinks
+        attendanceQrScan
+        prefsRest
+    BackendAPI
+      gym-management-pink
+```

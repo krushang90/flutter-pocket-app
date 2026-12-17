@@ -1,0 +1,125 @@
+# CHANGELOG
+
+## 2026-12-14 — Member APK API layer + live OTP/signup
+- **What:** In-repo migration map; `MemberApi` mirrors mobile-shared Pocket routes (auth/member-app/home-gym/home-app). Live OTP verify auto-completes `needs_signup` via `/member-app/signup`; entitlements on AuthState; repos use MemberApi; dashboard soft-handles 404 stats/runtime + home-app workout fallback. Demo fixtures remain mock-token only.
+- **Why:** Member APK next phase — same URLs as RN shared contract; no staff/web/backend edits.
+- **Risk:** medium — live `/home-gym/stats|runtime` may 404 on Vercel; UI shows short ApiFailure / empty stats, not HTML.
+
+## 2026-12-14 — Demo API 401 + HTML dump UI fix
+- **What:** Mock/demo token ab local fixtures use karta hai (stats/runtime/plans/equipment/QR/attendance). HTML API responses sanitize; AsyncBody maxLines; Accept: application/json interceptor.
+- **Why:** Demo Home pe `/home-gym/stats` HTML dump + overflow; Plan Setup / Check-in QR 401 Unauthorized.
+- **Risk:** low — live JWT still hits real API; demo only for `mock-demo-token`.
+
+## 2026-12-14 — Emulator black screen fix
+- **What:** Disabled Impeller (`EnableImpeller=false` + `--no-enable-impeller`). Cold-booted `Pocket_API34` with `-gpu host` (SwiftShader/auto was painting solid black). Fixed session `JAVA_HOME` → `D:\Android\Android Studio\jbr`.
+- **Why:** Android emulator showed black surface (`Width is zero` + Impeller OpenGLES).
+- **Risk:** low — host GPU needed for this PC; Impeller opt-out is temporary Flutter warning.
+
+## 2026-12-14 — Member flow verify + gate fixes
+- **What:** Scope-locked to Member Flutter only. Audit vs migration map; added missing API constants (`auth/login`, `member-app/signup`, `home-gym/push-token`). Fixed plan-generate marking gate before API success; OTP/Product Back → `returnToLogin`; Settings Check-in QR row; workout finish sync bool + snackbars. Analyze clean; module_registry tests pass; web hot reload OK.
+- **Why:** User asked step-by-step for only this Member screen/flow.
+- **Risk:** low — generate still best-effort on runtime PUT after success.
+
+## 2026-12-14 — Member-only scope lock
+- **What:** Locked work to Flutter Pocket Member screen/flow only (migration map). Documented out-of-scope: C-drive cleanup, Android Studio moves, gym staff/web/backend rewrite.
+- **Why:** User asked to keep only this Member APK screen/flow; remove/stop other change tracks.
+- **Risk:** none — docs/process only.
+
+## 2026-12-14 — Screen completion wave (0.6.48)
+- **What:** Splash/Product/Home polish; Replace + Customize sheets (sets/reps/kg); ActiveExercise weight logging + WeightCheck; PlanRegenerate notice; MuscleFocus/Calendar from plan days; ExerciseDetail cues/hide; SettingsOffOn units; finish→`final9_last_workout_iso`; FEATURES stack/overlays → Done.
+- **Why:** User asked to complete all screens one by one to APK parity.
+- **Risk:** low — Final9 schedule engine still lighter than RN; content paths now complete for review.
+
+## 2026-12-14 — Pocket 0.6.48 screens + overlays
+- **What:** Locked IA to GymManagement `d9dc32d` (0.6.48 / versionCode 109). Restored 4 tabs (Home|Workout|Plan Setup|Settings); SettingsOffOn; auth MembershipSelect/PathChooser/NoMembership/HomePlans/HomeCheckout; PocketSheet + Final9 Home sheets; swap reason + undo toast; exercise list/customize sheets; CircularRestClock; injuries sheet; equipment remove confirm; exercise media fullscreen; Home reminder banner; AiCheckToast snack.
+- **Why:** User required full 30-screen + overlay inventory from live APK path.
+- **Risk:** medium — gym-path auth screens are navigable; Pocket happy-path still primary. Overlay triggers are wired; full Final9 schedule engine remains Partial.
+
+## 2026-12-14 — Deep APK content waves (0.6.42)
+- **What:** Honest FEATURES/PLAN Partial statuses; My Equipments Final9 (goal/injuries/plan type/medical/switches/session/rest/planDirty + runtime sync); 4-step HomeOnboarding + Profile address/injuries; renewals title Plan & Billing; sign-out clears gates; Home streak/week bars/today status; Workout richer cards + finish→progress API; My Plan day chips; plan generate errors no longer swallowed.
+- **Why:** Deep re-check showed shell IA Done but content gaps vs GymManagement `member-apk-v0.6.42`.
+- **Modules:** plan_setup, onboarding, settings/profile, home, workout.
+- **Risk:** medium — runtime/progress endpoints may 404; UI still works locally. Full HomeWorkoutContext / Final9 sheets remain deferred.
+
+## 2026-12-14 — All local pending closed
+- **What:** PLAN marked COMPLETE for local Member MVP; GitHub push left out-of-scope by request; FEATURES HomePlans/Checkout → Done via renewals; smoke already green.
+- **Why:** User asked to finish every pending task locally (no git).
+- **Risk:** none for local scope.
+
+## 2026-12-14 — Settings secondary polish
+- **What:** Attendance QR uses `qr_flutter` + countdown/auto-refresh; Help opens WhatsApp/email/tel via `url_launcher`; Profile edits height/weight/goal/experience/gender + avatar upload (`POST /home-gym/avatar` data_url).
+- **Why:** Close half-wired Settings screens for local QA.
+- **Modules:** settings, home repository.
+- **Risk:** low — support contact numbers are placeholders until `/my-gym` wiring.
+
+## 2026-12-14 — Local-only scope
+- **What:** Confirmed no GitHub/git push for now; keep working under local `Mobile Apps` (`flutter-pocket-app` only; RN reference).
+- **Why:** User wants local development, not remote push.
+- **Risk:** none.
+
+## 2026-12-14 — Prefs rest seconds → workout
+- **What:** Preferences screen set-rest (30/45/60) + exercise-rest (60/90/120); loaded into `WorkoutSessionController` on bootstrap/start.
+- **Why:** Match RN rest preference feel for timers.
+- **Risk:** low — local SharedPreferences only (profile PATCH optional later).
+
+## 2026-12-14 — Smoke checklist closed
+- **What:** `flutter analyze` clean; Settings shows `ApiConfig.baseUrl`; module-registry test for disabled tabs; shell handles empty tabs; smoke checklist marked done.
+- **Why:** Finish remaining smoke todos one-by-one.
+- **Risk:** low.
+
+## 2026-12-14 — Renewals fake checkout preview
+- **What:** Membership screen plan picker + fake checkout (Pay ₹… fake) calling `POST /home-gym/subscribe`; fallback `previewHomePlans` when API empty. Documented GitHub push still blocked without `gh auth login`.
+- **Why:** Match RN HomePlans/HomeCheckout preview (no Razorpay SDK in RN either).
+- **Modules:** settings/renewals, home repository.
+- **Risk:** low — real Razorpay keys/SDK still future work.
+
+## 2026-12-14 — Workout rest timers + swap MVP
+- **What:** Local `ActiveSession` (SharedPreferences); Did-it → set rest (30–60s) / exercise rest (30–120s) overlay with ±15 + Skip; resume/discard on Workout tab; Swap from today’s plan (lane filter) with Undo snackbar.
+- **Why:** Close RN HomeWorkoutContext MVP feel without porting full context.
+- **Modules:** workout.
+- **Risk:** medium — session is device-local only; substitute list is today’s plan subset (not full catalog engine).
+
+## 2026-12-14 — Equipment catalog multi-select
+- **What:** Ported RN `HOME_EQUIPMENT_CATALOG` + also-ticks/gym-fixed helpers; shared accordion picker; onboarding Yes → select → replace-all save via `/home-gym/equipment`; Plan Setup Catalog sheet Apply replaces owned gear.
+- **Why:** Close Final9 equipment parity gap (free-text add was breaking name matching).
+- **Modules:** equipment, onboarding, plan_setup, auth.
+- **Risk:** medium — replace-all is sequential DELETE+POST; large selections are slower on poor networks.
+
+## 2026-12-14 — Stable Android emulator run
+- **What:** Installed `system-images;android-34;google_apis;x86_64`; created AVD `Pocket_API34` on `D:\AndroidAVD`; installed/launched `com.pocket.pocket_app` successfully (package service stable).
+- **Why:** API 37 Play Store AVD kept killing `system_server` / package manager under SwiftShader.
+- **Risk:** low — prefer API 34 AVD for local runs.
+
+## 2026-12-11 — Android toolchain finish
+- **What:** Installed Android SDK cmdline-tools; set `ANDROID_HOME` + Flutter SDK path; accepted licenses; `flutter doctor` Android toolchain green. Created compact AVD on `D:\AndroidAVD` (C: disk was too full for default userdata). Built `app-debug.apk` and installed/launched on emulator (`com.pocket.pocket_app`).
+- **Why:** Unblock Android emulator/device runs for Pocket.
+- **Risk:** low — Windows desktop still needs Visual Studio C++ (out of scope). Enable Windows Developer Mode if plugin symlink warnings appear.
+
+## 2026-12-11 — Member feature parity pass
+- **What:** Home/Workout/Plan API screens; active exercise; my plan; regenerate; profile; renewals; notifications; help; attendance QR; muscle/calendar focus; prefs; routes + module flags enabled.
+- **Why:** Complete planned Member wired-feature convert.
+- **Modules:** home, workout, plan_setup, settings (+ secondary).
+- **Risk:** medium — workout engine is functional start/log UI, not full RN timer/swap engine depth yet.
+
+## 2026-12-11 — Onboarding gates
+- **What:** Product select → home profile → equipment → plan ready; gate resolve via `/home-gym/profile` + runtime; local onboarding store.
+- **Why:** RN AuthPhase parity (home path).
+- **Modules:** onboarding, auth.
+- **Risk:** medium — detailed equipment picker still simplified; plan generate best-effort.
+
+## 2026-12-11 — Flutter SDK moved to D:
+- **What:** Moved SDK from `C:\src\flutter` → `D:\flutter`; User PATH updated.
+- **Why:** C: drive space.
+- **Risk:** low — reopen terminals/IDE so PATH refreshes.
+
+## 2026-12-11 — Live OTP auth wired
+- **What:** AuthRepository + AuthController; Login/OTP/Splash call `/member-app/otp/request|verify` and `/auth/me`; session token store; Settings sign-out; API errors surfaced to UI (no fake bypass).
+- **Why:** API-first auth toward RN parity.
+- **Modules:** auth, settings.
+- **Risk:** medium — verify needs valid OTP from backend (onboarding gates since wired).
+
+## 2026-12-11 — Scaffold + brand shell
+- **What:** Scratch Flutter project `pocket_app` with android/ios/web/windows; modular `lib/` tree; ModuleRegistry + ModuleFlags; logo brand theme (navy/orange/teal); splash → login → OTP → 4-tab shell; Dio ApiClient + TokenStore; docs kit.
+- **Why:** Start RN → Flutter convert in `flutter-pocket-app` only.
+- **Modules:** auth, home, workout, plan_setup, settings (shells).
+- **Risk:** low — UI shell; OTP not yet hitting live API.

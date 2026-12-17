@@ -1,0 +1,584 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../../core/storage/pocket_ui_store.dart';
+import '../../home/data/pocket_member_repository.dart';
+import '../../plan_setup/data/final9_prefs_store.dart';
+import '../data/session_store.dart';
+import '../domain/active_session.dart';
+import '../domain/exercise_timer.dart';
+
+class WorkoutSessionUi {
+  const WorkoutSessionUi({
+    this.session,
+    this.rest,
+    this.setRestSec = setRestSecondsDefault,
+    this.exerciseRestSec = exerciseRestSecondsDefault,
+    this.lastSwapFromId,
+    this.lastSwapToId,
+  });
+
+  final ActiveSession? session;
+  final RestUi? rest;
+  final int setRestSec;
+  final int exerciseRestSec;
+  final String? lastSwapFromId;
+  final String? lastSwapToId;
+
+  bool get isResting => rest != null && rest!.remainingSec() > 0;
+
+  WorkoutSessionUi copyWith({
+    ActiveSession? session,
+    RestUi? rest,
+    bool clearRest = false,
+    int? setRestSec,
+    int? exerciseRestSec,
+    String? lastSwapFromId,
+    String? lastSwapToId,
+    bool clearSwap = false,
+  }) {
+    return WorkoutSessionUi(
+      session: session ?? this.session,
+      rest: clearRest ? null : (rest ?? this.rest),
+      setRestSec: setRestSec ?? this.setRestSec,
+      exerciseRestSec: exerciseRestSec ?? this.exerciseRestSec,
+      lastSwapFromId:
+          clearSwap ? null : (lastSwapFromId ?? this.lastSwapFromId),
+      lastSwapToId: clearSwap ? null : (lastSwapToId ?? this.lastSwapToId),
+    );
+  }
+}
+
+final workoutSessionProvider =
+    NotifierProvider<WorkoutSessionController, WorkoutSessionUi>(
+  WorkoutSessionController.new,
+);
+
+class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
+  Timer? _persistDebounce;
+  ActiveSession? _pendingPersist;
+
+  @override
+  WorkoutSessionUi build() {
+    ref.onDispose(() {
+      _persistDebounce?.cancel();
+    });
+    return const WorkoutSessionUi();
+  }
+
+  WorkoutSessionStore get _store => ref.read(workoutSessionStoreProvider);
+
+  Future<void> _applyRestPrefs() async {
+    final prefs = await Final9PrefsStore().load();
+    state = state.copyWith(
+      setRestSec: clampSetRestSeconds(prefs.setRestSeconds),
+      exerciseRestSec: clampExerciseRestSeconds(prefs.exerciseRestSeconds),
+    );
+  }
+
+  Future<void> bootstrap() async {
+    await _applyRestPrefs();
+    final existing = await _store.load();
+    if (existing == null) return;
+    final today = _today();
+    if (existing.date != today) {
+      await _store.clear();
+      try {
+        final ui = ref.read(pocketUiProvider);
+        await ref.read(pocketUiProvider.notifier).patch(
+              ui.copyWith(unfinishedRecent: ui.unfinishedRecent + 1),
+            );
+      } catch (_) {}
+      return;
+    }
+    state = state.copyWith(session: existing);
+  }
+
+  Future<ActiveSession> startWorkout(
+    List<Map<String, dynamic>> exercises, {
+    int startIndex = 0,
+  }) async {
+    if (exercises.isEmpty) {
+      throw StateError('No exercises to start');
+    }
+    await _applyRestPrefs();
+    final existing = await _store.load();
+    if (existing != null &&
+        existing.date == _today() &&
+        existing.exerciseIds.isNotEmpty) {
+      state = state.copyWith(session: existing, clearRest: true);
+      return existing;
+    }
+
+    final ids = <String>[];
+    final byId = <String, Map<String, dynamic>>{};
+    final outcomes = <String, ExerciseOutcome>{};
+    final byExercise = <String, ExerciseSessionState>{};
+
+    for (var i = 0; i < exercises.length; i++) {
+      final ex = Map<String, dynamic>.from(exercises[i]);
+      final id = exerciseStableId(ex, i);
+      ids.add(id);
+      byId[id] = ex;
+      outcomes[id] = ExerciseOutcome.pending;
+      final setCount = _positiveInt(ex['sets'], fallback: 3);
+      final reps = '${ex['reps'] ?? ex['repetitions'] ?? ''}';
+      final title = '${ex['name'] ?? ex['title'] ?? ''}';
+      byExercise[id] = ExerciseSessionState(
+        sets: [
+          for (var s = 0; s < setCount; s++)
+            SetLog(
+              reps: title == 'Leg Press'
+                  ? (s == 0 ? '12' : s == 1 ? '11' : '')
+                  : reps,
+              weightKg: title == 'Leg Press' ? 85 : null,
+              status: title == 'Leg Press' && s == 0
+                  ? SetStatus.done
+                  : SetStatus.pending,
+            ),
+        ],
+        targetReps: reps,
+        originalSetCount: setCount,
+      );
+    }
+
+    final session = ActiveSession(
+      date: _today(),
+      exerciseIds: ids,
+      exercisesById: byId,
+      outcomes: outcomes,
+      byExerciseId: byExercise,
+      currentIndex: startIndex.clamp(0, ids.length - 1),
+    );
+    await _persist(session);
+    state = state.copyWith(session: session, clearRest: true, clearSwap: true);
+    return session;
+  }
+
+  Future<RestKind?> completeSet(int setIndex) async {
+    final session = state.session;
+    if (session == null) return null;
+    final id = session.currentId;
+    if (id == null) return null;
+    final exState = session.byExerciseId[id];
+    if (exState == null) return null;
+    if (setIndex < 0 || setIndex >= exState.sets.length) return null;
+    if (exState.sets[setIndex].status == SetStatus.done) return null;
+
+    exState.sets[setIndex].status = SetStatus.done;
+    final allDone = exState.sets.every((s) => s.status == SetStatus.done);
+
+    RestKind? kind;
+    if (allDone) {
+      session.outcomes[id] = ExerciseOutcome.completed;
+      kind = RestKind.exerciseRest;
+      _startRest(kind, state.exerciseRestSec);
+    } else {
+      kind = RestKind.setRest;
+      final exercise = session.exercisesById[id];
+      final sec = restSecondsForExercise(
+        exercise,
+        userRestSec: state.setRestSec,
+      );
+      _startRest(kind, sec);
+    }
+
+    await _persist(session);
+    state = state.copyWith(session: session);
+    return kind;
+  }
+
+  void skipRest() {
+    final rest = state.rest;
+    if (rest == null) return;
+    final kind = rest.kind;
+    state = state.copyWith(clearRest: true);
+    if (kind == RestKind.exerciseRest) {
+      _advanceAfterExerciseRest();
+    }
+  }
+
+  void onRestExpired() {
+    final rest = state.rest;
+    if (rest == null) return;
+    final kind = rest.kind;
+    state = state.copyWith(clearRest: true);
+    if (kind == RestKind.exerciseRest) {
+      _advanceAfterExerciseRest();
+    }
+  }
+
+  void adjustRest(int deltaSec) {
+    final rest = state.rest;
+    if (rest == null) return;
+    final nextTotal = rest.kind == RestKind.setRest
+        ? clampSetRestSeconds(rest.totalSec + deltaSec)
+        : clampExerciseRestSeconds(rest.totalSec + deltaSec);
+    final remaining = rest.remainingSec();
+    final delta = nextTotal - rest.totalSec;
+    rest.totalSec = nextTotal;
+    rest.endsAt = DateTime.now().add(Duration(seconds: remaining + delta));
+    state = state.copyWith(rest: rest);
+  }
+
+  void focusExercise(int index) {
+    final session = state.session;
+    if (session == null || state.isResting) return;
+    if (index < 0 || index >= session.exerciseIds.length) return;
+    session.currentIndex = index;
+    _persist(session);
+    state = state.copyWith(session: session, clearRest: true);
+  }
+
+  int setChangeCount() {
+    final session = state.session;
+    if (session == null) return 0;
+    var changed = 0;
+    for (final id in session.exerciseIds) {
+      final ex = session.exercisesById[id];
+      if (_isCardioOrPro(ex)) continue;
+      final st = session.byExerciseId[id];
+      if (st != null && st.sets.length != st.originalSetCount) changed++;
+    }
+    return changed;
+  }
+
+  int strengthCount() {
+    final session = state.session;
+    if (session == null) return 0;
+    return session.exerciseIds.where((id) {
+      return !_isCardioOrPro(session.exercisesById[id]);
+    }).length;
+  }
+
+  Future<bool> addSet() async {
+    final session = state.session;
+    final id = session?.currentId;
+    if (session == null || id == null) return false;
+    final st = session.byExerciseId[id];
+    if (st == null) return false;
+    final alreadyChanged = st.sets.length != st.originalSetCount;
+    if (!alreadyChanged &&
+        setChangeCount() >= (strengthCount() / 2).floor() &&
+        strengthCount() > 0) {
+      return false;
+    }
+    st.sets.add(SetLog(reps: st.targetReps));
+    await _persist(session);
+    state = state.copyWith(session: session);
+    return true;
+  }
+
+  Future<bool> removeSet() async {
+    final session = state.session;
+    final id = session?.currentId;
+    if (session == null || id == null) return false;
+    final st = session.byExerciseId[id];
+    if (st == null || st.sets.length <= 1) return false;
+    if (st.sets.last.status == SetStatus.done) return false;
+    final alreadyChanged = st.sets.length != st.originalSetCount;
+    if (!alreadyChanged &&
+        setChangeCount() >= (strengthCount() / 2).floor() &&
+        strengthCount() > 0) {
+      return false;
+    }
+    st.sets.removeLast();
+    await _persist(session);
+    state = state.copyWith(session: session);
+    return true;
+  }
+
+  static bool _isCardioOrPro(Map<String, dynamic>? ex) {
+    if (ex == null) return false;
+    final cat = '${ex['category'] ?? ex['block'] ?? ''}'.toLowerCase();
+    final title = '${ex['name'] ?? ex['title'] ?? ''}'.toLowerCase();
+    return cat.contains('cardio') ||
+        cat.contains('mobility') ||
+        cat.contains('pro') ||
+        title.contains('treadmill') ||
+        title.contains('stretch');
+  }
+
+  Future<bool> completeCurrentExercise() async {
+    final session = state.session;
+    final id = session?.currentId;
+    if (session == null || id == null) return false;
+    final st = session.byExerciseId[id];
+    if (st == null) return false;
+    for (final set in st.sets) {
+      set.status = SetStatus.done;
+    }
+    session.outcomes[id] = ExerciseOutcome.completed;
+    if (session.currentIndex < session.exerciseIds.length - 1) {
+      session.currentIndex += 1;
+    }
+    await _persist(session);
+    state = state.copyWith(session: session, clearRest: true);
+    return session.outcomes.values.every((o) => o != ExerciseOutcome.pending);
+  }
+
+  Future<bool> skipCurrent() async {
+    final session = state.session;
+    if (session == null || state.isResting) return false;
+    final id = session.currentId;
+    if (id == null) return false;
+    session.outcomes[id] = ExerciseOutcome.skipped;
+    if (session.currentIndex < session.exerciseIds.length - 1) {
+      session.currentIndex += 1;
+    }
+    await _persist(session);
+    state = state.copyWith(session: session, clearRest: true);
+    return session.outcomes.values.every((o) => o != ExerciseOutcome.pending);
+  }
+
+  Future<bool> swapCurrent(String candidateId) async {
+    final session = state.session;
+    if (session == null || state.isResting) return false;
+    final currentId = session.currentId;
+    if (currentId == null) return false;
+    final exState = session.byExerciseId[currentId];
+    if (exState == null || exState.doneCount > 0) return false;
+    if (session.outcomes[currentId] != ExerciseOutcome.pending) return false;
+    if (!session.exerciseIds.contains(candidateId)) return false;
+    if (candidateId == currentId) return false;
+
+    final idx = session.currentIndex;
+    final fromId = currentId;
+    session.exerciseIds[idx] = candidateId;
+    // Keep candidate's own set state; ensure present.
+    session.byExerciseId.putIfAbsent(
+      candidateId,
+      () {
+        final ex = session.exercisesById[candidateId]!;
+        final setCount = _positiveInt(ex['sets'], fallback: 3);
+        final reps = '${ex['reps'] ?? ex['repetitions'] ?? ''}';
+        return ExerciseSessionState(
+          sets: List.generate(setCount, (_) => SetLog(reps: reps)),
+          targetReps: reps,
+        );
+      },
+    );
+    await _persist(session);
+    state = state.copyWith(
+      session: session,
+      lastSwapFromId: fromId,
+      lastSwapToId: candidateId,
+      clearRest: true,
+    );
+    return true;
+  }
+
+  Future<void> undoSwap() async {
+    final from = state.lastSwapFromId;
+    final to = state.lastSwapToId;
+    final session = state.session;
+    if (from == null || to == null || session == null) return;
+    final idx = session.exerciseIds.indexOf(to);
+    if (idx < 0) return;
+    final exState = session.byExerciseId[to];
+    if (exState != null && exState.doneCount > 0) return;
+    session.exerciseIds[idx] = from;
+    session.currentIndex = idx;
+    await _persist(session);
+    state = state.copyWith(session: session, clearSwap: true, clearRest: true);
+  }
+
+  /// Returns whether progress sync succeeded (always true when discarded).
+  Future<bool> finishWorkout({bool discarded = false}) async {
+    var synced = true;
+    final session = state.session;
+    if (session != null && !discarded) {
+      final completed = session.outcomes.values
+          .where((o) => o == ExerciseOutcome.completed)
+          .length;
+      try {
+        await ref.read(pocketMemberRepositoryProvider).postWorkoutProgress({
+          'date': session.date,
+          'completed_exercises': completed,
+          'total_exercises': session.exerciseIds.length,
+          'exercise_ids': session.exerciseIds,
+          'source': 'flutter_pocket',
+        });
+      } catch (_) {
+        synced = false;
+      }
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'final9_last_workout_iso',
+          DateTime.now().toIso8601String(),
+        );
+      } catch (_) {}
+    }
+    await _store.clear();
+    state = WorkoutSessionUi(
+      setRestSec: state.setRestSec,
+      exerciseRestSec: state.exerciseRestSec,
+    );
+    return discarded ? true : synced;
+  }
+
+  void updateSetReps(int setIndex, String reps) {
+    final session = state.session;
+    final id = session?.currentId;
+    if (session == null || id == null) return;
+    final sets = session.byExerciseId[id]?.sets;
+    if (sets == null || setIndex < 0 || setIndex >= sets.length) return;
+    sets[setIndex].reps = reps;
+    state = state.copyWith(session: session);
+    _persistDebounced(session);
+  }
+
+  void updateSetWeight(int setIndex, double? weightKg) {
+    final session = state.session;
+    final id = session?.currentId;
+    if (session == null || id == null) return;
+    final sets = session.byExerciseId[id]?.sets;
+    if (sets == null || setIndex < 0 || setIndex >= sets.length) return;
+    sets[setIndex].weightKg = weightKg;
+    state = state.copyWith(session: session);
+    _persistDebounced(session);
+  }
+
+  Future<void> customizeCurrent({
+    required int setCount,
+    required String targetReps,
+    double? defaultWeightKg,
+  }) async {
+    final session = state.session;
+    final id = session?.currentId;
+    if (session == null || id == null || state.isResting) return;
+    final existing = session.byExerciseId[id];
+    if (existing == null) return;
+    final count = setCount.clamp(1, 12);
+    final nextSets = <SetLog>[];
+    for (var i = 0; i < count; i++) {
+      if (i < existing.sets.length) {
+        final copy = existing.sets[i].copy();
+        if (copy.status != SetStatus.done) {
+          copy.reps = targetReps;
+          copy.weightKg = defaultWeightKg ?? copy.weightKg;
+        }
+        nextSets.add(copy);
+      } else {
+        nextSets.add(
+          SetLog(reps: targetReps, weightKg: defaultWeightKg),
+        );
+      }
+    }
+    session.byExerciseId[id] = ExerciseSessionState(
+      sets: nextSets,
+      targetReps: targetReps,
+    );
+    await _persist(session);
+    state = state.copyWith(session: session);
+  }
+
+  Future<void> applyWeightToCurrent(double weightKg) async {
+    final session = state.session;
+    final id = session?.currentId;
+    if (session == null || id == null) return;
+    final exState = session.byExerciseId[id];
+    if (exState == null) return;
+    for (final set in exState.sets) {
+      set.weightKg ??= weightKg;
+    }
+    await _persist(session);
+    state = state.copyWith(session: session);
+  }
+
+  void setRestDefaults({int? setRestSec, int? exerciseRestSec}) {
+    state = state.copyWith(
+      setRestSec:
+          setRestSec == null ? null : clampSetRestSeconds(setRestSec),
+      exerciseRestSec: exerciseRestSec == null
+          ? null
+          : clampExerciseRestSeconds(exerciseRestSec),
+    );
+  }
+
+  List<Map<String, dynamic>> swapCandidates() {
+    final session = state.session;
+    final currentId = session?.currentId;
+    if (session == null || currentId == null) return const [];
+    final current = session.exercisesById[currentId];
+    final lane = _lane(current);
+    final out = <Map<String, dynamic>>[];
+    for (final id in session.exerciseIds) {
+      if (id == currentId) continue;
+      final ex = session.exercisesById[id];
+      if (ex == null) continue;
+      if (lane != null && _lane(ex) != null && _lane(ex) != lane) continue;
+      out.add({...ex, '_sessionId': id});
+    }
+    // If filter emptied list, fall back to any other in today's plan.
+    if (out.isEmpty) {
+      for (final id in session.exerciseIds) {
+        if (id == currentId) continue;
+        final ex = session.exercisesById[id];
+        if (ex != null) out.add({...ex, '_sessionId': id});
+      }
+    }
+    return out;
+  }
+
+  void _startRest(RestKind kind, int totalSec) {
+    state = state.copyWith(
+      rest: RestUi(
+        kind: kind,
+        endsAt: DateTime.now().add(Duration(seconds: totalSec)),
+        totalSec: totalSec,
+      ),
+    );
+  }
+
+  void _advanceAfterExerciseRest() {
+    final session = state.session;
+    if (session == null) return;
+    if (session.currentIndex >= session.exerciseIds.length - 1) {
+      return;
+    }
+    session.currentIndex += 1;
+    _persist(session);
+    state = state.copyWith(session: session);
+  }
+
+  void _persistDebounced(ActiveSession session) {
+    _pendingPersist = session;
+    _persistDebounce?.cancel();
+    _persistDebounce = Timer(const Duration(milliseconds: 400), () async {
+      final pending = _pendingPersist;
+      if (pending == null) return;
+      _pendingPersist = null;
+      await _store.save(pending);
+    });
+  }
+
+  Future<void> _persist(ActiveSession session) async {
+    _persistDebounce?.cancel();
+    _pendingPersist = null;
+    await _store.save(session);
+  }
+
+  static String _today() {
+    final n = DateTime.now();
+    return '${n.year.toString().padLeft(4, '0')}-'
+        '${n.month.toString().padLeft(2, '0')}-'
+        '${n.day.toString().padLeft(2, '0')}';
+  }
+
+  static int _positiveInt(dynamic value, {required int fallback}) {
+    final parsed = value is int ? value : int.tryParse('$value');
+    return parsed == null || parsed < 1 ? fallback : parsed;
+  }
+
+  static String? _lane(Map<String, dynamic>? ex) {
+    if (ex == null) return null;
+    final raw =
+        ex['category'] ?? ex['body_part'] ?? ex['muscle'] ?? ex['group'];
+    final s = '${raw ?? ''}'.trim().toLowerCase();
+    return s.isEmpty ? null : s;
+  }
+}
