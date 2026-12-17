@@ -144,6 +144,7 @@ class AuthController extends Notifier<AuthState> {
         phone: phone,
         busy: false,
         isMock: true,
+        debugOtp: MockAuth.otp,
       );
       return true;
     }

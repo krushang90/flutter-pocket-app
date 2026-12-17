@@ -27,10 +27,6 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
-        // Emulator is x86_64; skip arm ABIs to avoid flaky NDK/CMake configure on Windows.
-        ndk {
-            abiFilters += listOf("x86_64")
-        }
     }
 
     buildTypes {

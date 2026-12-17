@@ -1,6 +1,6 @@
 /// Backend API — frontend-only app; all data from this host.
 abstract final class ApiConfig {
-  static const defaultBaseUrl = 'https://gym-management-pink.vercel.app/api';
+  static const defaultBaseUrl = 'https://pocketgym-app.vercel.app/api';
 
   static String get baseUrl {
     const fromEnv = String.fromEnvironment('API_URL');

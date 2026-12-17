@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-17 — Pocket host test APK
+- **What:** Default API host is `https://pocketgym-app.vercel.app/api` (`API_URL` still overrides). Sideload Android build is arm64-v8a, release `INTERNET` is set, and Gradle downloads from the public distribution URL. Version `0.1.1+2`. The existing development mock OTP stays visible on Verify.
+- **Why:** Point this Flutter frontend at the new Pocket backend for a test APK. Email and WhatsApp are not configured on that host, so testers use the existing mock code.
+- **Risk:** medium — mock OTP still opens the local demo session, not a live Pocket JWT. Live OTP verify still needs the code from the backend log.
+
 ## 2026-12-14 — Member APK API layer + live OTP/signup
 - **What:** In-repo migration map; `MemberApi` mirrors mobile-shared Pocket routes (auth/member-app/home-gym/home-app). Live OTP verify auto-completes `needs_signup` via `/member-app/signup`; entitlements on AuthState; repos use MemberApi; dashboard soft-handles 404 stats/runtime + home-app workout fallback. Demo fixtures remain mock-token only.
 - **Why:** Member APK next phase — same URLs as RN shared contract; no staff/web/backend edits.

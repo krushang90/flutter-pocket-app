@@ -1,7 +1,12 @@
 # PLAN.md — living plan
 
 ## Goal
-Flutter Pocket **Member APK only** (`flutter-pocket-app`) — UI from `GymManagement/apps/member`, API from `packages/mobile-shared/src/api.ts`, base `https://gym-management-pink.vercel.app/api`.
+Flutter Pocket **Member APK only** (`flutter-pocket-app`) — UI from `GymManagement/apps/member`, API from `packages/mobile-shared/src/api.ts`. This test APK calls `https://pocketgym-app.vercel.app/api`.
+
+## This run (2026-12-17) — Pocket host test APK
+- Point the sideload build at the new Pocket backend via the existing `API_URL` dart-define and the same default host.
+- Build arm64-v8a only. Keep the existing development mock OTP `123456` visible so testers can log in without email or WhatsApp.
+- Do not add a new OTP flow. Do not change GymManagement, Pocketgym-app, or the live gym host.
 
 Map: [`docs/flutter-member-apk-migration-map.md`](flutter-member-apk-migration-map.md)
 

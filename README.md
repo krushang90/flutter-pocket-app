@@ -15,7 +15,8 @@ flutter run -d chrome
 flutter run -d android
 ```
 
-API base (override): `--dart-define=API_URL=https://...`
+API base: `https://pocketgym-app.vercel.app/api`  
+Override: `--dart-define=API_URL=https://...`
 
 ## Add / remove a module
 1. Create `lib/features/<name>/` with data/domain/presentation + `*_module` wiring
