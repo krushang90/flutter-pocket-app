@@ -36,6 +36,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         ref.read(equipmentCatalogProvider.notifier).refresh();
       }
       ref.read(profileCatalogProvider.notifier).refresh();
+      ref.read(catalogOptionsProvider.notifier).refresh();
+      ref.read(goalOptionsProvider.notifier).refresh();
     });
     SharedPreferences.getInstance().then((prefs) {
       if (!mounted) return;
@@ -145,32 +147,56 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             ),
             const SizedBox(height: 12),
             const _Section('GOAL'),
-            Row(
-              children: [
-                Expanded(
-                  child: PocketPill(
-                    label: 'Fat Loss',
-                    selected: goal == 'fat_loss',
-                    onTap: () => _setGoal('fat_loss'),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: PocketPill(
-                    label: 'Stay Fit',
-                    selected: goal == 'stay_fit',
-                    onTap: () => _setGoal('stay_fit'),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: PocketPill(
-                    label: 'Muscle Bldg.',
-                    selected: goal == 'muscle_building',
-                    onTap: () => _setGoal('muscle_building'),
-                  ),
-                ),
-              ],
+            Builder(
+              builder: (context) {
+                final goalsAsync = ref.watch(goalOptionsProvider);
+                final goals = goalsAsync.value ?? const [];
+                if (goalsAsync.isLoading && goals.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (goals.isEmpty) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        goalsAsync.hasError
+                            ? goalsAsync.error.toString()
+                            : 'No goals from the API yet.',
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          height: 1.35,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      PocketGhostButton(
+                        label: 'Retry',
+                        onPressed: () =>
+                            ref.read(goalOptionsProvider.notifier).refresh(),
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    for (var i = 0; i < goals.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 6),
+                      Expanded(
+                        child: PocketPill(
+                          label: goals[i].label,
+                          selected:
+                              goal == normalizeProfileGoal(goals[i].value),
+                          onTap: () => _setGoal(
+                            normalizeProfileGoal(goals[i].value),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 14),
             const _Section('PLAN TYPE'),
@@ -202,29 +228,60 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
               ],
             ),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                for (final item in const [
-                  ('full_body', 'Full Body'),
-                  ('upper_body', 'Upper Body'),
-                  ('lower_body', 'Lower Body'),
-                ])
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: PocketPill(
-                        label: item.$2,
-                        selected: prefs.planType == item.$1 ||
-                            (prefs.planType != 'custom' &&
-                                item.$1 == 'full_body' &&
-                                prefs.planType == 'full_body'),
-                        onTap: () => ref.read(final9PrefsProvider.notifier).patch(
-                              prefs.copyWith(planType: item.$1),
-                            ),
+            Builder(
+              builder: (context) {
+                final optionsAsync = ref.watch(catalogOptionsProvider);
+                final planTypes = (optionsAsync.value?.planTypes ?? const [])
+                    .where((p) => p.value != 'without_equipment')
+                    .toList();
+                if (optionsAsync.isLoading && planTypes.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (planTypes.isEmpty) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        optionsAsync.hasError
+                            ? optionsAsync.error.toString()
+                            : 'No plan types from the API yet.',
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          height: 1.35,
+                        ),
                       ),
-                    ),
-                  ),
-              ],
+                      const SizedBox(height: 8),
+                      PocketGhostButton(
+                        label: 'Retry',
+                        onPressed: () => ref
+                            .read(catalogOptionsProvider.notifier)
+                            .refresh(),
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    for (final item in planTypes)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: PocketPill(
+                            label: item.label,
+                            selected: prefs.planType == item.value,
+                            onTap: () =>
+                                ref.read(final9PrefsProvider.notifier).patch(
+                                      prefs.copyWith(planType: item.value),
+                                    ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
             _LinkRow(
               title: 'Your Custom plans',
@@ -258,26 +315,64 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             ],
             const SizedBox(height: 14),
             const _Section('DURATION'),
-            Row(
-              children: [
-                for (final minutes in sessionChipsFor(
+            Builder(
+              builder: (context) {
+                final optionsAsync = ref.watch(catalogOptionsProvider);
+                final chips = sessionChipsFor(
                   goal: prefs.goal,
                   experience: experience,
-                  trainPlace: '${nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
-                ))
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: PocketPill(
-                        label: '$minutes',
-                        selected: prefs.sessionMinutes == minutes,
-                        onTap: () => ref.read(final9PrefsProvider.notifier).patch(
-                              prefs.copyWith(sessionMinutes: minutes),
-                            ),
+                  trainPlace:
+                      '${nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
+                  presets: optionsAsync.value?.sessionMinutes ?? const [],
+                );
+                if (optionsAsync.isLoading && chips.isEmpty) {
+                  return const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Center(child: CircularProgressIndicator()),
+                  );
+                }
+                if (chips.isEmpty) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        optionsAsync.hasError
+                            ? optionsAsync.error.toString()
+                            : 'No session lengths from the API yet.',
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          height: 1.35,
+                        ),
                       ),
-                    ),
-                  ),
-              ],
+                      const SizedBox(height: 8),
+                      PocketGhostButton(
+                        label: 'Retry',
+                        onPressed: () => ref
+                            .read(catalogOptionsProvider.notifier)
+                            .refresh(),
+                      ),
+                    ],
+                  );
+                }
+                return Row(
+                  children: [
+                    for (final minutes in chips)
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: PocketPill(
+                            label: '$minutes',
+                            selected: prefs.sessionMinutes == minutes,
+                            onTap: () =>
+                                ref.read(final9PrefsProvider.notifier).patch(
+                                      prefs.copyWith(sessionMinutes: minutes),
+                                    ),
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              },
             ),
             _CheckToggle(
               title: 'Add extra time for Cardio',

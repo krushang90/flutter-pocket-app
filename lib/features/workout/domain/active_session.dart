@@ -78,6 +78,7 @@ class ActiveSession {
     required this.outcomes,
     required this.byExerciseId,
     required this.currentIndex,
+    this.remoteSessionId,
   });
 
   final String date;
@@ -87,12 +88,23 @@ class ActiveSession {
   Map<String, ExerciseSessionState> byExerciseId;
   int currentIndex;
 
+  /// Nest `workout_sessions.id` when started via `POST /sessions/start`.
+  String? remoteSessionId;
+
   String? get currentId =>
       exerciseIds.isEmpty ? null : exerciseIds[currentIndex.clamp(0, exerciseIds.length - 1)];
 
   Map<String, dynamic>? get currentExercise {
     final id = currentId;
     return id == null ? null : exercisesById[id];
+  }
+
+  String? sessionExerciseIdFor(String exerciseId) {
+    final ex = exercisesById[exerciseId];
+    if (ex == null) return null;
+    final raw = ex['session_exercise_id'] ?? ex['id'];
+    final id = '${raw ?? ''}'.trim();
+    return id.isEmpty ? null : id;
   }
 
   Map<String, dynamic> toJson() => {
@@ -103,6 +115,7 @@ class ActiveSession {
         'byExerciseId':
             byExerciseId.map((k, v) => MapEntry(k, v.toJson())),
         'currentIndex': currentIndex,
+        if (remoteSessionId != null) 'remoteSessionId': remoteSessionId,
       };
 
   factory ActiveSession.fromJson(Map<String, dynamic> json) {
@@ -140,6 +153,7 @@ class ActiveSession {
         }
       }
     }
+    final remote = '${json['remoteSessionId'] ?? ''}'.trim();
     return ActiveSession(
       date: '${json['date'] ?? ''}',
       exerciseIds: ids,
@@ -147,6 +161,7 @@ class ActiveSession {
       outcomes: outcomes,
       byExerciseId: byExerciseId,
       currentIndex: (json['currentIndex'] as num?)?.toInt() ?? 0,
+      remoteSessionId: remote.isEmpty ? null : remote,
     );
   }
 }

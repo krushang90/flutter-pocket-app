@@ -16,7 +16,8 @@ flutter run -d android
 ```
 
 API base: none by default (old Vercel host removed).  
-Connect a new backend: `--dart-define=API_URL=https://your-new-host/api`
+Default API: `https://pocketgym-app-beige.vercel.app/api`  
+Override: `--dart-define=API_URL=https://pocketgym-app-beige.vercel.app/api`
 
 ## Add / remove a module
 1. Create `lib/features/<name>/` with data/domain/presentation + `*_module` wiring

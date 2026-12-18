@@ -1,19 +1,12 @@
-// Thin goal / plan option codes aligned with Pocket Nest
-// (`fat_loss` | `stay_fit` | `muscle_building`). Labels may be overridden
-// later from catalog content; large static equipment lists live elsewhere.
+// Goal / plan option code helpers aligned with Pocket Nest
+// (`fat_loss` | `stay_fit` | `muscle_building`). Chip lists come from
+// `GET /catalog/options` — no static UI trees here.
 
 /// Canonical Nest goal codes (UI + API).
 const profileGoalCodes = <String>[
   'fat_loss',
   'stay_fit',
   'muscle_building',
-];
-
-/// Minimal labeled goals for signup / plan setup chips.
-const homeGoals = <({String value, String label})>[
-  (value: 'fat_loss', label: 'Fat Loss'),
-  (value: 'stay_fit', label: 'Stay Fit'),
-  (value: 'muscle_building', label: 'Muscle Building'),
 ];
 
 /// Normalize any API / demo / legacy goal string into a Nest goal code.
@@ -58,14 +51,4 @@ String goalLabelFromApi(String? code) {
 /// Label or code → Nest API goal code.
 String goalApiFromLabel(String label) => normalizeProfileGoal(label);
 
-/// Minimal plan type codes (Nest GeneratePlanDto).
-const homePlanTypes = <({String value, String label})>[
-  (value: 'full_body', label: 'Full Body'),
-  (value: 'upper_body', label: 'Upper Body'),
-  (value: 'lower_body', label: 'Lower Body'),
-  (value: 'without_equipment', label: 'Without Equipment'),
-];
-
 const homeWeightUnits = <String>['kg', 'lb'];
-
-const sessionMinutePresets = <int>[45, 60, 75, 90, 120];

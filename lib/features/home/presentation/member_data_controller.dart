@@ -65,6 +65,7 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
       soft404(repo.fetchContent, anyErrorEmpty: true),
       soft404(repo.fetchPlans, anyErrorEmpty: true),
       soft404(repo.fetchTodaySession, anyErrorEmpty: true),
+      soft404(repo.fetchWeekSessions, anyErrorEmpty: true),
     ]);
 
     final stats = optional[0];
@@ -72,7 +73,8 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
     final content = optional[2];
     final plans = optional[3];
     final todaySession = optional[4];
-    var merged = {...runtime, ...plans, ...todaySession};
+    final weekSessions = optional[5];
+    var merged = {...runtime, ...plans, ...todaySession, ...weekSessions};
     var days = extractPlanDays(merged);
     var dayIndex = days.isEmpty
         ? 0

@@ -37,5 +37,5 @@ mindmap
         attendanceQrScan
         prefsRest
     BackendAPI
-      gym-management-pink
+      pocketgym-app-beige
 ```

@@ -1,9 +1,15 @@
 # PLAN.md — living plan
 
 ## Goal
-Flutter Pocket **Member APK only** (`flutter-pocket-app`) — UI from `GymManagement/apps/member`, API from `packages/mobile-shared/src/api.ts`. No default API host; connect a new Pocket backend with `API_URL`.
+Flutter Pocket **Member APK only** (`flutter-pocket-app`) — UI from `GymManagement/apps/member`, API from Pocket Nest (`pocketgym-app-beige.vercel.app/api`).
 
-## This run (2026-12-18) — clear old Vercel host
+## This run (2026-12-18) — zero-static catalogs + Nest session/auth
+- Wire `GET /catalog/options` + `/catalog/help` (+ injuries/medical/goals); remove UI static fallbacks for help / injuries / medical / goals / plan-type / minutes chips when API configured (empty/error/retry).
+- Auth restore via `GET /members/me` (Nest; soft-fall legacy `/auth/me`).
+- Workout/home: Nest `SessionApi` start/today/week/log/swap/skip/complete on live JWT; no `DemoMemberData` fills on live JWT.
+- Default API host: `https://pocketgym-app-beige.vercel.app/api` (`API_URL` overrides).
+
+## Prior run (2026-12-18) — clear old Vercel host
 - Removed `https://pocketgym-app.vercel.app/api` as the default. Keep `MemberApi` and `--dart-define=API_URL=...` for the next Pocket-only backend.
 - Build arm64-v8a only. Keep the existing development mock OTP `123456` visible so testers can log in without email or WhatsApp.
 - Do not add a new OTP flow. Do not change GymManagement, Pocketgym-app, or the live gym host.

@@ -16,7 +16,8 @@ class AuthUser {
   factory AuthUser.fromJson(Map<String, dynamic> json) {
     return AuthUser(
       id: '${json['id'] ?? ''}',
-      fullName: json['full_name'] as String?,
+      fullName: (json['display_name'] ?? json['full_name'] ?? json['name'])
+          as String?,
       email: json['email'] as String?,
       phone: json['phone'] as String?,
       role: json['role'] as String?,

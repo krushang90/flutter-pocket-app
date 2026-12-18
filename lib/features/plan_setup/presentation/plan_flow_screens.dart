@@ -1662,19 +1662,23 @@ class HealthSafetyScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final prefs = ref.watch(final9PrefsProvider).prefs;
-    final profileCatalog = ref.watch(profileCatalogProvider).value;
-    final injuryOptions = profileCatalog != null &&
+    final catalogAsync = ref.watch(profileCatalogProvider);
+    final profileCatalog = catalogAsync.value;
+    final injuryOptions = profileCatalog?.injuries ?? const <String>[];
+    final medicalOptions = profileCatalog?.medical ?? const <String>[];
+    final injuriesNone =
+        prefs.injuries.isEmpty || prefs.injuries.contains('None');
+    final showCatalogHint =
+        profileCatalog != null && !profileCatalog.apiConfigured;
+    final loading = catalogAsync.isLoading &&
+        injuryOptions.isEmpty &&
+        medicalOptions.isEmpty;
+    final failed = catalogAsync.hasError ||
+        (profileCatalog != null &&
             profileCatalog.apiConfigured &&
-            profileCatalog.injuries.isNotEmpty
-        ? profileCatalog.injuries
-        : canvasInjuries;
-    final medicalOptions = profileCatalog != null &&
-            profileCatalog.apiConfigured &&
-            profileCatalog.medical.isNotEmpty
-        ? profileCatalog.medical
-        : canvasMedical;
-    final injuriesNone = prefs.injuries.isEmpty || prefs.injuries.contains('None');
-    final showCatalogHint = profileCatalog != null && !profileCatalog.apiConfigured;
+            injuryOptions.isEmpty &&
+            medicalOptions.isEmpty &&
+            !catalogAsync.isLoading);
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -1700,98 +1704,120 @@ class HealthSafetyScreen extends ConsumerWidget {
                         ),
                       ),
                     ),
-                  const Text(
-                    'INJURIES',
-                    style: TextStyle(
-                      color: AppColors.muted,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
+                  if (loading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 48),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (failed) ...[
+                    Text(
+                      catalogAsync.hasError
+                          ? catalogAsync.error.toString()
+                          : 'No injury/medical options from the API yet.',
+                      style: const TextStyle(color: AppColors.muted, height: 1.35),
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final injury in injuryOptions)
-                        PocketChip(
-                          label: injury,
-                          showCheck: false,
-                          selected: prefs.injuries.contains(injury),
-                          onTap: () {
-                            final next = [...prefs.injuries]..remove('None');
-                            if (next.contains(injury)) {
-                              next.remove(injury);
-                            } else {
-                              next.add(injury);
-                            }
-                            ref.read(final9PrefsProvider.notifier).patch(
-                                  prefs.copyWith(injuries: next),
-                                );
-                          },
-                        ),
-                      PocketChip(
-                        label: 'No injuries',
-                        showCheck: false,
-                        selected: injuriesNone,
-                        onTap: () => ref.read(final9PrefsProvider.notifier).patch(
-                              prefs.copyWith(injuries: const ['None']),
-                            ),
+                    const SizedBox(height: 12),
+                    PocketGhostButton(
+                      label: 'Retry',
+                      onPressed: () =>
+                          ref.read(profileCatalogProvider.notifier).refresh(),
+                    ),
+                  ] else ...[
+                    const Text(
+                      'INJURIES',
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'MEDICAL PROBLEMS',
-                    style: TextStyle(
-                      color: AppColors.muted,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (final problem in medicalOptions)
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final injury in injuryOptions)
+                          PocketChip(
+                            label: injury,
+                            showCheck: false,
+                            selected: prefs.injuries.contains(injury),
+                            onTap: () {
+                              final next = [...prefs.injuries]..remove('None');
+                              if (next.contains(injury)) {
+                                next.remove(injury);
+                              } else {
+                                next.add(injury);
+                              }
+                              ref.read(final9PrefsProvider.notifier).patch(
+                                    prefs.copyWith(injuries: next),
+                                  );
+                            },
+                          ),
                         PocketChip(
-                          label: problem,
+                          label: 'No injuries',
                           showCheck: false,
-                          selected: prefs.medicalProblems.contains(problem),
-                          onTap: () {
-                            final next = [...prefs.medicalProblems];
-                            if (next.contains(problem)) {
-                              next.remove(problem);
-                            } else {
-                              next.add(problem);
-                            }
-                            ref.read(final9PrefsProvider.notifier).patch(
-                                  prefs.copyWith(
-                                    medicalProblems: next,
-                                    medicalConsent: next.isEmpty,
+                          selected: injuriesNone,
+                          onTap: () =>
+                              ref.read(final9PrefsProvider.notifier).patch(
+                                    prefs.copyWith(injuries: const ['None']),
                                   ),
-                                );
-                          },
                         ),
-                      PocketChip(
-                        label: 'None of these',
-                        showCheck: false,
-                        selected: prefs.medicalProblems.isEmpty,
-                        onTap: () => ref.read(final9PrefsProvider.notifier).patch(
-                              prefs.copyWith(
-                                medicalProblems: const [],
-                                medicalConsent: true,
-                              ),
-                            ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'MEDICAL PROBLEMS',
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    "Muscles you injure are left out of your plan. A new medical problem puts the plan on hold until you tick your doctor's OK (Rule 7).",
-                    style: TextStyle(color: AppColors.muted, height: 1.35),
-                  ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final problem in medicalOptions)
+                          PocketChip(
+                            label: problem,
+                            showCheck: false,
+                            selected: prefs.medicalProblems.contains(problem),
+                            onTap: () {
+                              final next = [...prefs.medicalProblems];
+                              if (next.contains(problem)) {
+                                next.remove(problem);
+                              } else {
+                                next.add(problem);
+                              }
+                              ref.read(final9PrefsProvider.notifier).patch(
+                                    prefs.copyWith(
+                                      medicalProblems: next,
+                                      medicalConsent: next.isEmpty,
+                                    ),
+                                  );
+                            },
+                          ),
+                        PocketChip(
+                          label: 'None of these',
+                          showCheck: false,
+                          selected: prefs.medicalProblems.isEmpty,
+                          onTap: () =>
+                              ref.read(final9PrefsProvider.notifier).patch(
+                                    prefs.copyWith(
+                                      medicalProblems: const [],
+                                      medicalConsent: true,
+                                    ),
+                                  ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      "Muscles you injure are left out of your plan. A new medical problem puts the plan on hold until you tick your doctor's OK (Rule 7).",
+                      style: TextStyle(color: AppColors.muted, height: 1.35),
+                    ),
+                  ],
                 ],
               ),
             ),

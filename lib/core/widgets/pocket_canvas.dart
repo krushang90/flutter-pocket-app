@@ -4,44 +4,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../theme/app_colors.dart';
 
-const canvasInjuries = <String>[
-  'Neck pain / stiff neck',
-  'Shoulder pain (rotator cuff, frozen shoulder)',
-  'Chest strain',
-  "Elbow pain (tennis / golfer's elbow)",
-  'Wrist pain',
-  'Upper back pain',
-  'Lower back pain',
-  'Abdominal strain',
-  'Groin strain',
-  'Hamstring strain',
-  'Knee pain',
-  'Calf strain / Achilles pain',
-];
-
-const canvasMedical = <String>[
-  'Heart condition',
-  'High blood pressure',
-  'Asthma',
-  'COPD or other lung disease',
-  'Diabetes',
-  'Thyroid problem',
-  'Kidney disease',
-  'Liver disease',
-  'Arthritis',
-  'Osteoporosis',
-  'Slipped disc',
-  'Recent surgery',
-  'Epilepsy / seizures',
-  'Stroke',
-  'Cancer (under treatment)',
-  'Hernia',
-  'Pregnancy',
-  'Other',
-];
-
-const canvasSessionMinutes = <int>[45, 60, 75, 90, 120];
-
 int signupPercent(int step) => ((step / 15) * 100).round();
 
 int sessionMinimumMinutes({
@@ -65,17 +27,20 @@ int sessionMinimumMinutes({
   return 35;
 }
 
+/// Filters API [presets] by goal/experience minimum. Empty presets → empty chips.
 List<int> sessionChipsFor({
   required String goal,
   required String experience,
   required String trainPlace,
+  List<int> presets = const [],
 }) {
+  if (presets.isEmpty) return const [];
   final min = sessionMinimumMinutes(
     goal: goal,
     experience: experience,
     trainPlace: trainPlace,
   );
-  return [for (final minutes in canvasSessionMinutes) if (minutes >= min) minutes];
+  return [for (final minutes in presets) if (minutes >= min) minutes];
 }
 
 int sessionDefaultMinutes({

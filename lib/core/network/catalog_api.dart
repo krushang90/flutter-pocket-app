@@ -38,13 +38,28 @@ class CatalogApi {
   Future<List<Map<String, dynamic>>> fetchHelp() =>
       _fetchList(ApiEndpoints.catalogHelp);
 
+  Future<List<Map<String, dynamic>>> fetchGoals() =>
+      _fetchList(ApiEndpoints.catalogGoals);
+
   /// Soft optional — returns empty list on 404 (endpoint may not exist yet).
   Future<List<Map<String, dynamic>>> fetchGoalsSoft() async {
     try {
-      return await _fetchList(ApiEndpoints.catalogGoals);
+      return await fetchGoals();
     } on ApiFailure catch (e) {
       if (e.statusCode == 404) return const [];
       rethrow;
+    }
+  }
+
+  /// Nest `GET /catalog/options` — goals, plan_types, session_minutes, etc.
+  Future<Map<String, dynamic>> fetchOptions() async {
+    try {
+      final res = await _api.get<dynamic>(ApiEndpoints.catalogOptions);
+      final data = res.data;
+      if (data is Map) return Map<String, dynamic>.from(data);
+      return <String, dynamic>{};
+    } catch (e) {
+      throw mapDioToApiFailure(e, endpoint: ApiEndpoints.catalogOptions);
     }
   }
 }

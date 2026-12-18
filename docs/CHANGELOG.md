@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-18 — Zero-static catalogs + Nest session/auth
+- **What:** CatalogApi/Repo + providers for `/catalog/options` and `/catalog/help`; signup/plan/help screens no longer fall back to static injuries/medical/goals/help trees when API is set (empty/error/retry). Auth restore uses `GET /members/me`. Workout/home call Nest session start/today/week/log/swap/skip/complete on live JWT; removed DemoMemberData billing fill on live 404.
+- **Why:** Point Flutter Member APK at Pocket Nest without silent static/demo data.
+- **Risk:** medium — empty catalog/help until Nest/DB seeded; Nest start soft-falls to local session if start fails.
+
 ## 2026-12-18 — Clear old Vercel API host
 - **What:** Default `ApiConfig` base URL is empty. `API_URL` dart-define still sets the live host when a new Pocket backend exists.
 - **Why:** Backend SaaS copy was wiped; stop calling `pocketgym-app.vercel.app` while keeping the API client ready to reconnect.

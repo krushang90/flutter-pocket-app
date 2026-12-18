@@ -46,14 +46,16 @@ Status: `Done` | `Partial` | `WIP` | `Planned` | `Skip`
 ## API surface (home-gym primary)
 | Endpoint | Status |
 |----------|--------|
-| OTP request/verify/signup, entitlements, GET `/auth/me` | Done |
+| OTP request/verify/signup, entitlements, GET `/members/me` (Nest) | Done |
 | Profile GET\|PATCH, runtime GET\|PUT, stats, avatar, subscribe | Done |
 | Equipment CRUD, plans GET, plans/generate, plans/verify | Done |
 | Content GET (optional tip; 404 OK) | Done |
 | home-app plans/workout/progress fallbacks | Done |
 | POST `/auth/login` (password) | Skip — OTP-only |
 | POST `/home-gym/push-token` | Skip — no FCM yet |
-| Unused home-app aliases / diet / my-gym / members/me | Skip |
+| Unused home-app aliases / diet / my-gym | Skip |
+| Catalog options/help/injuries/medical (Nest) | Done |
+| Nest sessions start/today/week/log/swap/skip/complete | Done |
 
 ## Skip
 | Feature | Note |

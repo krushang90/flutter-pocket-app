@@ -1,7 +1,8 @@
 /// Backend API — frontend-only app; all data from this host.
 /// Override with: `--dart-define=API_URL=https://.../api`
 abstract final class ApiConfig {
-  static const defaultBaseUrl = 'https://pocketgym-app.vercel.app/api';
+  static const defaultBaseUrl =
+      'https://pocketgym-app-beige.vercel.app/api';
 
   static String get baseUrl {
     const fromEnv = String.fromEnvironment('API_URL');
@@ -27,9 +28,12 @@ abstract final class ApiEndpoints {
   static const sessionsWeek = '/sessions/week';
   static const sessionsReturnStart = '/sessions/return/start';
   static String sessionComplete(String id) => '/sessions/$id/complete';
-  static String sessionSkip(String id) => '/sessions/$id/skip';
-  static String sessionSwap(String id) => '/sessions/$id/swap';
-  static String sessionLog(String id) => '/sessions/$id/log';
+  static String sessionExerciseSkip(String id, String sessionExerciseId) =>
+      '/sessions/$id/exercises/$sessionExerciseId/skip';
+  static String sessionExerciseSwap(String id, String sessionExerciseId) =>
+      '/sessions/$id/exercises/$sessionExerciseId/swap';
+  static String sessionExerciseLog(String id, String sessionExerciseId) =>
+      '/sessions/$id/exercises/$sessionExerciseId/log';
 
   /// Public Pocket catalogs (no auth).
   static const catalogEquipment = '/catalog/equipment';
@@ -37,8 +41,8 @@ abstract final class ApiEndpoints {
   static const catalogInjuries = '/catalog/injuries';
   static const catalogMedical = '/catalog/medical';
   static const catalogHelp = '/catalog/help';
-  /// Soft optional — may 404 until Nest exposes it.
   static const catalogGoals = '/catalog/goals';
+  static const catalogOptions = '/catalog/options';
 
   /// Member profile (Pocket Nest)
   static const membersMe = '/members/me';

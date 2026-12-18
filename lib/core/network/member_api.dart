@@ -100,7 +100,11 @@ class MemberApi {
         'password': password,
       });
 
+  /// Legacy home-gym only — Nest uses [fetchHomeGymProfile] → `/members/me`.
   Future<Map<String, dynamic>> fetchAuthMe() => _get(ApiEndpoints.authMe);
+
+  Future<Map<String, dynamic>> fetchMembersMe() =>
+      _get(ApiEndpoints.membersMe);
 
   Future<Map<String, dynamic>> requestMemberOtp(String phone) =>
       _post(ApiEndpoints.otpRequest, data: {'phone': phone});

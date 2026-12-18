@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../equipment/data/home_equipment_catalog.dart';
-import '../../plan_setup/data/home_profile_options.dart';
 import 'catalog_repository.dart';
 
 final equipmentCatalogProvider =
@@ -9,22 +8,65 @@ final equipmentCatalogProvider =
   EquipmentCatalogNotifier.new,
 );
 
-/// Goals from soft `/catalog/goals` when present; else Nest code constants.
+/// Goals / plan types / session minutes from `GET /catalog/options`.
+final catalogOptionsProvider =
+    AsyncNotifierProvider<CatalogOptionsNotifier, CatalogOptions>(
+  CatalogOptionsNotifier.new,
+);
+
+/// Goals from options (preferred) or `/catalog/goals` — never static when API set.
 final goalOptionsProvider =
-    AsyncNotifierProvider<GoalOptionsNotifier, List<({String value, String label})>>(
+    AsyncNotifierProvider<GoalOptionsNotifier, List<CatalogChoice>>(
   GoalOptionsNotifier.new,
 );
 
-class GoalOptionsNotifier
-    extends AsyncNotifier<List<({String value, String label})>> {
-  @override
-  Future<List<({String value, String label})>> build() => _load();
+final helpCatalogProvider =
+    AsyncNotifierProvider<HelpCatalogNotifier, List<HelpTopic>>(
+  HelpCatalogNotifier.new,
+);
 
-  Future<List<({String value, String label})>> _load() async {
+class CatalogOptionsNotifier extends AsyncNotifier<CatalogOptions> {
+  @override
+  Future<CatalogOptions> build() => _load();
+
+  Future<CatalogOptions> _load() async {
     final repo = ref.read(catalogRepositoryProvider);
-    final fromApi = await repo.fetchGoalOptionsSoft();
-    if (fromApi.isNotEmpty) return fromApi;
-    return homeGoals;
+    if (!repo.apiConfigured) return const CatalogOptions();
+    return repo.fetchOptions();
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(_load);
+  }
+}
+
+class GoalOptionsNotifier extends AsyncNotifier<List<CatalogChoice>> {
+  @override
+  Future<List<CatalogChoice>> build() => _load();
+
+  Future<List<CatalogChoice>> _load() async {
+    final repo = ref.read(catalogRepositoryProvider);
+    if (!repo.apiConfigured) return const [];
+    final options = await repo.fetchOptions();
+    if (options.goals.isNotEmpty) return options.goals;
+    return repo.fetchGoalOptions();
+  }
+
+  Future<void> refresh() async {
+    state = const AsyncLoading();
+    state = await AsyncValue.guard(_load);
+  }
+}
+
+class HelpCatalogNotifier extends AsyncNotifier<List<HelpTopic>> {
+  @override
+  Future<List<HelpTopic>> build() => _load();
+
+  Future<List<HelpTopic>> _load() async {
+    final repo = ref.read(catalogRepositoryProvider);
+    if (!repo.apiConfigured) return const [];
+    return repo.fetchHelpTopics();
   }
 
   Future<void> refresh() async {
@@ -82,21 +124,13 @@ class ProfileCatalogNotifier extends AsyncNotifier<ProfileCatalogLists> {
         apiConfigured: false,
       );
     }
-    try {
-      final injuries = await repo.fetchInjuryLabels();
-      final medical = await repo.fetchMedicalLabels();
-      return ProfileCatalogLists(
-        injuries: injuries,
-        medical: medical,
-        apiConfigured: true,
-      );
-    } catch (_) {
-      return const ProfileCatalogLists(
-        injuries: [],
-        medical: [],
-        apiConfigured: true,
-      );
-    }
+    final injuries = await repo.fetchInjuryLabels();
+    final medical = await repo.fetchMedicalLabels();
+    return ProfileCatalogLists(
+      injuries: injuries,
+      medical: medical,
+      apiConfigured: true,
+    );
   }
 
   Future<void> refresh() async {

@@ -35,6 +35,7 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
       ref.read(equipmentCatalogProvider.notifier).refresh();
       ref.read(profileCatalogProvider.notifier).refresh();
       ref.read(goalOptionsProvider.notifier).refresh();
+      ref.read(catalogOptionsProvider.notifier).refresh();
     });
   }
 
@@ -510,7 +511,8 @@ class _StepBody extends ConsumerWidget {
       case SignupStepId.cardio:
         return _CardioBody(draft: draft);
       case SignupStepId.goal:
-        final goals = ref.watch(goalOptionsProvider).value ?? homeGoals;
+        final goalsAsync = ref.watch(goalOptionsProvider);
+        final goals = goalsAsync.value ?? const [];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -523,25 +525,55 @@ class _StepBody extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-            for (final goal in goals)
-              PocketChoiceCard(
-                title: goal.label,
-                subtitle: switch (normalizeProfileGoal(goal.value)) {
-                  'fat_loss' => 'Burn fat, more cardio',
-                  'muscle_building' => 'Build size and strength',
-                  _ => 'Balanced strength and fitness',
-                },
-                selected: normalizeProfileGoal(draft.goal) ==
-                    normalizeProfileGoal(goal.value),
-                onTap: () => ref
-                    .read(signupControllerProvider.notifier)
-                    .applyGoal(normalizeProfileGoal(goal.value)),
+            if (goalsAsync.isLoading && goals.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (goals.isEmpty) ...[
+              Text(
+                goalsAsync.hasError
+                    ? goalsAsync.error.toString()
+                    : 'No goals from the API yet.',
+                style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
+              const SizedBox(height: 12),
+              PocketGhostButton(
+                label: 'Retry',
+                onPressed: () =>
+                    ref.read(goalOptionsProvider.notifier).refresh(),
+              ),
+            ] else
+              for (final goal in goals)
+                PocketChoiceCard(
+                  title: goal.label,
+                  subtitle: switch (normalizeProfileGoal(goal.value)) {
+                    'fat_loss' => 'Burn fat, more cardio',
+                    'muscle_building' => 'Build size and strength',
+                    _ => 'Balanced strength and fitness',
+                  },
+                  selected: normalizeProfileGoal(draft.goal) ==
+                      normalizeProfileGoal(goal.value),
+                  onTap: () => ref
+                      .read(signupControllerProvider.notifier)
+                      .applyGoal(normalizeProfileGoal(goal.value)),
+                ),
           ],
         );
       case SignupStepId.planType:
         final fat = draft.goal == 'fat_loss';
         final none = draft.trainPlace == 'none';
+        final optionsAsync = ref.watch(catalogOptionsProvider);
+        final planTypes = (optionsAsync.value?.planTypes ?? const [])
+            .where((p) {
+              final code = p.value;
+              if (fat) return code == 'full_body';
+              if (none) {
+                return code == 'full_body' || code == 'without_equipment';
+              }
+              return code != 'without_equipment';
+            })
+            .toList();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -559,26 +591,39 @@ class _StepBody extends ConsumerWidget {
               style: TextStyle(color: AppColors.muted, height: 1.4),
             ),
             const SizedBox(height: 16),
-            PocketChoiceCard(
-              title: 'Full Body',
-              subtitle: 'Every main muscle each week, every day',
-              selected: draft.planType == 'full_body',
-              onTap: () => set((d) => d.planType = 'full_body'),
-            ),
-            if (!fat && !none) ...[
-              PocketChoiceCard(
-                title: 'Upper Body',
-                subtitle: 'Chest, back, shoulders, arms, abs',
-                selected: draft.planType == 'upper_body',
-                onTap: () => set((d) => d.planType = 'upper_body'),
+            if (optionsAsync.isLoading && planTypes.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (planTypes.isEmpty) ...[
+              Text(
+                optionsAsync.hasError
+                    ? optionsAsync.error.toString()
+                    : 'No plan types from the API yet.',
+                style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
-              PocketChoiceCard(
-                title: 'Lower Body',
-                subtitle: 'Legs, glutes, abs',
-                selected: draft.planType == 'lower_body',
-                onTap: () => set((d) => d.planType = 'lower_body'),
+              const SizedBox(height: 12),
+              PocketGhostButton(
+                label: 'Retry',
+                onPressed: () =>
+                    ref.read(catalogOptionsProvider.notifier).refresh(),
               ),
-            ],
+            ] else
+              for (final plan in planTypes)
+                PocketChoiceCard(
+                  title: plan.label,
+                  subtitle: switch (plan.value) {
+                    'full_body' => 'Every main muscle each week, every day',
+                    'upper_body' => 'Chest, back, shoulders, arms, abs',
+                    'lower_body' => 'Legs, glutes, abs',
+                    'without_equipment' => 'Bodyweight Full Body',
+                    _ => null,
+                  },
+                  selected: draft.planType == plan.value,
+                  onTap: () => set((d) => d.planType = plan.value),
+                ),
+            const SizedBox(height: 8),
             const Text(
               'Fat Loss: Full Body only. No strength equipment: Full Body without equipment.',
               style: TextStyle(color: AppColors.muted, height: 1.35),
@@ -590,6 +635,13 @@ class _StepBody extends ConsumerWidget {
       case SignupStepId.body:
         return _BodyMetrics(draft: draft);
       case SignupStepId.duration:
+        final optionsAsync = ref.watch(catalogOptionsProvider);
+        final chips = sessionChipsFor(
+          goal: draft.goal,
+          experience: draft.experience,
+          trainPlace: draft.trainPlace,
+          presets: optionsAsync.value?.sessionMinutes ?? const [],
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -607,30 +659,39 @@ class _StepBody extends ConsumerWidget {
               style: TextStyle(color: AppColors.muted, height: 1.4),
             ),
             const SizedBox(height: 18),
-            Row(
-              children: [
-                for (final minutes in sessionChipsFor(
-                  goal: draft.goal,
-                  experience: draft.experience,
-                  trainPlace: draft.trainPlace,
-                )) ...[
-                  if (minutes !=
-                      sessionChipsFor(
-                        goal: draft.goal,
-                        experience: draft.experience,
-                        trainPlace: draft.trainPlace,
-                      ).first)
-                    const SizedBox(width: 8),
-                  Expanded(
-                    child: PocketPill(
-                      label: '$minutes',
-                      selected: draft.sessionMinutes == minutes,
-                      onTap: () => set((d) => d.sessionMinutes = minutes),
+            if (optionsAsync.isLoading && chips.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (chips.isEmpty) ...[
+              Text(
+                optionsAsync.hasError
+                    ? optionsAsync.error.toString()
+                    : 'No session lengths from the API yet.',
+                style: const TextStyle(color: AppColors.muted, height: 1.35),
+              ),
+              const SizedBox(height: 12),
+              PocketGhostButton(
+                label: 'Retry',
+                onPressed: () =>
+                    ref.read(catalogOptionsProvider.notifier).refresh(),
+              ),
+            ] else
+              Row(
+                children: [
+                  for (final minutes in chips) ...[
+                    if (minutes != chips.first) const SizedBox(width: 8),
+                    Expanded(
+                      child: PocketPill(
+                        label: '$minutes',
+                        selected: draft.sessionMinutes == minutes,
+                        onTap: () => set((d) => d.sessionMinutes = minutes),
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
-            ),
+              ),
             const SizedBox(height: 12),
             const Text(
               'Minutes for strength and Core. Cardio (15 min) and Pro Workout stretches are added on top.',
@@ -979,19 +1040,20 @@ class _HealthBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final set = ref.read(signupControllerProvider.notifier).set;
-    final profileCatalog = ref.watch(profileCatalogProvider).value;
-    final injuryOptions = profileCatalog != null &&
+    final catalogAsync = ref.watch(profileCatalogProvider);
+    final profileCatalog = catalogAsync.value;
+    final injuryOptions = profileCatalog?.injuries ?? const <String>[];
+    final medicalOptions = profileCatalog?.medical ?? const <String>[];
+    final apiOff = profileCatalog != null && !profileCatalog.apiConfigured;
+    final loading = catalogAsync.isLoading &&
+        injuryOptions.isEmpty &&
+        medicalOptions.isEmpty;
+    final failed = catalogAsync.hasError ||
+        (profileCatalog != null &&
             profileCatalog.apiConfigured &&
-            profileCatalog.injuries.isNotEmpty
-        ? profileCatalog.injuries
-        : canvasInjuries;
-    final medicalOptions = profileCatalog != null &&
-            profileCatalog.apiConfigured &&
-            profileCatalog.medical.isNotEmpty
-        ? profileCatalog.medical
-        : canvasMedical;
-    final showCatalogHint =
-        profileCatalog != null && !profileCatalog.apiConfigured;
+            injuryOptions.isEmpty &&
+            medicalOptions.isEmpty &&
+            !catalogAsync.isLoading);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1009,89 +1071,112 @@ class _HealthBody extends ConsumerWidget {
           "Nothing is pre-selected. Tick what applies, or 'No injuries' / 'None of these'.",
           style: TextStyle(color: AppColors.muted, height: 1.35),
         ),
-        if (showCatalogHint) ...[
+        if (apiOff) ...[
           const SizedBox(height: 10),
           Text(
             connectApiUrlMessage,
-            style: const TextStyle(color: AppColors.muted, fontSize: 12, height: 1.35),
+            style: const TextStyle(
+              color: AppColors.muted,
+              fontSize: 12,
+              height: 1.35,
+            ),
           ),
         ],
-        const SizedBox(height: 16),
-        const Text(
-          'INJURIES',
-          style: TextStyle(
-            color: AppColors.muted,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.4,
+        if (loading) ...[
+          const SizedBox(height: 24),
+          const Center(child: CircularProgressIndicator()),
+        ] else if (failed) ...[
+          const SizedBox(height: 12),
+          Text(
+            catalogAsync.hasError
+                ? catalogAsync.error.toString()
+                : 'No injury/medical options from the API yet.',
+            style: const TextStyle(color: AppColors.muted, height: 1.35),
           ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final injury in injuryOptions)
-              PocketChip(
-                label: injury,
-                selected: draft.injuries.contains(injury),
-                onTap: () {
-                  set((d) => d.injuriesNone = false);
-                  ref
-                      .read(signupControllerProvider.notifier)
-                      .toggleId((d) => d.injuries, injury);
-                },
-              ),
-            PocketChip(
-              label: 'No injuries',
-              selected: draft.injuriesNone,
-              onTap: () => set((d) {
-                d.injuriesNone = true;
-                d.injuries.clear();
-              }),
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
-        const Text(
-          'MEDICAL PROBLEMS',
-          style: TextStyle(
-            color: AppColors.muted,
-            fontWeight: FontWeight.w800,
-            letterSpacing: 0.4,
+          const SizedBox(height: 12),
+          PocketGhostButton(
+            label: 'Retry',
+            onPressed: () =>
+                ref.read(profileCatalogProvider.notifier).refresh(),
           ),
-        ),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final problem in medicalOptions)
-              PocketChip(
-                label: problem,
-                selected: draft.medicalProblems.contains(problem),
-                onTap: () {
-                  set((d) => d.medicalNone = false);
-                  ref
-                      .read(signupControllerProvider.notifier)
-                      .toggleId((d) => d.medicalProblems, problem);
-                },
-              ),
-            PocketChip(
-              label: 'None of these',
-              selected: draft.medicalNone,
-              onTap: () => set((d) {
-                d.medicalNone = true;
-                d.medicalProblems.clear();
-                d.doctorConsent = false;
-              }),
+        ] else ...[
+          const SizedBox(height: 16),
+          const Text(
+            'INJURIES',
+            style: TextStyle(
+              color: AppColors.muted,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.4,
             ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        const Text(
-          "A medical problem asks for your doctor's OK. 'Other' stops here: please consult your doctor.",
-          style: TextStyle(color: AppColors.muted, height: 1.35),
-        ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final injury in injuryOptions)
+                PocketChip(
+                  label: injury,
+                  selected: draft.injuries.contains(injury),
+                  onTap: () {
+                    set((d) => d.injuriesNone = false);
+                    ref
+                        .read(signupControllerProvider.notifier)
+                        .toggleId((d) => d.injuries, injury);
+                  },
+                ),
+              PocketChip(
+                label: 'No injuries',
+                selected: draft.injuriesNone,
+                onTap: () => set((d) {
+                  d.injuriesNone = true;
+                  d.injuries.clear();
+                }),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          const Text(
+            'MEDICAL PROBLEMS',
+            style: TextStyle(
+              color: AppColors.muted,
+              fontWeight: FontWeight.w800,
+              letterSpacing: 0.4,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final problem in medicalOptions)
+                PocketChip(
+                  label: problem,
+                  selected: draft.medicalProblems.contains(problem),
+                  onTap: () {
+                    set((d) => d.medicalNone = false);
+                    ref
+                        .read(signupControllerProvider.notifier)
+                        .toggleId((d) => d.medicalProblems, problem);
+                  },
+                ),
+              PocketChip(
+                label: 'None of these',
+                selected: draft.medicalNone,
+                onTap: () => set((d) {
+                  d.medicalNone = true;
+                  d.medicalProblems.clear();
+                  d.doctorConsent = false;
+                }),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            "A medical problem asks for your doctor's OK. 'Other' stops here: please consult your doctor.",
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+        ],
       ],
     );
   }

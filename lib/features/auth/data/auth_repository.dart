@@ -188,19 +188,34 @@ class AuthRepository {
       );
     }
     try {
-      final data = await memberApi.fetchAuthMe();
-      final userJson = data['user'] ?? data;
+      // Nest has GET /members/me (not /auth/me). Prefer Nest, soft-fall to legacy.
+      Map<String, dynamic> data;
+      try {
+        data = await memberApi.fetchHomeGymProfile();
+      } on ApiFailure catch (e) {
+        if (e.statusCode == 404) {
+          data = await memberApi.fetchAuthMe();
+        } else {
+          rethrow;
+        }
+      }
+      final userJson = data['member'] ?? data['user'] ?? data['profile'] ?? data;
       if (userJson is! Map) {
         await tokenStore.clearToken();
         return null;
       }
-      return AuthUser.fromJson(Map<String, dynamic>.from(userJson));
+      final user = AuthUser.fromJson(Map<String, dynamic>.from(userJson));
+      if (user.id.isEmpty) {
+        await tokenStore.clearToken();
+        return null;
+      }
+      return user;
     } on DioException catch (e) {
       if (e.response?.statusCode == 401) {
         await tokenStore.clearToken();
         return null;
       }
-      throw mapDioToApiFailure(e, endpoint: '/auth/me');
+      throw mapDioToApiFailure(e, endpoint: ApiEndpoints.membersMe);
     } on ApiFailure catch (e) {
       if (e.statusCode == 401) {
         await tokenStore.clearToken();
@@ -208,7 +223,7 @@ class AuthRepository {
       }
       rethrow;
     } catch (e) {
-      throw mapDioToApiFailure(e, endpoint: '/auth/me');
+      throw mapDioToApiFailure(e, endpoint: ApiEndpoints.membersMe);
     }
   }
 

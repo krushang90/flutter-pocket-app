@@ -2,7 +2,7 @@
 
 Updated after GYM-112 folder split (Option A). SoT for a Flutter-only Pocket member APK. Web dashboard, `apps/mobile`, and gym staff apps are **out of scope**.
 
-**Live API base (keep):** `https://gym-management-pink.vercel.app/api`
+**Live API base:** `https://pocketgym-app-beige.vercel.app/api`
 
 **Flutter work folder:** `flutter-pocket-app/` only (this repo sibling). RN `GymManagement/apps/member` is reference-only.
 
@@ -50,7 +50,7 @@ Handlers live in the package; HTTP paths stay on the thin App Router stubs so th
 
 ## API checklist (from `packages/mobile-shared/src/api.ts`)
 
-Base: `https://gym-management-pink.vercel.app/api`
+Base: `https://pocketgym-app-beige.vercel.app/api`
 
 ### Auth
 - `POST /auth/login`

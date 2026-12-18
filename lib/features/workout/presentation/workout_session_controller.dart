@@ -3,7 +3,10 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/constants/api_endpoints.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/storage/pocket_ui_store.dart';
+import '../../auth/data/mock_auth.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../data/session_store.dart';
@@ -112,6 +115,25 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       return existing;
     }
 
+    // Live JWT + API → Nest POST /sessions/start (demo stays local).
+    final nest = await _tryStartNestSession(startIndex: startIndex);
+    if (nest != null) {
+      await _persist(nest);
+      state = state.copyWith(session: nest, clearRest: true, clearSwap: true);
+      return nest;
+    }
+
+    final session = _buildLocalSession(exercises, startIndex: startIndex);
+    await _persist(session);
+    state = state.copyWith(session: session, clearRest: true, clearSwap: true);
+    return session;
+  }
+
+  ActiveSession _buildLocalSession(
+    List<Map<String, dynamic>> exercises, {
+    int startIndex = 0,
+    String? remoteSessionId,
+  }) {
     final ids = <String>[];
     final byId = <String, Map<String, dynamic>>{};
     final outcomes = <String, ExerciseOutcome>{};
@@ -123,9 +145,17 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       ids.add(id);
       byId[id] = ex;
       outcomes[id] = ExerciseOutcome.pending;
-      final setCount = _positiveInt(ex['sets'], fallback: 3);
-      final reps = '${ex['reps'] ?? ex['repetitions'] ?? ''}';
-      final title = '${ex['name'] ?? ex['title'] ?? ''}';
+      final setCount = _positiveInt(
+        ex['sets'] ?? ex['plan_sets'] ?? ex['logged_sets'],
+        fallback: 3,
+      );
+      final reps =
+          '${ex['reps'] ?? ex['repetitions'] ?? ex['plan_reps_max'] ?? ''}';
+      final catalog = ex['catalog'];
+      final catalogName =
+          catalog is Map ? '${catalog['name'] ?? ''}' : '';
+      final title =
+          '${ex['name'] ?? ex['title'] ?? (catalogName.isEmpty ? '' : catalogName)}';
       byExercise[id] = ExerciseSessionState(
         sets: [
           for (var s = 0; s < setCount; s++)
@@ -144,17 +174,85 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       );
     }
 
-    final session = ActiveSession(
+    return ActiveSession(
       date: _today(),
       exerciseIds: ids,
       exercisesById: byId,
       outcomes: outcomes,
       byExerciseId: byExercise,
-      currentIndex: startIndex.clamp(0, ids.length - 1),
+      currentIndex: startIndex.clamp(0, ids.isEmpty ? 0 : ids.length - 1),
+      remoteSessionId: remoteSessionId,
     );
-    await _persist(session);
-    state = state.copyWith(session: session, clearRest: true, clearSwap: true);
-    return session;
+  }
+
+  Future<bool> _isLiveApiSession() async {
+    if (ApiConfig.baseUrl.isEmpty) return false;
+    final token =
+        await ref.read(pocketMemberRepositoryProvider).api.tokenStore.readToken();
+    return token != null &&
+        token.isNotEmpty &&
+        !MockAuth.isMockToken(token);
+  }
+
+  Future<ActiveSession?> _tryStartNestSession({int startIndex = 0}) async {
+    if (!await _isLiveApiSession()) return null;
+    final repo = ref.read(pocketMemberRepositoryProvider);
+    try {
+      final raw = await repo.startNestSession();
+      return _sessionFromNestPayload(raw, startIndex: startIndex);
+    } on ApiFailure catch (e) {
+      // 409 conflict → resume in-progress via /sessions/today
+      if (e.statusCode == 409) {
+        try {
+          final today = await repo.fetchTodaySession();
+          return _sessionFromNestPayload(today, startIndex: startIndex);
+        } catch (_) {
+          return null;
+        }
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  ActiveSession? _sessionFromNestPayload(
+    Map<String, dynamic> raw, {
+    int startIndex = 0,
+  }) {
+    final sessionRaw = raw['session'];
+    if (sessionRaw is! Map) return null;
+    final sessionMap = Map<String, dynamic>.from(sessionRaw);
+    final remoteId = '${sessionMap['id'] ?? ''}'.trim();
+    if (remoteId.isEmpty) return null;
+
+    final exercisesRaw = raw['exercises'];
+    final list = <Map<String, dynamic>>[];
+    if (exercisesRaw is List) {
+      for (final row in exercisesRaw.whereType<Map>()) {
+        final map = Map<String, dynamic>.from(row);
+        final catalog = map['catalog'];
+        if (catalog is Map) {
+          map['name'] = catalog['name'] ?? map['name'];
+        }
+        map['session_exercise_id'] = map['id'];
+        map['sets'] = map['plan_sets'] ?? map['sets'] ?? 3;
+        map['reps'] = map['plan_reps_max'] ?? map['reps'];
+        list.add(map);
+      }
+    }
+    if (list.isEmpty) return null;
+    return _buildLocalSession(
+      list,
+      startIndex: startIndex,
+      remoteSessionId: remoteId,
+    );
+  }
+
+  Future<void> _softNest(Future<void> Function() call) async {
+    try {
+      await call();
+    } catch (_) {}
   }
 
   Future<RestKind?> completeSet(int setIndex) async {
@@ -187,7 +285,39 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
 
     await _persist(session);
     state = state.copyWith(session: session);
+    await _syncNestLog(session, id, outcome: allDone ? 'done' : null);
     return kind;
+  }
+
+  Future<void> _syncNestLog(
+    ActiveSession session,
+    String exerciseId, {
+    String? outcome,
+  }) async {
+    final remote = session.remoteSessionId;
+    final sexId = session.sessionExerciseIdFor(exerciseId);
+    if (remote == null || sexId == null) return;
+    final exState = session.byExerciseId[exerciseId];
+    if (exState == null) return;
+    final sets = <Map<String, dynamic>>[];
+    for (var i = 0; i < exState.sets.length; i++) {
+      final s = exState.sets[i];
+      if (s.status != SetStatus.done) continue;
+      sets.add({
+        'set_no': i + 1,
+        'reps': int.tryParse(s.reps) ?? 0,
+        if (s.weightKg != null) 'weight_kg': s.weightKg,
+      });
+    }
+    if (sets.isEmpty) return;
+    await _softNest(() async {
+      await ref.read(pocketMemberRepositoryProvider).logNestSets(
+            remote,
+            sexId,
+            sets: sets,
+            outcome: outcome,
+          );
+    });
   }
 
   void skipRest() {
@@ -324,12 +454,21 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     if (session == null || state.isResting) return false;
     final id = session.currentId;
     if (id == null) return false;
+    final remote = session.remoteSessionId;
+    final sexId = session.sessionExerciseIdFor(id);
     session.outcomes[id] = ExerciseOutcome.skipped;
     if (session.currentIndex < session.exerciseIds.length - 1) {
       session.currentIndex += 1;
     }
     await _persist(session);
     state = state.copyWith(session: session, clearRest: true);
+    if (remote != null && sexId != null) {
+      await _softNest(() async {
+        await ref
+            .read(pocketMemberRepositoryProvider)
+            .skipNestExercise(remote, sexId);
+      });
+    }
     return session.outcomes.values.every((o) => o != ExerciseOutcome.pending);
   }
 
@@ -344,6 +483,8 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     if (!session.exerciseIds.contains(candidateId)) return false;
     if (candidateId == currentId) return false;
 
+    final remote = session.remoteSessionId;
+    final sexId = session.sessionExerciseIdFor(currentId);
     final idx = session.currentIndex;
     final fromId = currentId;
     session.exerciseIds[idx] = candidateId;
@@ -367,6 +508,15 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       lastSwapToId: candidateId,
       clearRest: true,
     );
+    if (remote != null && sexId != null) {
+      await _softNest(() async {
+        await ref.read(pocketMemberRepositoryProvider).swapNestExercise(
+              remote,
+              sexId,
+              reason: 'dont_like',
+            );
+      });
+    }
     return true;
   }
 
@@ -390,6 +540,16 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     var synced = true;
     final session = state.session;
     if (session != null && !discarded) {
+      final remote = session.remoteSessionId;
+      if (remote != null && remote.isNotEmpty) {
+        try {
+          await ref
+              .read(pocketMemberRepositoryProvider)
+              .completeNestSession(remote);
+        } catch (_) {
+          synced = false;
+        }
+      }
       final completed = session.outcomes.values
           .where((o) => o == ExerciseOutcome.completed)
           .length;

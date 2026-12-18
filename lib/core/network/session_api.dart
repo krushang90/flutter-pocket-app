@@ -83,29 +83,34 @@ class SessionApi {
       );
 
   Future<Map<String, dynamic>> skipExercise(
-    String sessionId, [
-    Map<String, dynamic>? body,
-  ]) =>
+    String sessionId,
+    String sessionExerciseId,
+  ) =>
       _post(
-        ApiEndpoints.sessionSkip(sessionId),
-        data: body ?? const <String, dynamic>{},
+        ApiEndpoints.sessionExerciseSkip(sessionId, sessionExerciseId),
       );
 
   Future<Map<String, dynamic>> swapExercise(
-    String sessionId, [
-    Map<String, dynamic>? body,
-  ]) =>
+    String sessionId,
+    String sessionExerciseId, {
+    required String reason,
+  }) =>
       _post(
-        ApiEndpoints.sessionSwap(sessionId),
-        data: body ?? const <String, dynamic>{},
+        ApiEndpoints.sessionExerciseSwap(sessionId, sessionExerciseId),
+        data: {'reason': reason},
       );
 
   Future<Map<String, dynamic>> logSet(
-    String sessionId, [
-    Map<String, dynamic>? body,
-  ]) =>
+    String sessionId,
+    String sessionExerciseId, {
+    required List<Map<String, dynamic>> sets,
+    String? outcome,
+  }) =>
       _post(
-        ApiEndpoints.sessionLog(sessionId),
-        data: body ?? const <String, dynamic>{},
+        ApiEndpoints.sessionExerciseLog(sessionId, sessionExerciseId),
+        data: {
+          'sets': sets,
+          if (outcome != null) 'outcome': outcome,
+        },
       );
 }

@@ -4,7 +4,7 @@
 RN is read-only reference. All code/docs live here.
 
 ## D002 — Frontend-only + API-first
-Canonical data from `https://gym-management-pink.vercel.app/api`. No embedded backend in the app.
+Canonical data from Pocket Nest: `https://pocketgym-app-beige.vercel.app/api`. No embedded backend in the app.
 
 ## D003 — Brand from pocket-logo.png
 Colors: navy `#212943`, orange `#F26522`, teal `#209494`. No RN indigo.

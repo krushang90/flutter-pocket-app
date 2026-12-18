@@ -108,6 +108,63 @@ class PocketMemberRepository {
     return sessionApi.fetchTodaySession();
   }
 
+  Future<Map<String, dynamic>> fetchWeekSessions() async {
+    if (await _isDemoSession()) {
+      return const {'ok': true, 'days': <dynamic>[]};
+    }
+    return sessionApi.fetchWeekSessions();
+  }
+
+  Future<Map<String, dynamic>> startNestSession([
+    Map<String, dynamic>? body,
+  ]) async {
+    if (await _isDemoSession()) {
+      return const {'ok': true, 'demo': true, 'session': null, 'exercises': []};
+    }
+    return sessionApi.startSession(body);
+  }
+
+  Future<Map<String, dynamic>> completeNestSession(String sessionId) async {
+    if (await _isDemoSession()) return {'ok': true, 'demo': true};
+    return sessionApi.completeSession(sessionId);
+  }
+
+  Future<Map<String, dynamic>> skipNestExercise(
+    String sessionId,
+    String sessionExerciseId,
+  ) async {
+    if (await _isDemoSession()) return {'ok': true, 'demo': true};
+    return sessionApi.skipExercise(sessionId, sessionExerciseId);
+  }
+
+  Future<Map<String, dynamic>> swapNestExercise(
+    String sessionId,
+    String sessionExerciseId, {
+    required String reason,
+  }) async {
+    if (await _isDemoSession()) return {'ok': true, 'demo': true};
+    return sessionApi.swapExercise(
+      sessionId,
+      sessionExerciseId,
+      reason: reason,
+    );
+  }
+
+  Future<Map<String, dynamic>> logNestSets(
+    String sessionId,
+    String sessionExerciseId, {
+    required List<Map<String, dynamic>> sets,
+    String? outcome,
+  }) async {
+    if (await _isDemoSession()) return {'ok': true, 'demo': true};
+    return sessionApi.logSet(
+      sessionId,
+      sessionExerciseId,
+      sets: sets,
+      outcome: outcome,
+    );
+  }
+
   /// Live JWT → Final9. Demo token uses fixtures (OTP mock only).
   Future<Map<String, dynamic>> generatePlan([Map<String, dynamic>? body]) async {
     if (await _isDemoSession()) return DemoMemberData.plans();
@@ -261,19 +318,19 @@ class PocketMemberRepository {
   }
 
   Future<Map<String, dynamic>> fetchHomeAppPlans() async {
-    // Billing catalog (RN MOCK_HOME_PLANS). Live `/home-app/plans` may 404.
     if (await _isDemoSession()) return DemoMemberData.billingPlans();
-    try {
-      return await memberApi.fetchHomeAppPlans();
-    } on ApiFailure catch (e) {
-      if (e.statusCode == 404) return DemoMemberData.billingPlans();
-      rethrow;
-    }
+    return memberApi.fetchHomeAppPlans();
   }
 
   Future<Map<String, dynamic>> fetchHomeAppWorkout() async {
     if (await _isDemoSession()) return DemoMemberData.plans();
-    return memberApi.fetchHomeAppWorkout();
+    // Prefer Nest today session over legacy home-app workout.
+    try {
+      return await sessionApi.fetchTodaySession();
+    } on ApiFailure catch (e) {
+      if (e.statusCode != 404) rethrow;
+      return memberApi.fetchHomeAppWorkout();
+    }
   }
 
   Future<Map<String, dynamic>> subscribeHomeGym(String planCode) async {
