@@ -32,6 +32,12 @@ OTP `9999999999` / `123456`. API script `Pocketgym-app/scripts/pdf-emulator-matr
 - [x] Nest leftovers: Rule 18 logSets caps; Rule 8 prior `status=new` only; Rule 26 signup order audit (consent→about→… already aligned)
 - [x] Flutter calls Nest miss/return/pause/skip confirm/swap errors/complete flags; Floor always labeled; custom payload; hide cardio/pro when off
 
+## This run (2026-12-18) — Plan generate fix (live Nest OTP)
+- [x] Root cause: OTP used local `mock-demo-token` / Demo Push plan; Nest phone DTO needs digits-only (not `+91…`)
+- [x] Auth: live Nest OTP first; `nestOtpPhone()` strips to 10–15 digits
+- [x] Plan Setup: always **Save & generate plan**; ready screen shows real errors (no fake success)
+- [x] Emulator verified: login `9999999999`/`123456` → Nest JWT → EQUIPMENT/CORE/CARDIO/PRO (not Demo Push-ups)
+
 ## Prior run (2026-12-18) — PDF Final 8 plan algorithm compliance
 - [x] Rule 3A Advanced Equip 3.5s; `plan_rules_config` loaded into generator
 - [x] Upper/Lower guided templates seeded (migration `202603180010`)

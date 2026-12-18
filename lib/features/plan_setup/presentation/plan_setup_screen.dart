@@ -398,7 +398,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             ),
             const SizedBox(height: 12),
             PocketPrimaryButton(
-              label: 'Save changes',
+              label: 'Save & generate plan',
               onPressed: () => _save(context),
             ),
             if (_daysPad) const SizedBox(height: 640),
@@ -539,19 +539,18 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   }
 
   Future<void> _save(BuildContext context) async {
-    if (!ref.read(final9PrefsProvider).dirty) return;
     final save = await showCanvasSheet<bool>(
       context: context,
       child: CanvasSheetBody(
         title: 'Saving builds a new plan.',
         children: [
           const Text(
-            'You changed where you train (or went from no strength equipment to some, or back), so Pocket builds a new plan from your new list. Your level and workout days stay the same; at least 60% of exercises are new.',
+            'Pocket builds a new plan from your Plan Setup. Your level and workout days stay the same; at least 60% of exercises are new from the 2nd plan on (Rule 8).',
             style: TextStyle(color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 14),
           PocketPrimaryButton(
-            label: 'Save',
+            label: 'Generate plan',
             onPressed: () => Navigator.pop(context, true),
           ),
           const SizedBox(height: 8),

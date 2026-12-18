@@ -41,10 +41,12 @@ class AuthRepository {
 
   Future<OtpRequestResult> requestOtp(String phone) async {
     final normalized = normalizePhone(phone);
+    // Nest RequestOtpDto: /^\d{10,15}$/ — digits only (no +91).
+    final nestPhone = nestOtpPhone(normalized);
     try {
-      final data = await memberApi.requestMemberOtp(normalized);
+      final data = await memberApi.requestMemberOtp(nestPhone);
       return OtpRequestResult(
-        phone: '${data['phone'] ?? normalized}',
+        phone: '${data['phone'] ?? nestPhone}',
         debugOtp: data['debug_otp'] as String?,
         message: data['message'] as String?,
         accountExists: data['account_exists'] == true,
@@ -59,9 +61,10 @@ class AuthRepository {
     required String code,
   }) async {
     final normalized = normalizePhone(phone);
+    final nestPhone = nestOtpPhone(normalized);
     try {
       final data = await memberApi.verifyMemberOtp(
-        phone: normalized,
+        phone: nestPhone,
         code: code.trim(),
       );
 

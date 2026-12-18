@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/navigation/pocket_back.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../catalog/data/catalog_providers.dart';
@@ -1931,6 +1932,8 @@ class NewPlanReadyScreen extends ConsumerStatefulWidget {
 
 class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
   var _busy = false;
+  var _ok = false;
+  String? _error;
 
   @override
   void initState() {
@@ -1939,20 +1942,41 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
   }
 
   Future<void> _generate() async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+      _ok = false;
+    });
     try {
       final prefs = ref.read(final9PrefsProvider).prefs;
       final repo = ref.read(pocketMemberRepositoryProvider);
       final body = await repo.buildGeneratePayloadFromServer(prefs: prefs);
       await repo.generateAndVerifyPlan(body);
       await ref.read(memberDashboardProvider.notifier).refresh();
-    } catch (_) {}
+      final dash = ref.read(memberDashboardProvider).value;
+      if (dash?.hasActivePlan != true || (dash?.exercises.isEmpty ?? true)) {
+        throw StateError(
+          'Plan generate returned but Workout still has no exercises. Check login (live JWT) and try again.',
+        );
+      }
+      if (mounted) setState(() => _ok = true);
+    } catch (e) {
+      final msg = e is ApiFailure ? e.message : e.toString();
+      if (mounted) setState(() => _error = msg);
+    }
     if (mounted) setState(() => _busy = false);
   }
 
   @override
   Widget build(BuildContext context) {
     final prefs = ref.watch(final9PrefsProvider).prefs;
+    final title = _error != null
+        ? 'Plan not saved'
+        : _ok
+            ? 'Your new plan is ready'
+            : _busy
+                ? 'Building your plan…'
+                : 'Your new plan is ready';
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -1973,28 +1997,33 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
                       child: Container(
                         width: 72,
                         height: 72,
-                        decoration: const BoxDecoration(
-                          color: AppColors.peach,
+                        decoration: BoxDecoration(
+                          color: _error != null ? AppColors.canvasGrey : AppColors.peach,
                           shape: BoxShape.circle,
                         ),
-                        child: const Icon(Icons.check, color: AppColors.orange, size: 36),
+                        child: Icon(
+                          _error != null ? Icons.error_outline : Icons.check,
+                          color: AppColors.orange,
+                          size: 36,
+                        ),
                       ),
                     ),
                     const SizedBox(height: 16),
-                    const Text(
-                      'Your new plan is ready',
+                    Text(
+                      title,
                       textAlign: TextAlign.center,
-                      style: TextStyle(
+                      style: const TextStyle(
                         color: AppColors.navy,
                         fontSize: 28,
                         fontWeight: FontWeight.w800,
                       ),
                     ),
                     const SizedBox(height: 8),
-                    const Text(
-                      'Built from your latest Plan Setup. At least 60% of exercises are new from your 2nd plan on (Rule 8).',
+                    Text(
+                      _error ??
+                          'Built from your latest Plan Setup. At least 60% of exercises are new from your 2nd plan on (Rule 8).',
                       textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.muted, height: 1.35),
+                      style: const TextStyle(color: AppColors.muted, height: 1.35),
                     ),
                     const SizedBox(height: 12),
                     Center(
@@ -2005,7 +2034,7 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: Text(
-                          '${goalLabelFromApi(prefs.goal)} · ${prefs.planType == 'upper_body' ? 'Upper Body' : prefs.planType == 'lower_body' ? 'Lower Body' : 'Full Body'} · 5 days · ${prefs.sessionMinutes} min',
+                          '${goalLabelFromApi(prefs.goal)} · ${prefs.planType == 'upper_body' ? 'Upper Body' : prefs.planType == 'lower_body' ? 'Lower Body' : prefs.planType == 'custom' ? 'Custom' : 'Full Body'} · 5 days · ${prefs.sessionMinutes} min',
                           style: const TextStyle(
                             color: AppColors.orange,
                             fontWeight: FontWeight.w700,
@@ -2014,10 +2043,21 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
                       ),
                     ),
                     const Spacer(),
-                    PocketPrimaryButton(
-                      label: 'Go to Home',
-                      onPressed: () => context.go('/app/home'),
-                    ),
+                    if (_error != null) ...[
+                      PocketPrimaryButton(
+                        label: 'Try again',
+                        onPressed: _busy ? null : _generate,
+                      ),
+                      const SizedBox(height: 8),
+                      PocketGhostButton(
+                        label: 'Back to Plan Setup',
+                        onPressed: () => context.go('/app/plan-setup'),
+                      ),
+                    ] else
+                      PocketPrimaryButton(
+                        label: 'Go to Home',
+                        onPressed: _busy ? null : () => context.go('/app/home'),
+                      ),
                   ],
                 ),
               ),

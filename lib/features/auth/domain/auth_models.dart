@@ -251,6 +251,16 @@ String normalizePhone(String raw) {
   return raw.trim();
 }
 
+/// Nest OTP DTO requires 10–15 digits (no `+` / country prefix symbols).
+String nestOtpPhone(String raw) {
+  var digits = raw.replaceAll(RegExp(r'\D'), '');
+  if (digits.length == 12 && digits.startsWith('91')) {
+    digits = digits.substring(2);
+  }
+  if (digits.length > 15) digits = digits.substring(digits.length - 15);
+  return digits;
+}
+
 String authStatusRoute(AuthStatus status) {
   switch (status) {
     case AuthStatus.booting:

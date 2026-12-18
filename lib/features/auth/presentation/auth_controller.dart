@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/storage/onboarding_store.dart';
 import '../../../core/storage/pocket_ui_store.dart';
@@ -138,30 +139,36 @@ class AuthController extends Notifier<AuthState> {
   Future<bool> requestOtp(String rawPhone) async {
     state = state.copyWith(busy: true, clearError: true, clearDebugOtp: true);
     final phone = normalizePhone(rawPhone);
-    if (MockAuth.isMockPhone(phone)) {
-      state = AuthState(
-        status: AuthStatus.awaitingOtp,
-        phone: phone,
-        busy: false,
-        isMock: true,
-        debugOtp: MockAuth.otp,
-      );
-      return true;
-    }
+    // Mock test phone (9999999999) still hits Nest when API is configured —
+    // local-only demo is only the offline fallback.
     try {
       final result = await _repo.requestOtp(rawPhone);
       state = state.copyWith(
         status: AuthStatus.awaitingOtp,
         phone: phone,
-        debugOtp: result.debugOtp,
+        debugOtp: result.debugOtp ??
+            (MockAuth.isMockPhone(phone) ? MockAuth.otp : null),
         busy: false,
         isMock: false,
       );
       return true;
-    } on ApiFailure {
+    } on ApiFailure catch (e) {
+      // Only offline demo when API host is not configured.
+      if (MockAuth.isMockPhone(phone) && ApiConfig.baseUrl.isEmpty) {
+        state = AuthState(
+          status: AuthStatus.awaitingOtp,
+          phone: phone,
+          busy: false,
+          isMock: true,
+          debugOtp: MockAuth.otp,
+        );
+        return true;
+      }
       state = state.copyWith(
         busy: false,
-        error: 'Could not send the OTP. Check the number and try again.',
+        error: e.message.isNotEmpty
+            ? e.message
+            : 'Could not send the OTP. Check the number and try again.',
       );
       return false;
     } catch (_) {
@@ -181,7 +188,51 @@ class AuthController extends Notifier<AuthState> {
     }
     state = state.copyWith(busy: true, clearError: true);
 
-    if (state.isMock || MockAuth.isMockOtp(code)) {
+    // Prefer live Nest JWT (beige mock OTP 9999999999/123456) so plan generate
+    // hits /plans/generate — not local DemoMemberData.
+    if (ApiConfig.baseUrl.isNotEmpty) {
+      try {
+        final result = await _repo.verifyOtp(phone: phone, code: code);
+        final ents = MemberEntitlements.fromJson(result.entitlements);
+        final gate = await _resolveAfterAuth(phone, verify: result);
+        state = AuthState(
+          status: gate,
+          phone: phone,
+          user: result.user,
+          entitlements: ents,
+          isMock: false,
+        );
+        return true;
+      } on ApiFailure catch (e) {
+        // Only fall back to offline demo for the known mock OTP/phone.
+        final allowOfflineDemo =
+            MockAuth.isMockPhone(phone) && MockAuth.isMockOtp(code);
+        if (!allowOfflineDemo) {
+          state = state.copyWith(
+            busy: false,
+            error: e.statusCode == 401
+                ? 'That OTP did not match. Try again.'
+                : e.message,
+            status: AuthStatus.awaitingOtp,
+          );
+          return false;
+        }
+      } catch (e) {
+        final allowOfflineDemo =
+            MockAuth.isMockPhone(phone) && MockAuth.isMockOtp(code);
+        if (!allowOfflineDemo) {
+          state = state.copyWith(
+            busy: false,
+            error: e.toString(),
+            status: AuthStatus.awaitingOtp,
+          );
+          return false;
+        }
+      }
+    }
+
+    if (state.isMock ||
+        (MockAuth.isMockPhone(phone) && MockAuth.isMockOtp(code))) {
       try {
         final result = await _repo.verifyMockOtp(phone: phone);
         final gate = await _resolveMockGate(phone);
@@ -202,32 +253,12 @@ class AuthController extends Notifier<AuthState> {
       }
     }
 
-    try {
-      final result = await _repo.verifyOtp(phone: phone, code: code);
-      final ents = MemberEntitlements.fromJson(result.entitlements);
-      final gate = await _resolveAfterAuth(phone, verify: result);
-      state = AuthState(
-        status: gate,
-        phone: phone,
-        user: result.user,
-        entitlements: ents,
-      );
-      return true;
-    } on ApiFailure {
-      state = state.copyWith(
-        busy: false,
-        error: 'That OTP did not match. Try again.',
-        status: AuthStatus.awaitingOtp,
-      );
-      return false;
-    } catch (e) {
-      state = state.copyWith(
-        busy: false,
-        error: e.toString(),
-        status: AuthStatus.awaitingOtp,
-      );
-      return false;
-    }
+    state = state.copyWith(
+      busy: false,
+      error: 'That OTP did not match. Try again.',
+      status: AuthStatus.awaitingOtp,
+    );
+    return false;
   }
 
   Future<void> setAuthGate(AuthStatus status) async {
@@ -443,7 +474,8 @@ class AuthController extends Notifier<AuthState> {
     if (phone == null) return false;
     state = state.copyWith(busy: true, clearError: true);
     try {
-      if (state.isMock || await _repo.isMockSession()) {
+      // Offline local demo only — live JWT always generates on Nest.
+      if (await _repo.isMockSession()) {
         state = state.copyWith(busy: false, isMock: true);
         return true;
       }
@@ -451,7 +483,7 @@ class AuthController extends Notifier<AuthState> {
       final prefs = await ref.read(final9PrefsStoreProvider).load();
       await _onboarding.completePlanGeneration(phone, prefs: prefs);
       // Stay on S17 until the reminder Yes / Not now choice.
-      state = state.copyWith(busy: false);
+      state = state.copyWith(busy: false, isMock: false);
       return true;
     } on ApiFailure catch (e) {
       state = state.copyWith(busy: false, error: e.message);
