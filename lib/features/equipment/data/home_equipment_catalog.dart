@@ -343,13 +343,23 @@ CatalogItem? findCatalogItem(String id) {
 }
 
 CatalogItem? findCatalogItemByName(String name) {
-  final target = name.trim().toLowerCase();
+  final target = _normalizeEquipmentName(name);
+  if (target.isEmpty) return null;
   for (final cat in homeEquipmentCatalog) {
     for (final item in cat.items) {
-      if (item.name.toLowerCase() == target) return item;
+      if (_normalizeEquipmentName(item.name) == target) return item;
     }
   }
   return null;
+}
+
+/// Nest may use `45*` / `45°` / extra spaces — normalize for matching.
+String _normalizeEquipmentName(String name) {
+  var s = name.trim().toLowerCase();
+  s = s.replaceAll('°', 'deg');
+  s = s.replaceAll('*', 'deg');
+  s = s.replaceAll(RegExp(r'\s+'), ' ');
+  return s;
 }
 
 String equipmentApiCategory(CatalogCategoryId categoryId) {

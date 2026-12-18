@@ -4,7 +4,7 @@ import '../../../core/theme/app_colors.dart';
 import '../data/equipment_image_resolve.dart';
 import '../data/home_equipment_catalog.dart';
 
-/// Expandable category sections + list rows with network/local thumbs.
+/// Expandable category sections + list rows with local/network thumbs.
 class EquipmentCategoryList extends StatelessWidget {
   const EquipmentCategoryList({
     super.key,
@@ -123,9 +123,12 @@ class _CategoryBlockState extends State<_CategoryBlock> {
               if (i > 0) const Divider(height: 1, color: AppColors.border),
               EquipmentListTile(
                 item: widget.section.items[i],
-                selected: widget.selectedIds.contains(widget.section.items[i].id),
-                locked: widget.isLocked?.call(widget.section.items[i].id) ?? false,
-                lockedLabel: widget.lockedLabel?.call(widget.section.items[i].id),
+                selected:
+                    widget.selectedIds.contains(widget.section.items[i].id),
+                locked:
+                    widget.isLocked?.call(widget.section.items[i].id) ?? false,
+                lockedLabel:
+                    widget.lockedLabel?.call(widget.section.items[i].id),
                 onTap: () => widget.onToggle(widget.section.items[i].id),
               ),
             ],
@@ -210,6 +213,7 @@ class EquipmentListTile extends StatelessWidget {
   }
 }
 
+/// Fixed 64×64 thumb: local asset first, then Nest URL, then icon.
 class _EquipmentThumb extends StatelessWidget {
   const _EquipmentThumb({
     this.networkUrl,
@@ -219,41 +223,57 @@ class _EquipmentThumb extends StatelessWidget {
   final String? networkUrl;
   final String? assetPath;
 
+  static const double _size = 64;
+
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: Container(
-        width: 56,
-        height: 56,
-        color: AppColors.canvasGrey,
-        alignment: Alignment.center,
-        child: networkUrl != null && networkUrl!.isNotEmpty
-            ? Image.network(
-                networkUrl!,
-                width: 56,
-                height: 56,
-                fit: BoxFit.contain,
-                errorBuilder: (context, error, stackTrace) =>
-                    _assetOrPlaceholder(),
-              )
-            : _assetOrPlaceholder(),
+    return SizedBox(
+      width: _size,
+      height: _size,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.hardEdge,
+        child: ColoredBox(
+          color: AppColors.canvasGrey,
+          child: _primaryImage(),
+        ),
       ),
     );
   }
 
-  Widget _assetOrPlaceholder() {
-    final path = assetPath;
-    if (path == null || path.isEmpty) {
-      return const Icon(Icons.fitness_center, color: AppColors.muted, size: 22);
+  Widget _primaryImage() {
+    final path = assetPath?.trim();
+    if (path != null && path.isNotEmpty) {
+      return Image.asset(
+        path,
+        width: _size,
+        height: _size,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stackTrace) => _networkOrIcon(),
+      );
     }
-    return Image.asset(
-      path,
-      width: 56,
-      height: 56,
-      fit: BoxFit.contain,
-      errorBuilder: (context, error, stackTrace) =>
-          const Icon(Icons.fitness_center, color: AppColors.muted, size: 22),
+    return _networkOrIcon();
+  }
+
+  Widget _networkOrIcon() {
+    final url = networkUrl?.trim();
+    if (url != null && url.isNotEmpty) {
+      return Image.network(
+        url,
+        width: _size,
+        height: _size,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        errorBuilder: (context, error, stackTrace) => _icon(),
+      );
+    }
+    return _icon();
+  }
+
+  Widget _icon() {
+    return const Center(
+      child: Icon(Icons.fitness_center, color: AppColors.muted, size: 24),
     );
   }
 }
@@ -277,7 +297,7 @@ class CardioEquipmentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final asset = cardioAssetForId(id);
+    final asset = cardioAssetForId(id, imageUrl: imageUrl, name: label);
     final net = imageUrl?.trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),

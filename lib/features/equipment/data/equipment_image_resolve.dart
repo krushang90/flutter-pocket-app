@@ -1,35 +1,120 @@
 import 'home_equipment_catalog.dart';
 
-/// Resolve Nest network URL or bundled `assets/equipment/{slug}.webp`.
-String? equipmentAssetPathFor(CatalogItem item) {
-  final legacy = EquipmentCatalogRegistry.legacyIdFor(item.id) ?? item.id;
-  final slug = legacy.contains('__')
-      ? legacy.split('__').last.replaceAll('_', '-')
-      : legacy.replaceAll('_', '-');
-  if (slug.isEmpty) return null;
-  return 'assets/equipment/$slug.webp';
-}
+/// Static catalog slug → bundled filename (when they differ).
+const _slugAliases = <String, String>{
+  'bicycle': 'bicycle-machine',
+  'elliptical': 'elliptical-machine',
+  'leg-press-45': '45deg-leg-press',
+  'skierg': 'skierg-pull',
+  'rowing': 'rowing-machine',
+  'pec-deck': 'pec-deck-machine',
+  'abduction': 'abduction-machine',
+  'adduction': 'adduction-machine',
+  'ab-coaster': 'ab-coaster-crunch',
+  'hip-thrust': 'hip-thrust-machine',
+  'standing-glute-kickback': 'standing-glute-kickback-machine',
+  'seated-calf': 'seated-calf-raises-machine',
+  'standing-calf': 'standing-calf-raise-machine',
+  'horizontal-calf': 'horizontal-calf-extension-machine',
+  'chest-press-plate': 'chest-press-plate-loaded',
+  'incline-chest-press-plate': 'incline-chest-press-plate-loaded',
+  'overhead-press-plate': 'overhead-press-plate-loaded',
+  'lat-pulldown-plate': 'lat-pulldown-plate-loaded',
+  'chest-supported-row-plate': 'chest-supported-row-plate-loaded',
+  'pull-over-plate': 'pull-over-machine-plate-loaded',
+  'lying-chest-press': 'lying-chest-press-machine',
+  'bent-arm-pec-deck': 'bent-arm-pec-deck-machine',
+  'supported-dip': 'supported-dip-machine',
+  't-bar-rowing': 't-bar-rowing-machine',
+  'preacher-curl': 'preacher-curl-machine',
+  'triceps-press': 'triceps-press-machine',
+  'twister': 'twister-machine',
+  'ankle-cable': 'ankle-cable-attachment',
+  'dip-pullup-belt': 'dip-pull-up-belt',
+  'leg-curl-ext-combo': 'leg-curl-extension-combo',
+  'multi-hip-abductor': 'multiple-hip-abductor-machine',
+};
 
-/// Prefer Nest `imageUrl`; fall back to local webp by catalog slug.
+/// Prefer bundled asset; Nest URL is secondary.
 ({String? networkUrl, String? assetPath}) resolveEquipmentImage(
   CatalogItem item,
 ) {
   final net = item.imageUrl?.trim();
-  if (net != null && net.isNotEmpty) {
-    return (networkUrl: net, assetPath: equipmentAssetPathFor(item));
-  }
-  return (networkUrl: null, assetPath: equipmentAssetPathFor(item));
+  final networkUrl = (net != null && net.isNotEmpty) ? net : null;
+  final assetPath = equipmentAssetPathFor(item);
+  return (networkUrl: networkUrl, assetPath: assetPath);
 }
 
-/// Map synthetic cardio id → local asset.
-String? cardioAssetForId(String id) {
-  switch (id) {
-    case 'cardio__exercise_bike':
-      return 'assets/equipment/bicycle-machine.webp';
-    default:
-      final slug = id.contains('__')
-          ? id.split('__').last.replaceAll('_', '-')
-          : id.replaceAll('_', '-');
-      return 'assets/equipment/$slug.webp';
+/// Resolve `assets/equipment/{file}.webp` for a catalog row.
+String? equipmentAssetPathFor(CatalogItem item) {
+  // 1) Basename from Nest image_url (most reliable — matches Storage filenames).
+  final fromUrl = _assetFromImageUrl(item.imageUrl);
+  if (fromUrl != null) return fromUrl;
+
+  // 2) Legacy slug id (benches_bars_rack__flat_bench → flat-bench).
+  final legacy = EquipmentCatalogRegistry.legacyIdFor(item.id) ?? item.id;
+  final fromLegacy = _assetFromSlug(_slugFromCatalogId(legacy));
+  if (fromLegacy != null) return fromLegacy;
+
+  // 3) Name-derived slug + aliases.
+  final fromName = _assetFromSlug(_slugFromName(item.name));
+  if (fromName != null) return fromName;
+
+  return null;
+}
+
+/// Cardio / synthetic ids → local asset (same rules).
+String? cardioAssetForId(String id, {String? imageUrl, String? name}) {
+  final fromUrl = _assetFromImageUrl(imageUrl);
+  if (fromUrl != null) return fromUrl;
+
+  if (id == 'cardio__exercise_bike') {
+    return 'assets/equipment/bicycle-machine.webp';
   }
+
+  final fromId = _assetFromSlug(_slugFromCatalogId(id));
+  if (fromId != null) return fromId;
+
+  if (name != null && name.trim().isNotEmpty) {
+    return _assetFromSlug(_slugFromName(name));
+  }
+  return null;
+}
+
+String? _assetFromImageUrl(String? imageUrl) {
+  final raw = imageUrl?.trim() ?? '';
+  if (raw.isEmpty) return null;
+  final uri = Uri.tryParse(raw);
+  final segment = uri != null && uri.pathSegments.isNotEmpty
+      ? uri.pathSegments.last
+      : raw.split('/').last;
+  final file = segment.split('?').first.trim();
+  if (!file.toLowerCase().endsWith('.webp') &&
+      !file.toLowerCase().endsWith('.png') &&
+      !file.toLowerCase().endsWith('.jpg') &&
+      !file.toLowerCase().endsWith('.jpeg')) {
+    return null;
+  }
+  return 'assets/equipment/$file';
+}
+
+String _slugFromCatalogId(String id) {
+  final raw = id.contains('__') ? id.split('__').last : id;
+  return raw.replaceAll('_', '-').toLowerCase().trim();
+}
+
+String _slugFromName(String name) {
+  var s = name.trim().toLowerCase();
+  s = s.replaceAll('°', 'deg');
+  s = s.replaceAll('*', 'deg');
+  s = s.replaceAll(RegExp(r'[^a-z0-9]+'), '-');
+  s = s.replaceAll(RegExp(r'-+'), '-');
+  s = s.replaceAll(RegExp(r'^-|-$'), '');
+  return s;
+}
+
+String? _assetFromSlug(String slug) {
+  if (slug.isEmpty) return null;
+  final aliased = _slugAliases[slug] ?? slug;
+  return 'assets/equipment/$aliased.webp';
 }
