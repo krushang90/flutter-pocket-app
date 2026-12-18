@@ -448,7 +448,7 @@ class AuthController extends Notifier<AuthState> {
         );
         await ref.read(pocketMemberRepositoryProvider).replaceEquipment(
               rows.map((r) => r.toApiJson()).toList(),
-              place: draft.trainPlace,
+              place: placeIsGym ? 'gym' : 'home',
             );
       }
       await _onboarding.skipOrCompleteEquipment(phone);
