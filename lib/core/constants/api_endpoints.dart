@@ -1,6 +1,8 @@
 /// Backend API — frontend-only app; all data from this host.
+/// No default host after the SaaS/Pocketgym Vercel cleanup.
+/// Point a new Pocket backend with: `--dart-define=API_URL=https://.../api`
 abstract final class ApiConfig {
-  static const defaultBaseUrl = 'https://pocketgym-app.vercel.app/api';
+  static const defaultBaseUrl = '';
 
   static String get baseUrl {
     const fromEnv = String.fromEnvironment('API_URL');

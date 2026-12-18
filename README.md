@@ -15,8 +15,8 @@ flutter run -d chrome
 flutter run -d android
 ```
 
-API base: `https://pocketgym-app.vercel.app/api`  
-Override: `--dart-define=API_URL=https://...`
+API base: none by default (old Vercel host removed).  
+Connect a new backend: `--dart-define=API_URL=https://your-new-host/api`
 
 ## Add / remove a module
 1. Create `lib/features/<name>/` with data/domain/presentation + `*_module` wiring

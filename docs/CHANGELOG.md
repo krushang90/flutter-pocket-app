@@ -1,7 +1,12 @@
 # CHANGELOG
 
+## 2026-12-18 — Clear old Vercel API host
+- **What:** Default `ApiConfig` base URL is empty. `API_URL` dart-define still sets the live host when a new Pocket backend exists.
+- **Why:** Backend SaaS copy was wiped; stop calling `pocketgym-app.vercel.app` while keeping the API client ready to reconnect.
+- **Risk:** low — live API calls fail until `API_URL` is set; mock login still works locally.
+
 ## 2026-12-17 — Pocket host test APK
-- **What:** Default API host is `https://pocketgym-app.vercel.app/api` (`API_URL` still overrides). Sideload Android build is arm64-v8a, release `INTERNET` is set, and Gradle downloads from the public distribution URL. Version `0.1.1+2`. The existing development mock OTP stays visible on Verify.
+- **What:** Default API host was `https://pocketgym-app.vercel.app/api` (`API_URL` still overrides). Sideload Android build is arm64-v8a, release `INTERNET` is set, and Gradle downloads from the public distribution URL. Version `0.1.1+2`. The existing development mock OTP stays visible on Verify.
 - **Why:** Point this Flutter frontend at the new Pocket backend for a test APK. Email and WhatsApp are not configured on that host, so testers use the existing mock code.
 - **Risk:** medium — mock OTP still opens the local demo session, not a live Pocket JWT. Live OTP verify still needs the code from the backend log.
 
