@@ -54,6 +54,11 @@ abstract final class EquipmentCatalogRegistry {
     return null;
   }
 
+  /// Nest UUID → static catalog slug id (for local asset filenames).
+  static String? legacyIdFor(String apiOrLegacyId) =>
+      _legacyIdByApiId[apiOrLegacyId] ??
+      (apiOrLegacyId.contains('__') ? apiOrLegacyId : null);
+
   static bool get usesLiveCatalog => ApiConfig.baseUrl.isNotEmpty;
 
   static List<CatalogCategory> get activeCategories {

@@ -11,6 +11,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
+import '../../equipment/presentation/equipment_category_list.dart';
 import '../../home/data/plan_generate_payload.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
@@ -115,25 +116,15 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   List<Widget> _groupBlock(String title, List<CatalogItem> items) {
     return [
       const SizedBox(height: 12),
-      Row(
-        children: [
-          Expanded(
-            child: Text(
-              title,
-              style: const TextStyle(
-                color: AppColors.muted,
-                fontWeight: FontWeight.w800,
-                fontSize: 12,
-              ),
-            ),
-          ),
-          Text(
-            _groupCount(title),
-            style: const TextStyle(color: AppColors.muted, fontSize: 12),
-          ),
-        ],
-      ),
       if (title == 'MACHINES' && _place == 'gym') ...[
+        Text(
+          title,
+          style: const TextStyle(
+            color: AppColors.muted,
+            fontWeight: FontWeight.w800,
+            fontSize: 12,
+          ),
+        ),
         const SizedBox(height: 4),
         Text(
           canvasMachineSummary(_selected).split('|').last,
@@ -144,29 +135,23 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
           ),
         ),
       ] else ...[
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (final item in items)
-              PocketChip(
-                label: canvasEquipmentLabel(item),
-                selected: _selected.contains(item.id),
-                locked: _place == 'gym' && gymFixedItemIds.contains(item.id),
-                lockedLabel: 'Locked at a gym',
-                onTap: () => setState(() {
-                  if (_place == 'gym' && gymFixedItemIds.contains(item.id)) {
-                    return;
-                  }
-                  if (_selected.contains(item.id)) {
-                    _selected.remove(item.id);
-                  } else {
-                    _selected.add(item.id);
-                  }
-                }),
-              ),
+        EquipmentCategoryList(
+          initiallyExpanded: true,
+          sections: [
+            EquipmentCategorySection(title: title, items: items),
           ],
+          selectedIds: _selected,
+          isLocked: (id) =>
+              _place == 'gym' && gymFixedItemIds.contains(id),
+          lockedLabel: (_) => 'Locked at a gym',
+          onToggle: (id) => setState(() {
+            if (_place == 'gym' && gymFixedItemIds.contains(id)) return;
+            if (_selected.contains(id)) {
+              _selected.remove(id);
+            } else {
+              _selected.add(id);
+            }
+          }),
         ),
       ],
       if (_hiddenCount(title) > 0)
@@ -217,7 +202,8 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     final nested = profile['profile'] is Map
         ? Map<String, dynamic>.from(profile['profile'] as Map)
         : profile;
-    final place = '${nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}';
+    final place =
+        '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}';
     if (mounted) {
       setState(() {
         _place = place == 'home' || place == 'none' ? place : 'gym';
@@ -354,8 +340,13 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   Future<void> _persistSelection() async {
     final rows = selectionToEquipmentRows(_selected, placeIsGym: _place == 'gym');
     try {
+      // Persist place first so Nest Rule 23 filters the correct list.
+      await ref.read(pocketMemberRepositoryProvider).updateProfile({
+        'training_place': _place,
+      });
       await ref.read(equipmentListProvider.notifier).replaceAll(
             rows.map((r) => r.toApiJson()).toList(),
+            place: _place,
           );
     } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
@@ -802,41 +793,6 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     ];
   }
 
-  String _groupCount(String title) {
-    if (title == 'MACHINES' && _place == 'gym') {
-      return canvasMachineSummary(_selected).split('|').first;
-    }
-    if (title == 'CARDIO') {
-      final items = _cardioItems();
-      final ticked = items.where((item) => _selected.contains(item.id)).length;
-      return '$ticked of ${items.length}';
-    }
-    final all = switch (title) {
-      'BENCHES, BARS, RACK' => _place == 'home'
-          ? catalogItemsByIds(canvasHomeEquipmentIds.take(3))
-          : _categoryItems('benches_bars_rack'),
-      'CABLES' => _place == 'home'
-          ? catalogItemsByIds(canvasHomeEquipmentIds.skip(3).take(2))
-          : _categoryItems('cables'),
-      'BARBELLS AND DUMBBELLS' => _place == 'home'
-          ? catalogItemsByIds(canvasHomeEquipmentIds.skip(5).take(2))
-          : _categoryItems('barbells_dumbbells'),
-      'MACHINES' => catalogItemsByIds(canvasHomeEquipmentIds.skip(7)),
-      'ACCESSORIES' => _place == 'home'
-          ? [
-              ...catalogItemsByIds(canvasHomeAccessoryIds),
-              for (final item in _categoryItems('accessories'))
-                if (!canvasHomeAccessoryIds.contains(item.id) &&
-                    _selected.contains(item.id))
-                  item,
-            ]
-          : _categoryItems('accessories'),
-      _ => const <CatalogItem>[],
-    };
-    final ticked = all.where((item) => _selected.contains(item.id)).length;
-    return '$ticked of ${all.length}';
-  }
-
   int _hiddenCount(String title) {
     if (_place != 'gym' || _expanded.contains(title) || title == 'MACHINES') return 0;
     if (title == 'CARDIO') {
@@ -971,53 +927,24 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
     final selected = _selected.contains(item.id);
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: InkWell(
-        onTap: () => setState(() {
-          if (selected) {
-            _selected.remove(item.id);
-          } else {
-            _selected.add(item.id);
-          }
-        }),
-        borderRadius: BorderRadius.circular(12),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-          decoration: BoxDecoration(
-            color: selected ? AppColors.peach : AppColors.card,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(
-              color: selected ? AppColors.orange : AppColors.border,
-            ),
+      child: Material(
+        color: selected ? AppColors.peach : AppColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(
+            color: selected ? AppColors.orange : AppColors.border,
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: selected ? AppColors.orange : AppColors.transparent,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: selected ? AppColors.orange : AppColors.border,
-                  ),
-                ),
-                child: selected
-                    ? const Icon(Icons.check, size: 16, color: AppColors.onOrange)
-                    : null,
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  canvasEquipmentLabel(item),
-                  style: TextStyle(
-                    color: selected ? AppColors.orange : AppColors.navy,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ],
-          ),
+        ),
+        child: EquipmentListTile(
+          item: item,
+          selected: selected,
+          onTap: () => setState(() {
+            if (selected) {
+              _selected.remove(item.id);
+            } else {
+              _selected.add(item.id);
+            }
+          }),
         ),
       ),
     );
@@ -1950,6 +1877,14 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
     try {
       final prefs = ref.read(final9PrefsProvider).prefs;
       final repo = ref.read(pocketMemberRepositoryProvider);
+      // Sync goal/duration/place/injuries/equipment before Nest generate.
+      final saved = await SharedPreferences.getInstance();
+      final equipmentIds =
+          saved.getStringList('pocket_saved_equipment') ?? const <String>[];
+      await repo.syncPlanPrefsToNest(
+        prefs: prefs,
+        equipmentItemIds: equipmentIds.isEmpty ? null : equipmentIds,
+      );
       final body = await repo.buildGeneratePayloadFromServer(prefs: prefs);
       await repo.generateAndVerifyPlan(body);
       await ref.read(memberDashboardProvider.notifier).refresh();

@@ -273,6 +273,34 @@ class MemberApi {
         },
       );
 
+  /// Rule 7: replace active injuries (UUIDs and/or display labels).
+  Future<Map<String, dynamic>> replaceMembersInjuries({
+    required List<String> injuryIds,
+    List<String>? labels,
+  }) =>
+      _put(
+        ApiEndpoints.membersInjuries,
+        data: {
+          'injury_ids': injuryIds,
+          if (labels != null) 'labels': labels,
+        },
+      );
+
+  /// Rule 7: replace active medical problems + doctor consent.
+  Future<Map<String, dynamic>> replaceMembersMedical({
+    required List<String> medicalIds,
+    List<String>? labels,
+    bool? consent,
+  }) =>
+      _put(
+        ApiEndpoints.membersMedical,
+        data: {
+          'medical_ids': medicalIds,
+          if (labels != null) 'labels': labels,
+          if (consent != null) 'consent': consent,
+        },
+      );
+
   Future<Map<String, dynamic>> addHomeGymEquipment(
     Map<String, dynamic> row,
   ) =>

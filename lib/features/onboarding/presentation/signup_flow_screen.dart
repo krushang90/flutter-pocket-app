@@ -10,6 +10,7 @@ import '../../auth/domain/auth_models.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
+import '../../equipment/presentation/equipment_category_list.dart';
 import '../../plan_setup/data/home_profile_options.dart';
 import '../domain/signup_draft.dart';
 import 'signup_controller.dart';
@@ -1723,55 +1724,28 @@ class _EquipmentBody extends ConsumerWidget {
     final hidden = gym && !showAll
         ? items.where((item) => !visibleIds.contains(item.id)).length
         : 0;
-    final countItems = gym ? items : visible;
-    final ticked = countItems.where((item) => draft.equipmentIds.contains(item.id)).length;
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  canvasGroupTitle(id),
-                  style: const TextStyle(
-                    color: AppColors.muted,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-              ),
-              Text(
-                '$ticked of ${countItems.length}',
-                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+          EquipmentCategoryList(
+            initiallyExpanded: true,
+            sections: [
+              EquipmentCategorySection(
+                title: canvasGroupTitle(id),
+                items: visible,
               ),
             ],
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final item in visible)
-                SizedBox(
-                  width: (MediaQuery.sizeOf(context).width - 48) / 2,
-                  child: PocketChip(
-                    label: canvasEquipmentLabel(item),
-                    imageUrl: item.imageUrl,
-                    selected: draft.equipmentIds.contains(item.id),
-                    locked: gym && isGymFixedItemId(item.id),
-                    lockedLabel: 'Locked at a gym',
-                    onTap: () {
-                      if (gym && isGymFixedItemId(item.id)) return;
-                      ref
-                          .read(signupControllerProvider.notifier)
-                          .toggleId((d) => d.equipmentIds, item.id);
-                    },
-                  ),
-                ),
-            ],
+            selectedIds: draft.equipmentIds.toSet(),
+            isLocked: (itemId) => gym && isGymFixedItemId(itemId),
+            lockedLabel: (_) => 'Locked at a gym',
+            onToggle: (itemId) {
+              if (gym && isGymFixedItemId(itemId)) return;
+              ref
+                  .read(signupControllerProvider.notifier)
+                  .toggleId((d) => d.equipmentIds, itemId);
+            },
           ),
           if (hidden > 0)
             TextButton(
@@ -1845,15 +1819,14 @@ class _CardioBody extends ConsumerWidget {
         ),
         const SizedBox(height: 14),
         for (final item in rows)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 10),
-            child: PocketCheckRow(
-              label: _cardioLabel(item),
-              value: draft.cardioIds.contains(item.id),
-              onChanged: (_) => ref
-                  .read(signupControllerProvider.notifier)
-                  .toggleId((d) => d.cardioIds, item.id),
-            ),
+          CardioEquipmentTile(
+            id: item.id,
+            label: _cardioLabel(item),
+            imageUrl: item.imageUrl,
+            selected: draft.cardioIds.contains(item.id),
+            onTap: () => ref
+                .read(signupControllerProvider.notifier)
+                .toggleId((d) => d.cardioIds, item.id),
           ),
       ],
     );

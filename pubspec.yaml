@@ -27,6 +27,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/pocket-logo.png
+    - assets/equipment/
   fonts:
     - family: Outfit
       fonts:

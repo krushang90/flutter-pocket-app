@@ -49,6 +49,8 @@ abstract final class ApiEndpoints {
   /// Member profile (Pocket Nest)
   static const membersMe = '/members/me';
   static const membersEquipment = '/members/me/equipment';
+  static const membersInjuries = '/members/me/injuries';
+  static const membersMedical = '/members/me/medical';
   static const membersProgress = '/members/progress';
 
   /// Legacy member-app / home-gym aliases (kept for soft fallbacks).

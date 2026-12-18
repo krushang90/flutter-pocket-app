@@ -7,6 +7,7 @@ import '../../../core/storage/onboarding_store.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../home/data/plan_generate_payload.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
+import '../../plan_setup/data/home_profile_options.dart';
 
 final onboardingRepositoryProvider = Provider<OnboardingRepository>((ref) {
   return OnboardingRepository(
@@ -131,6 +132,30 @@ class OnboardingRepository {
       };
     }
     final effectivePrefs = prefs ?? await Final9PrefsStore().load();
+    // Best-effort prefs sync (injuries/medical/goal) before first plan.
+    try {
+      await memberApi.updateHomeGymProfile({
+        'goal': goalApiFromLabel(effectivePrefs.goal),
+        'session_duration_min': effectivePrefs.sessionMinutes,
+        'cardio_extra_on': effectivePrefs.cardioEnabled,
+        'pro_workout_on': effectivePrefs.proWorkoutEnabled,
+      });
+      final injuryLabels = effectivePrefs.injuries
+          .where((i) => i.trim().isNotEmpty && i != 'None')
+          .toList();
+      await memberApi.replaceMembersInjuries(
+        injuryIds: injuryLabels,
+        labels: injuryLabels,
+      );
+      final medicalLabels = effectivePrefs.medicalProblems
+          .where((m) => m.trim().isNotEmpty)
+          .toList();
+      await memberApi.replaceMembersMedical(
+        medicalIds: medicalLabels,
+        labels: medicalLabels,
+        consent: effectivePrefs.medicalConsent,
+      );
+    } catch (_) {}
     var body = buildPlanGeneratePayload(
       profile: profile,
       prefs: effectivePrefs,

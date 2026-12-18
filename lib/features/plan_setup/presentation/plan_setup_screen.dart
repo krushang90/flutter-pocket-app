@@ -133,7 +133,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             _LinkRow(
               title: 'Where do you train?',
               value:
-                  '${switch ('${nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}') {
+                  '${switch ('${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}') {
                     'home' => 'Home with equipment',
                     'none' => 'No equipment',
                     _ => 'At a Gym',
@@ -322,7 +322,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                   goal: prefs.goal,
                   experience: experience,
                   trainPlace:
-                      '${nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
+                      '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
                   presets: optionsAsync.value?.sessionMinutes ?? const [],
                 );
                 if (optionsAsync.isLoading && chips.isEmpty) {

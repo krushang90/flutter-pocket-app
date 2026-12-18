@@ -11,6 +11,7 @@ import '../../../core/network/session_api.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../auth/data/mock_auth.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
+import '../../plan_setup/data/home_profile_options.dart';
 import 'demo_member_data.dart';
 import 'plan_generate_payload.dart';
 
@@ -202,6 +203,72 @@ class PocketMemberRepository {
     );
   }
 
+  /// Push Plan Setup / signup prefs to Nest before generate (Rule 7/8/23).
+  Future<void> syncPlanPrefsToNest({
+    required Final9Prefs prefs,
+    String? trainingPlace,
+    List<String>? equipmentItemIds,
+  }) async {
+    if (await _isDemoSession()) return;
+
+    final place = (trainingPlace ?? await _resolveTrainingPlace()).trim();
+    final nestPlace =
+        place == 'home' || place == 'none' || place == 'gym' ? place : 'gym';
+
+    await updateProfile({
+      'goal': goalApiFromLabel(prefs.goal),
+      'session_duration_min': prefs.sessionMinutes,
+      'training_place': nestPlace,
+      'cardio_extra_on': prefs.cardioEnabled,
+      'pro_workout_on': prefs.proWorkoutEnabled,
+    });
+
+    final injuryLabels = prefs.injuries
+        .where((i) => i.trim().isNotEmpty && i != 'None')
+        .toList();
+    try {
+      await memberApi.replaceMembersInjuries(
+        injuryIds: injuryLabels,
+        labels: injuryLabels,
+      );
+    } on ApiFailure catch (e) {
+      if (e.statusCode != 404) rethrow;
+    }
+
+    final medicalLabels = prefs.medicalProblems
+        .where((m) => m.trim().isNotEmpty)
+        .toList();
+    try {
+      await memberApi.replaceMembersMedical(
+        medicalIds: medicalLabels,
+        labels: medicalLabels,
+        consent: prefs.medicalConsent,
+      );
+    } on ApiFailure catch (e) {
+      if (e.statusCode != 404) rethrow;
+    }
+
+    if (equipmentItemIds != null && nestPlace != 'none') {
+      await memberApi.replaceMembersEquipment(
+        place: nestPlace,
+        equipmentItemIds: equipmentItemIds.toSet().toList(),
+      );
+    }
+  }
+
+  Future<String> _resolveTrainingPlace() async {
+    try {
+      final profile = await fetchProfile();
+      final nested = profile['member'] ?? profile['profile'] ?? profile;
+      if (nested is Map) {
+        final p =
+            '${nested['training_place'] ?? nested['train_place'] ?? ''}'.trim();
+        if (p == 'gym' || p == 'home' || p == 'none') return p;
+      }
+    } catch (_) {}
+    return 'gym';
+  }
+
   /// Live JWT → Final9. Demo token uses fixtures (OTP mock only).
   Future<Map<String, dynamic>> generatePlan([Map<String, dynamic>? body]) async {
     if (await _isDemoSession()) return DemoMemberData.plans();
@@ -300,7 +367,10 @@ class PocketMemberRepository {
     await memberApi.deleteHomeGymEquipment(id);
   }
 
-  Future<void> replaceEquipment(List<Map<String, dynamic>> rows) async {
+  Future<void> replaceEquipment(
+    List<Map<String, dynamic>> rows, {
+    String? place,
+  }) async {
     if (await _isDemoSession()) return;
     // Nest Hybrid path: PUT /members/me/equipment with UUIDs.
     final ids = <String>[];
@@ -311,17 +381,12 @@ class PocketMemberRepository {
       if (id.isNotEmpty) ids.add(id);
     }
     if (ids.isNotEmpty) {
-      String place = 'home';
-      try {
-        final profile = await fetchProfile();
-        final nested = profile['member'] ?? profile['profile'] ?? profile;
-        if (nested is Map) {
-          final p = '${nested['training_place'] ?? ''}'.trim();
-          if (p == 'gym' || p == 'home' || p == 'none') place = p;
-        }
-      } catch (_) {}
+      var nestPlace = (place ?? '').trim();
+      if (nestPlace != 'gym' && nestPlace != 'home' && nestPlace != 'none') {
+        nestPlace = await _resolveTrainingPlace();
+      }
       await memberApi.replaceMembersEquipment(
-        place: place,
+        place: nestPlace,
         equipmentItemIds: ids.toSet().toList(),
       );
       return;
@@ -532,10 +597,23 @@ Map<String, dynamic> _normalizePlanDay(Map raw) {
 
 Map<String, dynamic> _normalizeExerciseRow(Map raw) {
   final ex = Map<String, dynamic>.from(raw);
-  final name = '${ex['name'] ?? ex['exercise_name'] ?? ex['title'] ?? ''}'.trim();
+
+  // Session rows nest catalog / plan_exercise; plan rows are flat.
+  final catalog = ex['catalog'];
+  final planEx = ex['plan_exercise'];
+  final catalogMap = catalog is Map ? Map<String, dynamic>.from(catalog) : null;
+  final planExMap = planEx is Map ? Map<String, dynamic>.from(planEx) : null;
+
+  final name = '${ex['name'] ?? ex['exercise_name'] ?? ex['title'] ?? catalogMap?['name'] ?? planExMap?['exercise_name'] ?? planExMap?['name'] ?? ''}'
+      .trim();
   if (name.isNotEmpty) ex['name'] = name;
-  final repsMin = ex['reps_min'];
-  final repsMax = ex['reps_max'];
+
+  if (ex['sets'] == null) {
+    ex['sets'] = ex['plan_sets'] ?? planExMap?['sets'];
+  }
+
+  final repsMin = ex['reps_min'] ?? planExMap?['reps_min'];
+  final repsMax = ex['reps_max'] ?? ex['plan_reps_max'] ?? planExMap?['reps_max'];
   if (ex['reps'] == null && (repsMin != null || repsMax != null)) {
     if (repsMin != null && repsMax != null && '$repsMin' != '$repsMax') {
       ex['reps'] = '$repsMin-$repsMax';
@@ -543,9 +621,25 @@ Map<String, dynamic> _normalizeExerciseRow(Map raw) {
       ex['reps'] = '${repsMin ?? repsMax}';
     }
   }
-  if (ex['category'] == null && ex['block'] != null) {
-    ex['category'] = ex['block'];
+
+  final block = ex['block'] ?? ex['plan_block'] ?? planExMap?['block'];
+  if (block != null) {
+    ex['block'] = block;
+    ex['category'] ??= block;
   }
+
+  if (ex['exercise_id'] == null) {
+    ex['exercise_id'] = catalogMap?['id'] ?? planExMap?['exercise_id'] ?? ex['plan_exercise_id'];
+  }
+  if (ex['type'] == null && catalogMap?['exercise_type'] != null) {
+    ex['type'] = catalogMap!['exercise_type'];
+  }
+  if (ex['muscle'] == null) {
+    ex['muscle'] = catalogMap?['main_muscle_code'] ??
+        planExMap?['target_sub_muscle_code'] ??
+        ex['main_muscle_code'];
+  }
+
   return ex;
 }
 

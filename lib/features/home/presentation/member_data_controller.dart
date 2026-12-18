@@ -188,10 +188,15 @@ class EquipmentListController
     await refresh();
   }
 
-  Future<void> replaceAll(List<Map<String, dynamic>> rows) async {
+  Future<void> replaceAll(
+    List<Map<String, dynamic>> rows, {
+    String? place,
+  }) async {
     state = const AsyncLoading();
     state = await AsyncValue.guard(() async {
-      await ref.read(pocketMemberRepositoryProvider).replaceEquipment(rows);
+      await ref
+          .read(pocketMemberRepositoryProvider)
+          .replaceEquipment(rows, place: place);
       return _load();
     });
   }
