@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../auth/data/mock_auth.dart';
 import '../../home/data/pocket_member_repository.dart';
@@ -116,8 +117,14 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     }
 
     // Live JWT + API → Nest POST /sessions/start (demo stays local).
-    final nest = await _tryStartNestSession(startIndex: startIndex);
-    if (nest != null) {
+    if (await _isLiveApiSession()) {
+      final nest = await _tryStartNestSession(startIndex: startIndex);
+      if (nest == null) {
+        throw ApiFailure(
+          'Could not start workout on server. Generate a plan first, then retry.',
+          endpoint: ApiEndpoints.sessionsStart,
+        );
+      }
       await _persist(nest);
       state = state.copyWith(session: nest, clearRest: true, clearSwap: true);
       return nest;

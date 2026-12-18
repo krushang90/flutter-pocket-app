@@ -484,6 +484,7 @@ class PocketChip extends StatelessWidget {
     this.locked = false,
     this.lockedLabel,
     this.showCheck = true,
+    this.imageUrl,
   });
 
   final String label;
@@ -492,9 +493,11 @@ class PocketChip extends StatelessWidget {
   final bool locked;
   final String? lockedLabel;
   final bool showCheck;
+  final String? imageUrl;
 
   @override
   Widget build(BuildContext context) {
+    final thumb = imageUrl?.trim();
     return Material(
       color: selected ? AppColors.peach : AppColors.card,
       shape: RoundedRectangleBorder(
@@ -513,6 +516,19 @@ class PocketChip extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (thumb != null && thumb.isNotEmpty) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(8),
+                  child: Image.network(
+                    thumb,
+                    height: 48,
+                    width: double.infinity,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const SizedBox(height: 0),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [

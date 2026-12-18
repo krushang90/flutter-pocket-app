@@ -51,17 +51,7 @@ Map<String, dynamic> buildPlanGeneratePayload({
     }
   }
 
-  // Extra fields ignored by Nest validators but useful for legacy fallbacks.
-  final experience = '${p['experience'] ?? p['experience_level'] ?? 'beginner'}'
-      .trim()
-      .toLowerCase();
-  if (experience.isNotEmpty) body['experience'] = experience;
-  if (favourites != null) {
-    body['favourites'] = favourites;
-  } else if (pocket['favourites'] != null) {
-    body['favourites'] = pocket['favourites'];
-  }
-
+  // Nest GeneratePlanDto is forbidNonWhitelisted — only allowed keys above.
   return body;
 }
 

@@ -12,6 +12,7 @@ class CatalogItem {
     this.gymFixed = false,
     this.homeList = false,
     this.atGym = true,
+    this.imageUrl,
   });
 
   final String id;
@@ -20,6 +21,8 @@ class CatalogItem {
   final bool gymFixed;
   final bool homeList;
   final bool atGym;
+  /// Public Supabase Storage URL from Nest `equipment_items.image_url`.
+  final String? imageUrl;
 }
 
 /// Live catalog from API (when [ApiConfig.baseUrl] is set).

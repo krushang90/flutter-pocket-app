@@ -160,6 +160,7 @@ List<CatalogCategory> equipmentCategoriesFromApiRows(
 
     final legacy = findCatalogItemByName(name);
     final categoryId = _equipmentCategoryId(row, legacy?.categoryId);
+    final imageUrl = '${row['image_url'] ?? ''}'.trim();
     final item = CatalogItem(
       id: id,
       name: name,
@@ -167,6 +168,7 @@ List<CatalogCategory> equipmentCategoriesFromApiRows(
       gymFixed: row['gym_fixed'] == true,
       homeList: row['home_list'] == true,
       atGym: row['at_gym'] != false,
+      imageUrl: imageUrl.isEmpty ? null : imageUrl,
     );
     byCategory.putIfAbsent(categoryId, () => []).add(item);
     if (item.gymFixed) gymFixed.add(id);

@@ -240,6 +240,31 @@ class PocketMemberRepository {
 
   Future<void> replaceEquipment(List<Map<String, dynamic>> rows) async {
     if (await _isDemoSession()) return;
+    // Nest Hybrid path: PUT /members/me/equipment with UUIDs.
+    final ids = <String>[];
+    for (final row in rows) {
+      final id =
+          '${row['equipment_item_id'] ?? row['id'] ?? row['equipmentId'] ?? ''}'
+              .trim();
+      if (id.isNotEmpty) ids.add(id);
+    }
+    if (ids.isNotEmpty) {
+      String place = 'home';
+      try {
+        final profile = await fetchProfile();
+        final nested = profile['member'] ?? profile['profile'] ?? profile;
+        if (nested is Map) {
+          final p = '${nested['training_place'] ?? ''}'.trim();
+          if (p == 'gym' || p == 'home' || p == 'none') place = p;
+        }
+      } catch (_) {}
+      await memberApi.replaceMembersEquipment(
+        place: place,
+        equipmentItemIds: ids.toSet().toList(),
+      );
+      return;
+    }
+    // Legacy name-only fallback (home-gym) — may 404 on Nest.
     final current = await fetchEquipment();
     final list = current['equipment'];
     if (list is List) {

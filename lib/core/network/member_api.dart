@@ -167,12 +167,51 @@ class MemberApi {
   Future<Map<String, dynamic>> updateHomeGymProfile(
     Map<String, dynamic> data,
   ) async {
+    final nestBody = _nestProfilePatch(data);
     try {
-      return await _patch(ApiEndpoints.membersMe, data: data);
+      if (nestBody.isEmpty) {
+        return await _get(ApiEndpoints.membersMe);
+      }
+      return await _patch(ApiEndpoints.membersMe, data: nestBody);
     } on ApiFailure catch (e) {
       if (e.statusCode != 404) rethrow;
       return _patch(ApiEndpoints.homeGymProfile, data: data);
     }
+  }
+
+  /// Nest UpdateProfileDto whitelist (forbidNonWhitelisted).
+  Map<String, dynamic> _nestProfilePatch(Map<String, dynamic> data) {
+    const keys = <String>{
+      'display_name',
+      'full_name',
+      'email',
+      'gender',
+      'address_line',
+      'goal',
+      'experience_level',
+      'experience_start_days',
+      'training_place',
+      'weight_kg',
+      'height_cm',
+      'weight_unit',
+      'height_unit',
+      'session_duration_min',
+      'cardio_extra_on',
+      'pro_workout_on',
+    };
+    final out = <String, dynamic>{};
+    for (final e in data.entries) {
+      if (!keys.contains(e.key)) continue;
+      if (e.value != null) out[e.key] = e.value;
+    }
+    // Common FE aliases
+    if (out['display_name'] == null && data['name'] != null) {
+      out['display_name'] = data['name'];
+    }
+    if (out['session_duration_min'] == null && data['session_minutes'] != null) {
+      out['session_duration_min'] = data['session_minutes'];
+    }
+    return out;
   }
 
   Future<Map<String, dynamic>> fetchHomeGymRuntime() =>
@@ -200,8 +239,30 @@ class MemberApi {
   Future<Map<String, dynamic>> subscribeHomeGym(String planCode) =>
       _post(ApiEndpoints.homeGymSubscribe, data: {'plan_code': planCode});
 
-  Future<Map<String, dynamic>> fetchHomeGymEquipment() =>
-      _get(ApiEndpoints.homeGymEquipment);
+  Future<Map<String, dynamic>> fetchHomeGymEquipment({String? place}) async {
+    try {
+      final q = place == null || place.isEmpty
+          ? ApiEndpoints.membersEquipment
+          : '${ApiEndpoints.membersEquipment}?place=${Uri.encodeQueryComponent(place)}';
+      return await _get(q);
+    } on ApiFailure catch (e) {
+      if (e.statusCode != 404) rethrow;
+      return _get(ApiEndpoints.homeGymEquipment);
+    }
+  }
+
+  /// Nest replace-all for a place (Hybrid Gym/Home).
+  Future<Map<String, dynamic>> replaceMembersEquipment({
+    required String place,
+    required List<String> equipmentItemIds,
+  }) =>
+      _put(
+        ApiEndpoints.membersEquipment,
+        data: {
+          'place': place,
+          'equipment_item_ids': equipmentItemIds,
+        },
+      );
 
   Future<Map<String, dynamic>> addHomeGymEquipment(
     Map<String, dynamic> row,

@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-18 — Hybrid lite APK + equipment Storage + Nest sync
+- **What:** Split-per-abi APKs (~18MB arm64); equipment WebPs on Supabase Storage with `image_url` + Flutter chip thumbs; Nest `PUT/GET /members/me/equipment` + expanded profile PATCH; plan generate DTO-only; live session start no silent local fallback. Logged in `docs/PLAN.md`.
+- **Why:** Hybrid Gym/Home client-ready path, smaller APK, images not bundled in app.
+- **Risk:** medium — Wall Ball / Jump Rope still lack image files; Settings notifications/avatar still Nest-missing.
+
 ## 2026-12-18 — Zero-static catalogs + Nest session/auth
 - **What:** CatalogApi/Repo + providers for `/catalog/options` and `/catalog/help`; signup/plan/help screens no longer fall back to static injuries/medical/goals/help trees when API is set (empty/error/retry). Auth restore uses `GET /members/me`. Workout/home call Nest session start/today/week/log/swap/skip/complete on live JWT; removed DemoMemberData billing fill on live 404.
 - **Why:** Point Flutter Member APK at Pocket Nest without silent static/demo data.

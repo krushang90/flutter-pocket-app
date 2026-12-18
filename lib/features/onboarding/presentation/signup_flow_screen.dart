@@ -1759,6 +1759,7 @@ class _EquipmentBody extends ConsumerWidget {
                   width: (MediaQuery.sizeOf(context).width - 48) / 2,
                   child: PocketChip(
                     label: canvasEquipmentLabel(item),
+                    imageUrl: item.imageUrl,
                     selected: draft.equipmentIds.contains(item.id),
                     locked: gym && isGymFixedItemId(item.id),
                     lockedLabel: 'Locked at a gym',
