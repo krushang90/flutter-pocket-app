@@ -640,6 +640,19 @@ Map<String, dynamic> _normalizeExerciseRow(Map raw) {
         ex['main_muscle_code'];
   }
 
+  final imageUrl = '${ex['image_url'] ?? catalogMap?['image_url'] ?? planExMap?['image_url'] ?? ''}'
+      .trim();
+  if (imageUrl.isNotEmpty) ex['image_url'] = imageUrl;
+
+  if (ex['planned_seconds'] == null) {
+    ex['planned_seconds'] =
+        ex['plan_planned_seconds'] ?? planExMap?['planned_seconds'];
+  }
+  if (ex['sec_per_rep'] == null) {
+    ex['sec_per_rep'] =
+        ex['plan_sec_per_rep'] ?? planExMap?['sec_per_rep'];
+  }
+
   return ex;
 }
 

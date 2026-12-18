@@ -11,6 +11,7 @@ import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../domain/exercise_view.dart';
+import 'exercise_thumb.dart';
 import 'workout_session_controller.dart';
 
 class WorkoutScreen extends ConsumerStatefulWidget {
@@ -381,29 +382,37 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                         if (i > 0) const Divider(height: 1, color: AppColors.border),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                          child: Row(
-                            children: [
-                              const Icon(Icons.circle_outlined, color: AppColors.border),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Text(
-                                  ExerciseView.fromMap(group.$2[i]).title,
-                                  style: const TextStyle(
-                                    color: AppColors.navy,
-                                    fontWeight: FontWeight.w700,
+                          child: Builder(
+                            builder: (context) {
+                              final view = ExerciseView.fromMap(group.$2[i]);
+                              return Row(
+                                children: [
+                                  ExerciseThumb(view: view, size: 52),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      view.title,
+                                      style: const TextStyle(
+                                        color: AppColors.navy,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              ConstrainedBox(
-                                constraints: const BoxConstraints(maxWidth: 168),
-                                child: Text(
-                                  ExerciseView.fromMap(group.$2[i]).detailsLine,
-                                  textAlign: TextAlign.right,
-                                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                                ),
-                              ),
-                            ],
+                                  const SizedBox(width: 8),
+                                  ConstrainedBox(
+                                    constraints: const BoxConstraints(maxWidth: 120),
+                                    child: Text(
+                                      view.detailsLine,
+                                      textAlign: TextAlign.right,
+                                      style: const TextStyle(
+                                        color: AppColors.muted,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
                           ),
                         ),
                       ],

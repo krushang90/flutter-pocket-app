@@ -14,6 +14,7 @@ import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../domain/active_session.dart';
 import '../domain/exercise_view.dart';
+import 'exercise_thumb.dart';
 import 'favourite_actions.dart';
 import 'workout_session_controller.dart';
 
@@ -554,7 +555,10 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      ExerciseThumb(view: view, size: 64),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Text(
                           view.title,
@@ -569,7 +573,9 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                     ],
                   ),
                   Text(
-                    '${exercise['sets'] ?? 3} sets × ${exercise['reps'] ?? '10-12'} reps · 60 s rest',
+                    view.detailsLine.contains('min')
+                        ? view.detailsLine
+                        : '${exercise['sets'] ?? 3} sets × ${exercise['reps'] ?? '10-12'} reps · 60 s rest',
                     style: const TextStyle(color: AppColors.muted),
                   ),
                   const SizedBox(height: 10),
