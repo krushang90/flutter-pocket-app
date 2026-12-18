@@ -8,6 +8,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/async_body.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_logo.dart';
+import '../data/pocket_member_repository.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../plan_setup/data/home_profile_options.dart';
 import '../../workout/domain/exercise_view.dart';
@@ -84,10 +85,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
     var ui = ref.read(pocketUiProvider);
     if (ui.pendingRepeatDay != null) {
+      final dayIndex = ui.pendingRepeatDay!;
       final repeat = await showCanvasSheet<bool>(
         context: context,
         child: CanvasSheetBody(
-          title: 'Do you want to do Day ${ui.pendingRepeatDay} today?',
+          title: 'Do you want to do Day $dayIndex today?',
           children: [
             const Text(
               'Yes repeats that day. No marks it absent. Two shifts in a week already used means the day is absent with no question.',
@@ -106,10 +108,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ],
         ),
       );
+      var shiftsUsed = ui.weekShiftsUsed;
+      if (repeat != null) {
+        try {
+          final miss = await ref.read(pocketMemberRepositoryProvider).resolveMissDay(
+                dayIndex: dayIndex,
+                shift: repeat == true,
+              );
+          final apiShifts = miss['shifts_used'];
+          if (apiShifts is num) shiftsUsed = apiShifts.toInt();
+          else if (repeat == true) shiftsUsed = ui.weekShiftsUsed + 1;
+        } catch (_) {
+          if (repeat == true) shiftsUsed = ui.weekShiftsUsed + 1;
+        }
+      }
       await ref.read(pocketUiProvider.notifier).patch(
             ui.copyWith(
               clearPendingRepeat: true,
-              weekShiftsUsed: repeat == true ? ui.weekShiftsUsed + 1 : ui.weekShiftsUsed,
+              weekShiftsUsed: shiftsUsed,
             ),
           );
       ui = ref.read(pocketUiProvider);
@@ -145,7 +161,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ],
         ),
       );
-      if (start == true) await _confirmEquipmentAndWeight();
+      if (start == true) {
+        await _confirmEquipmentAndWeight();
+        try {
+          await ref
+              .read(pocketMemberRepositoryProvider)
+              .startReturnNestSession(continuePlan: false);
+        } catch (_) {}
+      }
       if (days >= 90 && mounted) await _maybeDropLevel();
     } else if (days >= 10) {
       final choice = await showCanvasSheet<String>(
@@ -180,6 +203,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ),
       );
       if (choice == null) return;
+      try {
+        await ref.read(pocketMemberRepositoryProvider).startReturnNestSession(
+              continuePlan: choice == 'continue',
+            );
+      } catch (_) {}
     }
   }
 

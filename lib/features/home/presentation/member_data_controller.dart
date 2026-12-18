@@ -15,6 +15,7 @@ class MemberDashboard {
     required this.weekBars,
     this.contentTip,
     this.todaySession,
+    this.hasActivePlan = false,
   });
 
   final Map<String, dynamic> stats;
@@ -28,6 +29,7 @@ class MemberDashboard {
   /// Optional tip/copy from `GET /home-gym/content` (null if 404/empty).
   final String? contentTip;
   final Map<String, dynamic>? todaySession;
+  final bool hasActivePlan;
 }
 
 final memberDashboardProvider =
@@ -59,11 +61,12 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
       }
     }
 
+    // Plans: surface real errors (do not swallow as {}); 404 → empty ok.
     final optional = await Future.wait([
       soft404(repo.fetchStats, anyErrorEmpty: true),
       soft404(repo.fetchRuntime, anyErrorEmpty: true),
       soft404(repo.fetchContent, anyErrorEmpty: true),
-      soft404(repo.fetchPlans, anyErrorEmpty: true),
+      soft404(repo.fetchPlans),
       soft404(repo.fetchTodaySession, anyErrorEmpty: true),
       soft404(repo.fetchWeekSessions, anyErrorEmpty: true),
     ]);
@@ -76,9 +79,13 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
     final weekSessions = optional[5];
     var merged = {...runtime, ...plans, ...todaySession, ...weekSessions};
     var days = extractPlanDays(merged);
+    final hasPlan = extractPlanMap(merged) != null ||
+        days.isNotEmpty ||
+        (plans['plan'] is Map);
+    final daysDone = _planWorkoutDaysDone(runtime, merged);
     var dayIndex = days.isEmpty
         ? 0
-        : (DateTime.now().weekday - 1) % days.length;
+        : pickWorkoutDayIndex(days, planWorkoutDaysDone: daysDone);
     var exercises = extractExercises(merged, dayIndex: dayIndex);
     final sessionMap = todaySession['session'] is Map
         ? Map<String, dynamic>.from(todaySession['session'] as Map)
@@ -94,6 +101,7 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
       weekBars: weekBarsFromStats(stats),
       contentTip: tipFromContent(content),
       todaySession: sessionMap,
+      hasActivePlan: hasPlan,
     );
   }
 
@@ -101,6 +109,27 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
     // Keep previous data visible (no full-screen flicker) while refreshing.
     state = await AsyncValue.guard(_load);
   }
+}
+
+int _planWorkoutDaysDone(
+  Map<String, dynamic> runtime,
+  Map<String, dynamic> merged,
+) {
+  final nested = runtime['runtime'];
+  final map = nested is Map
+      ? Map<String, dynamic>.from(nested)
+      : runtime;
+  for (final source in [map, merged]) {
+    for (final key in const [
+      'plan_workout_days_done',
+      'workout_days_done',
+    ]) {
+      final v = source[key];
+      final n = v is int ? v : int.tryParse('$v');
+      if (n != null) return n;
+    }
+  }
+  return 0;
 }
 
 String planDayFocus(Map<String, dynamic>? day, {String fallback = 'Legs + Abs'}) {

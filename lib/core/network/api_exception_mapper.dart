@@ -8,8 +8,22 @@ ApiFailure mapDioToApiFailure(Object error, {String? endpoint}) {
     final status = error.response?.statusCode;
     final data = error.response?.data;
     String message = error.message ?? 'Network request failed';
+    String? code;
     if (data is Map) {
-      message = '${data['error'] ?? data['message'] ?? message}';
+      final nested = data['error'];
+      if (nested is Map) {
+        message = '${nested['message'] ?? nested['error'] ?? message}';
+        code = nested['code']?.toString();
+      } else {
+        message = '${data['error'] ?? data['message'] ?? message}';
+        code = data['code']?.toString();
+      }
+      // Nest BadRequestException({ code, message }) often lands as message map.
+      if (data['message'] is Map) {
+        final msgMap = Map<String, dynamic>.from(data['message'] as Map);
+        message = '${msgMap['message'] ?? message}';
+        code ??= msgMap['code']?.toString();
+      }
     } else if (data is String && data.isNotEmpty) {
       message = sanitizeApiMessage(data);
     }
@@ -31,6 +45,7 @@ ApiFailure mapDioToApiFailure(Object error, {String? endpoint}) {
       sanitizeApiMessage(message),
       statusCode: status,
       endpoint: endpoint,
+      code: code,
     );
   }
   return ApiFailure(sanitizeApiMessage(error.toString()), endpoint: endpoint);

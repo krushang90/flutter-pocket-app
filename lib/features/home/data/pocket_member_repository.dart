@@ -129,12 +129,49 @@ class PocketMemberRepository {
     return sessionApi.completeSession(sessionId);
   }
 
+  Future<Map<String, dynamic>> pauseNestSession(String sessionId) async {
+    if (await _isDemoSession()) return {'ok': true, 'demo': true, 'paused': true};
+    return sessionApi.pauseSession(sessionId);
+  }
+
+  Future<Map<String, dynamic>> resolveMissDay({
+    required int dayIndex,
+    required bool shift,
+  }) async {
+    if (await _isDemoSession()) {
+      return {
+        'ok': true,
+        'demo': true,
+        'day_index': dayIndex,
+        'status': shift ? 'shifted' : 'absent',
+        'shifts_used': shift ? 1 : 0,
+      };
+    }
+    return sessionApi.resolveMiss(dayIndex: dayIndex, shift: shift);
+  }
+
+  Future<Map<String, dynamic>> startReturnNestSession({
+    bool continuePlan = false,
+  }) async {
+    if (await _isDemoSession()) {
+      return const {'ok': true, 'demo': true, 'session': null, 'exercises': []};
+    }
+    return sessionApi.startReturnSession({
+      if (continuePlan) 'continue_plan': true,
+    });
+  }
+
   Future<Map<String, dynamic>> skipNestExercise(
     String sessionId,
-    String sessionExerciseId,
-  ) async {
+    String sessionExerciseId, {
+    bool confirmHalf = false,
+  }) async {
     if (await _isDemoSession()) return {'ok': true, 'demo': true};
-    return sessionApi.skipExercise(sessionId, sessionExerciseId);
+    return sessionApi.skipExercise(
+      sessionId,
+      sessionExerciseId,
+      confirmHalf: confirmHalf,
+    );
   }
 
   Future<Map<String, dynamic>> swapNestExercise(
@@ -186,12 +223,37 @@ class PocketMemberRepository {
       runtime = await fetchRuntime();
     } catch (_) {}
     final ui = await PocketUiStore().load();
+    Map<String, dynamic>? customPlan;
+    final effectivePrefs = prefs ?? await Final9PrefsStore().load();
+    if (effectivePrefs.planType == 'custom') {
+      customPlan = await _loadActiveCustomPlan();
+    }
     return buildPlanGeneratePayload(
       profile: profile,
-      prefs: prefs,
+      prefs: effectivePrefs,
       runtime: runtime,
       favourites: ui.favourites,
+      customPlan: customPlan,
     );
+  }
+
+  /// Latest saved custom plan from Custom Setup (Rule 24).
+  Future<Map<String, dynamic>?> _loadActiveCustomPlan() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('pocket_custom_plans');
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! List || decoded.isEmpty) return null;
+      Map<String, dynamic>? latest;
+      for (final item in decoded.whereType<Map>()) {
+        final map = Map<String, dynamic>.from(item);
+        if (map['custom_days'] is List) latest = map;
+      }
+      return latest;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<Map<String, dynamic>> verifyPlan(Map<String, dynamic> body) async {
@@ -514,9 +576,9 @@ List<Map<String, dynamic>> extractExercises(
   final plan = extractPlanMap(runtimeOrPlans);
   final days = extractPlanDays(runtimeOrPlans);
   if (days.isNotEmpty) {
-    final idx = (dayIndex ?? _todayPlanDayIndex(days.length))
-        .clamp(0, days.length - 1);
-    final day = days[idx];
+    final idx = dayIndex ?? pickWorkoutDayIndex(days);
+    final clamped = idx.clamp(0, days.length - 1);
+    final day = days[clamped];
     final ex = day['exercises'] ?? day['moves'] ?? day['items'];
     if (ex is List) {
       return ex
@@ -537,10 +599,51 @@ List<Map<String, dynamic>> extractExercises(
   return const [];
 }
 
-int _todayPlanDayIndex(int dayCount) {
-  if (dayCount <= 0) return 0;
-  final weekday = DateTime.now().weekday;
-  return (weekday - 1) % dayCount;
+/// Nest due-day: next non-rest by `plan_workout_days_done`, else first day with exercises.
+int pickWorkoutDayIndex(
+  List<Map<String, dynamic>> days, {
+  int? planWorkoutDaysDone,
+}) {
+  if (days.isEmpty) return 0;
+  final due = _nestDueDayIndex(days, planWorkoutDaysDone ?? 0);
+  if (due != null) return due;
+  final weekdayIdx = (DateTime.now().weekday - 1) % days.length;
+  if (_dayHasExercises(days[weekdayIdx])) return weekdayIdx;
+  for (var i = 0; i < days.length; i++) {
+    if (_dayHasExercises(days[i])) return i;
+  }
+  return weekdayIdx;
+}
+
+/// Mirrors Nest `resolveDueDay`: cycle non-rest days by plan_workout_days_done.
+int? _nestDueDayIndex(List<Map<String, dynamic>> days, int planWorkoutDaysDone) {
+  final workoutIdxs = <int>[];
+  for (var i = 0; i < days.length; i++) {
+    if (!planDayIsRest(days[i]) && _dayHasExercises(days[i])) {
+      workoutIdxs.add(i);
+    }
+  }
+  if (workoutIdxs.isEmpty) return null;
+  final done = planWorkoutDaysDone < 0 ? 0 : planWorkoutDaysDone;
+  return workoutIdxs[done % workoutIdxs.length];
+}
+
+bool _dayHasExercises(Map<String, dynamic> day) {
+  if (day['is_rest'] == true) return false;
+  final kind = '${day['session_kind'] ?? day['kind'] ?? ''}'.toLowerCase();
+  if (kind.contains('rest')) return false;
+  final ex = day['exercises'] ?? day['moves'] ?? day['items'];
+  return ex is List && ex.isNotEmpty;
+}
+
+bool planDayIsRest(Map<String, dynamic>? day) {
+  if (day == null) return false;
+  if (day['is_rest'] == true) return true;
+  final kind = '${day['session_kind'] ?? day['kind'] ?? ''}'.toLowerCase();
+  if (kind.contains('rest')) return true;
+  final name = '${day['name'] ?? day['title'] ?? ''}'.toLowerCase();
+  if (name.contains('rest')) return true;
+  return !_dayHasExercises(day);
 }
 
 int streakFromStats(Map<String, dynamic>? stats) {

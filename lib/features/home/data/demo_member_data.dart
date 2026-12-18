@@ -36,7 +36,15 @@ abstract final class DemoMemberData {
         'plans': <dynamic>[],
       };
 
-  static Map<String, dynamic> plans() => emptyWorkoutPlans();
+  static Map<String, dynamic> plans() {
+    final body = planBody();
+    final days = body['days'];
+    return {
+      'ok': true,
+      'plan': body,
+      'days': days is List ? days : const <dynamic>[],
+    };
+  }
 
   /// Billing catalog (RN `MOCK_HOME_PLANS`) — not workout plan days.
   static Map<String, dynamic> billingPlans() => {

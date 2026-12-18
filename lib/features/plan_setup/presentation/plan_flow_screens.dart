@@ -10,6 +10,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
+import '../../home/data/plan_generate_payload.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../data/final9_prefs_store.dart';
@@ -1426,12 +1427,26 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
       }
     }
     list.removeWhere((item) => item['name'] == 'Full Body');
+    final customDays = <Map<String, dynamic>>[];
+    for (var day = 1; day <= _days; day++) {
+      final labels = _picks[day] ?? const <String>{};
+      customDays.add({
+        'day_no': day,
+        'muscle_codes': [
+          for (final label in labels) muscleLabelToCode(label),
+        ],
+        'session_kind': 'core_equip',
+      });
+    }
     list.add({
       'name': 'Full Body',
       'days': _days,
       'saved': '5 Dec',
       'designed': true,
       'areas': [for (final set in _picks.values) ...set],
+      'custom_area': 'full_body',
+      'custom_days': customDays,
+      'custom_consent': false,
     });
     await prefs.setString('pocket_custom_plans', jsonEncode(list));
     if (!mounted) return;
@@ -1570,15 +1585,42 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
   }
 }
 
-class ReplaceConsentScreen extends StatefulWidget {
+class ReplaceConsentScreen extends ConsumerStatefulWidget {
   const ReplaceConsentScreen({super.key});
 
   @override
-  State<ReplaceConsentScreen> createState() => _ReplaceConsentScreenState();
+  ConsumerState<ReplaceConsentScreen> createState() =>
+      _ReplaceConsentScreenState();
 }
 
-class _ReplaceConsentScreenState extends State<ReplaceConsentScreen> {
+class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
   var _agree = true;
+
+  Future<void> _acceptAndGenerate() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('pocket_custom_plans');
+    if (raw != null && raw.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List) {
+          final list = <Map<String, dynamic>>[];
+          for (final item in decoded.whereType<Map>()) {
+            final map = Map<String, dynamic>.from(item);
+            if (map['name'] == 'Full Body' || map['custom_days'] is List) {
+              map['custom_consent'] = true;
+            }
+            list.add(map);
+          }
+          await prefs.setString('pocket_custom_plans', jsonEncode(list));
+        }
+      } catch (_) {}
+    }
+    await ref.read(final9PrefsProvider.notifier).patch(
+          ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
+        );
+    if (!mounted) return;
+    context.push('/app/plan-ready-new');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1628,7 +1670,7 @@ class _ReplaceConsentScreenState extends State<ReplaceConsentScreen> {
                       const SizedBox(height: 12),
                       PocketPrimaryButton(
                         label: 'Replace',
-                        onPressed: _agree ? () => context.push('/app/plan-ready-new') : null,
+                        onPressed: _agree ? _acceptAndGenerate : null,
                       ),
                       const SizedBox(height: 8),
                       PocketGhostButton(

@@ -204,12 +204,21 @@ class MemberApi {
       if (!keys.contains(e.key)) continue;
       if (e.value != null) out[e.key] = e.value;
     }
-    // Common FE aliases
+    // Common FE aliases → Nest UpdateProfileDto
     if (out['display_name'] == null && data['name'] != null) {
       out['display_name'] = data['name'];
     }
+    if (out['display_name'] == null && data['full_name'] != null) {
+      out['display_name'] = data['full_name'];
+    }
     if (out['session_duration_min'] == null && data['session_minutes'] != null) {
       out['session_duration_min'] = data['session_minutes'];
+    }
+    if (out['training_place'] == null && data['train_place'] != null) {
+      out['training_place'] = data['train_place'];
+    }
+    if (out['experience_level'] == null && data['experience'] != null) {
+      out['experience_level'] = data['experience'];
     }
     return out;
   }

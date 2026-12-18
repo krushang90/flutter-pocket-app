@@ -98,13 +98,20 @@ class ApiClient {
 
 /// Thrown when API/network fails — surface to user; do not invent fake data.
 class ApiFailure implements Exception {
-  ApiFailure(this.message, {this.statusCode, this.endpoint});
+  ApiFailure(
+    this.message, {
+    this.statusCode,
+    this.endpoint,
+    this.code,
+  });
 
   final String message;
   final int? statusCode;
   final String? endpoint;
+  /// Nest structured error code when present (e.g. HALF_SKIP_WARNING).
+  final String? code;
 
   @override
   String toString() =>
-      'ApiFailure(${statusCode ?? '-'} $endpoint): $message';
+      'ApiFailure(${statusCode ?? '-'} $endpoint${code != null ? ' $code' : ''}): $message';
 }

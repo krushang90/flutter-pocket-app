@@ -3,7 +3,56 @@
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
 
-## This run (2026-12-18) — Hybrid lite APK + deep sync
+## This run (2026-12-18) — Full PDF Final 9 close all rule gaps
+- [x] Floor in sessions; Rule 10 real return; Rule 7 Recovery/thin/fallback; Step7 + holds; Rule 23 AND
+- [x] Rules 5–6 regroup/coverage; Rule 8 auto regenerate; cardio always-on-plan
+- [x] Rule 9 miss/resolve; Rules 14–15 caps/warnings; Rule 24 Custom DTO
+- [x] Rules 16–20 pause, check-in, weight_check_due, level MET + rest kcal
+- [x] Flutter SessionApi miss/pause/skip confirm; PLAN_GENERATOR.md matrix
+
+### Emulator / live beige situation matrix (2026-12-18)
+OTP `9999999999` / `123456`. API script `Pocketgym-app/scripts/pdf-emulator-matrix-api.cjs` → **15/15 PASS**. Flutter hot-restart on `emulator-5554` (beige `API_URL`); no runtime errors after Nest wiring.
+
+| Situation | Result |
+|-----------|--------|
+| Gym Stay Fit Full Body generate | PASS `equipment>core>cardio>pro` |
+| Section 4 / without_equipment | PASS `cardio>core>floor>pro` |
+| Fat Loss + Upper | PASS coerced `area=full_body` |
+| Upper Body Stay Fit | PASS 7 days |
+| Half-skip past half | PASS `HALF_SKIP_WARNING` then confirm |
+| Floor swap | PASS blocked (or N/A when no floor on gym day) |
+| Return `/sessions/return/start` | PASS route (409 if session open) |
+| Miss Yes shift | PASS `shifts_used` synced |
+| Pause session | PASS |
+| Custom plan generate | PASS `plan_kind=custom` |
+| Cardio/Pro OFF generate | PASS |
+| Flutter wire | miss/return/pause/skip confirmHalf/swap errors/complete flags/Floor label/custom payload/hide cardio-pro |
+
+## This run (2026-12-18) — Wire Flutter + git push
+- [x] Nest leftovers: Rule 18 logSets caps; Rule 8 prior `status=new` only; Rule 26 signup order audit (consent→about→… already aligned)
+- [x] Flutter calls Nest miss/return/pause/skip confirm/swap errors/complete flags; Floor always labeled; custom payload; hide cardio/pro when off
+
+## Prior run (2026-12-18) — PDF Final 8 plan algorithm compliance
+- [x] Rule 3A Advanced Equip 3.5s; `plan_rules_config` loaded into generator
+- [x] Upper/Lower guided templates seeded (migration `202603180010`)
+- [x] Cardio Rule 13, Pro Rule 12, Floor Rule 11 + session order
+- [x] Muscle expand/neighbour leave-outs; injury exclusions + Full Body fallback
+- [x] Rule 8 60/40 keep seed; complete returns `needs_new_plan`
+- [x] Floor swaps blocked; Flutter `outdoor_cardio_on` + upper/lower plan types
+- [x] Local smoke `node scripts/pdf-rules-smoke.cjs` OK; matrix in `Pocketgym-app/docs/PLAN_GENERATOR.md`
+- [x] Live beige: Stay Fit full_body day1 `equipment>core>cardio>pro`; Upper Body 7 days; rest 6–7
+
+## Prior run (2026-12-18) — Fix Workout Start disabled
+- [x] Coerce plan_type to Nest templates (`full_body` / `without_equipment`); retry generate
+- [x] Gate `plan_done` only after `GET /plans/active` has a plan
+- [x] Signup equipment rows include Nest UUIDs; profile aliases `train_place`/`experience`
+- [x] Workout empty UI: Rest day vs No plan + Generate plan CTA; Nest due-day via `plan_workout_days_done`
+- [x] Plan fetch errors no longer swallowed as `{}` (404 still empty)
+- [x] Demo plans() returns fixture days (not empty)
+- [x] **Verify smoke (live):** OTP `9999999999`/`123456` → `GET /plans/active` plan + 7 days (5 workout × 8 ex) → `POST /sessions/start` → session `in_progress` + 8 exercises
+- [x] Emulator `flutter run` (beige API_URL): debug APK installed after version-downgrade uninstall; app launched (no onboarding_repository null-byte crash)
+
+## Prior run (2026-12-18) — Hybrid lite APK + deep sync
 - [x] Equipment images: 94 WebP → Supabase Storage `equipment` + `image_url` (97/99; Wall Ball + Jump Rope still no file)
 - [x] Flutter thumbs via `CatalogItem.imageUrl` + `PocketChip.imageUrl`
 - [x] P0: plan generate Nest-only fields; expand `PATCH /members/me`; `PUT/GET /members/me/equipment`

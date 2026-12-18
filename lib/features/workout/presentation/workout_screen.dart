@@ -7,6 +7,7 @@ import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/async_body.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../domain/exercise_view.dart';
@@ -179,6 +180,17 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
           );
         }
       }
+      // Rule 10: hit Nest /sessions/return/start before local start.
+      try {
+        final returned = await ref
+            .read(workoutSessionProvider.notifier)
+            .startReturnWorkout(continuePlan: choice == 'continue');
+        if (returned != null) {
+          if (!mounted) return;
+          context.push('/app/workout-log');
+          return;
+        }
+      } catch (_) {}
     }
 
     final holdPrefs = ref.read(final9PrefsProvider).prefs;
@@ -238,19 +250,41 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
             todayIdx < dashboard.planDays.length
         ? dashboard.planDays[todayIdx]
         : null;
-    final strengthCount = (exercises ?? const <Map<String, dynamic>>[])
-        .where((raw) {
+    final visible = filterExercisesByBlockPrefs(
+      exercises ?? const <Map<String, dynamic>>[],
+      prefs,
+    );
+    final empty = exercises == null || visible.isEmpty;
+    final hasPlan = dashboard?.hasActivePlan == true;
+    final isRest = empty && hasPlan && planDayIsRest(day);
+    final strengthCount = visible.where((raw) {
           final cat = '${raw['category'] ?? raw['block'] ?? ''}'.toLowerCase();
           final title = ExerciseView.fromMap(raw).title.toLowerCase();
           return !(cat.contains('cardio') ||
               cat.contains('pro') ||
               cat.contains('mobility') ||
+              cat.contains('floor') ||
               title.contains('stretch') ||
               title.contains('treadmill'));
         })
         .length;
-    final place = '${ref.watch(memberDashboardProvider).value?.profile['train_place'] ?? ref.watch(memberDashboardProvider).value?.profile['trainPlace'] ?? 'gym'}';
-    final groups = _groups(exercises ?? const [], place: place);
+    final profileRoot = dashboard?.profile ?? {};
+    final nestedProfile = profileRoot['member'] ?? profileRoot['profile'] ?? profileRoot;
+    final placeMap = nestedProfile is Map ? nestedProfile : profileRoot;
+    final place =
+        '${placeMap['training_place'] ?? placeMap['train_place'] ?? placeMap['trainPlace'] ?? 'gym'}';
+    final groups = _groups(visible, place: place);
+
+    final emptyTitle = !hasPlan
+        ? 'No active plan'
+        : isRest
+            ? 'Rest day'
+            : 'No exercises today';
+    final emptySubtitle = !hasPlan
+        ? 'Generate a plan in Plan Setup, then come back to start your workout.'
+        : isRest
+            ? 'Today is a rest day in your plan. Come back on a workout day.'
+            : 'Your plan has no exercises for this day. Open Plan Setup to regenerate.';
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -292,9 +326,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                (exercises == null || exercises.isEmpty)
-                    ? 'No session for today'
-                    : planDayFocus(day),
+                empty ? emptyTitle : planDayFocus(day),
                 style: const TextStyle(
                   color: AppColors.navy,
                   fontSize: 22,
@@ -303,23 +335,27 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                (exercises == null || exercises.isEmpty)
-                    ? 'Connect with a live plan (GET /plans/active) or start a session once the backend is ready.'
+                empty
+                    ? emptySubtitle
                     : '${prefs.sessionMinutes} min · $strengthCount exercises · + 15 min cardio · + 4 stretches (3 min 10 s)',
                 style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
               const SizedBox(height: 14),
-              PocketPrimaryButton(
-                label: 'Start workout',
-                onPressed: exercises == null || exercises.isEmpty
-                    ? null
-                    : () => _start(exercises),
-              ),
-              if (exercises == null || exercises.isEmpty) ...[
+              if (empty && !hasPlan)
+                PocketPrimaryButton(
+                  label: 'Generate plan',
+                  onPressed: () => context.go('/app/plan-setup'),
+                )
+              else
+                PocketPrimaryButton(
+                  label: 'Start workout',
+                  onPressed: empty ? null : () => _start(visible),
+                ),
+              if (empty) ...[
                 const SizedBox(height: 18),
-                const Text(
-                  'No exercises to show yet.',
-                  style: TextStyle(color: AppColors.muted),
+                Text(
+                  emptySubtitle,
+                  style: const TextStyle(color: AppColors.muted),
                 ),
               ],
               const SizedBox(height: 18),
@@ -494,16 +530,20 @@ List<(String, List<Map<String, dynamic>>)> _groups(
   final pro = <Map<String, dynamic>>[];
   final noEquipment = place == 'none';
   for (final raw in exercises) {
-    final cat = '${raw['category'] ?? raw['block'] ?? raw['muscle'] ?? ''}'.toLowerCase();
+    final cat =
+        '${raw['category'] ?? raw['block'] ?? raw['plan_block'] ?? raw['muscle'] ?? ''}'
+            .toLowerCase();
     final title = ExerciseView.fromMap(raw).title.toLowerCase();
     if (cat.contains('cardio') || title.contains('treadmill')) {
       cardio.add(raw);
-    } else if (cat.contains('pro') || cat.contains('mobility') || title.contains('stretch')) {
+    } else if (cat.contains('pro') ||
+        cat.contains('mobility') ||
+        title.contains('stretch')) {
       pro.add(raw);
-    } else if (noEquipment &&
-        (title.contains('skater') ||
-            title.contains('mountain climber') ||
-            title.contains('jumping jack'))) {
+    } else if (cat.contains('floor') ||
+        title.contains('skater') ||
+        title.contains('mountain climber') ||
+        title.contains('jumping jack')) {
       floor.add(raw);
     } else if (cat.contains('core') ||
         cat.contains('abs') ||
@@ -515,6 +555,7 @@ List<(String, List<Map<String, dynamic>>)> _groups(
       equipment.add(raw);
     }
   }
+  // Section 4 / no strength: Cardio → Core → Floor → Pro.
   if (noEquipment) {
     return [
       if (cardio.isNotEmpty) ('CARDIO', cardio),
@@ -523,9 +564,11 @@ List<(String, List<Map<String, dynamic>>)> _groups(
       if (pro.isNotEmpty) ('PRO WORKOUT', pro),
     ];
   }
+  // Always surface Nest `block: floor` (not only place == none).
   return [
     if (equipment.isNotEmpty) ('EQUIPMENT', equipment),
     if (core.isNotEmpty) ('CORE', core),
+    if (floor.isNotEmpty) ('FLOOR WORK', floor),
     if (cardio.isNotEmpty) ('CARDIO', cardio),
     if (pro.isNotEmpty) ('PRO WORKOUT', pro),
   ];

@@ -151,6 +151,7 @@ class HomeOnboardingPayload {
 
   Map<String, dynamic> toApiJson() => {
         'full_name': fullName,
+        'display_name': fullName,
         'email': email,
         'date_of_birth': dateOfBirth,
         'height_cm': heightCm,
@@ -158,8 +159,10 @@ class HomeOnboardingPayload {
         'goal': goal,
         'goals': [goal],
         'experience': experience,
+        'experience_level': experience,
         'gender': gender,
         'session_minutes': sessionMinutes,
+        'session_duration_min': sessionMinutes,
         'onboarding_complete': true,
         'injuries': injuries.where((i) => i != 'None').toList(),
         'medical_problems': medicalProblems,
@@ -172,6 +175,15 @@ class HomeOnboardingPayload {
         'state': state,
         'country': country,
         'train_place': trainPlace,
+        'training_place': trainPlace,
+        'address_line': [
+          if (blockNo.trim().isNotEmpty) blockNo.trim(),
+          if (buildingName.trim().isNotEmpty) buildingName.trim(),
+          if (area.trim().isNotEmpty) area.trim(),
+          if (city.trim().isNotEmpty) city.trim(),
+          if (postalCode.trim().isNotEmpty) postalCode.trim(),
+          if (state.trim().isNotEmpty) state.trim(),
+        ].join(', '),
       };
 }
 

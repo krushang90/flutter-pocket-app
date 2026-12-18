@@ -82,12 +82,26 @@ class SessionApi {
         data: body ?? const <String, dynamic>{},
       );
 
+  Future<Map<String, dynamic>> pauseSession(String sessionId) =>
+      _post(ApiEndpoints.sessionPause(sessionId));
+
+  Future<Map<String, dynamic>> resolveMiss({
+    required int dayIndex,
+    required bool shift,
+  }) =>
+      _post(
+        ApiEndpoints.sessionsMissResolve,
+        data: {'day_index': dayIndex, 'shift': shift},
+      );
+
   Future<Map<String, dynamic>> skipExercise(
     String sessionId,
-    String sessionExerciseId,
-  ) =>
+    String sessionExerciseId, {
+    bool confirmHalf = false,
+  }) =>
       _post(
         ApiEndpoints.sessionExerciseSkip(sessionId, sessionExerciseId),
+        data: confirmHalf ? {'confirm_half': true} : const <String, dynamic>{},
       );
 
   Future<Map<String, dynamic>> swapExercise(

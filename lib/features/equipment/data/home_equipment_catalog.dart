@@ -92,16 +92,21 @@ class EquipmentPersistRow {
     required this.name,
     required this.category,
     this.notes,
+    this.id,
   });
 
   final String name;
   final String category;
   final String? notes;
+  /// Nest `equipment_items.id` UUID when live catalog is loaded.
+  final String? id;
 
   Map<String, dynamic> toApiJson() => {
         'name': name,
         'category': category,
         'notes': notes,
+        if (id != null && id!.isNotEmpty) 'id': id,
+        if (id != null && id!.isNotEmpty) 'equipment_item_id': id,
       };
 }
 
@@ -400,6 +405,7 @@ List<EquipmentPersistRow> selectionToEquipmentRows(
     if (item == null) continue;
     rows.add(
       EquipmentPersistRow(
+        id: item.id,
         name: item.name,
         category: equipmentApiCategory(item.categoryId),
         notes: isGymFixedItemId(item.id) ? 'Gym fixed' : null,

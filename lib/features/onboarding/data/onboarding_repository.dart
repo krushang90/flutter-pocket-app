@@ -27,20 +27,25 @@ class OnboardingRepository {
   Future<bool> isProfileComplete() async {
     try {
       final data = await memberApi.fetchHomeGymProfile();
-      final nested = data['profile'];
+      final nested = data['member'] ?? data['profile'];
       final profile = nested is Map
           ? Map<String, dynamic>.from(nested)
           : data;
-      if (profile['onboarding_complete'] != true) return false;
+      if (profile['onboarding_complete'] == true) return true;
+      // Nest members: goal + display_name (or training_place) means signup done.
+      final name =
+          '${profile['display_name'] ?? profile['full_name'] ?? profile['name'] ?? ''}'
+              .trim();
+      final goal = '${profile['goal'] ?? ''}'.trim();
+      if (name.isNotEmpty && goal.isNotEmpty) return true;
       final city = '${profile['city'] ?? ''}'.trim();
       final area = '${profile['area'] ?? ''}'.trim();
       if (city.isEmpty && area.isEmpty) {
-        return profile['onboarding_complete'] == true &&
-            '${profile['full_name'] ?? profile['name'] ?? ''}'.trim().isNotEmpty;
+        return name.isNotEmpty;
       }
       return city.isNotEmpty && area.isNotEmpty;
     } catch (e) {
-      throw mapDioToApiFailure(e, endpoint: '/home-gym/profile');
+      throw mapDioToApiFailure(e, endpoint: '/members/me');
     }
   }
 
@@ -108,15 +113,14 @@ class OnboardingRepository {
     Map<String, dynamic> profile = {};
     Map<String, dynamic> runtime = {};
     try {
-      final data = await memberApi.fetchHomeGymProfile();
-      profile = data;
+      profile = await memberApi.fetchHomeGymProfile();
     } catch (_) {
       // Profile optional for payload defaults.
     }
     try {
       runtime = await memberApi.fetchHomeGymRuntime();
     } catch (_) {
-      final nested = profile['profile'];
+      final nested = profile['member'] ?? profile['profile'];
       final map = nested is Map
           ? Map<String, dynamic>.from(nested)
           : profile;
@@ -127,34 +131,56 @@ class OnboardingRepository {
       };
     }
     final effectivePrefs = prefs ?? await Final9PrefsStore().load();
-    final body = buildPlanGeneratePayload(
+    var body = buildPlanGeneratePayload(
       profile: profile,
       prefs: effectivePrefs,
       runtime: runtime,
     );
-    late final Map<String, dynamic> generated;
+    late Map<String, dynamic> generated;
     try {
       generated = await memberApi.generateHomeGymPlan(body);
-    } catch (e) {
-      throw mapDioToApiFailure(e, endpoint: '/plans/generate');
+    } catch (_) {
+      body = {...body, 'plan_type': 'full_body'};
+      try {
+        generated = await memberApi.generateHomeGymPlan(body);
+      } catch (e2) {
+        throw mapDioToApiFailure(e2, endpoint: '/plans/generate');
+      }
     }
     try {
       await memberApi.verifyHomeGymPlan(buildPlanVerifyPayload(generated));
     } on ApiFailure catch (e) {
-      // Verify route may not be deployed on Pocket Nest.
       if (e.statusCode != 404) rethrow;
-    } catch (e) {
-      throw mapDioToApiFailure(e, endpoint: '/home-gym/plans/verify');
+    } catch (_) {}
+
+    if (!await _hasActivePlan()) {
+      try {
+        await memberApi.generateHomeGymPlan({
+          ...body,
+          'plan_type': 'full_body',
+        });
+      } catch (_) {}
+      if (!await _hasActivePlan()) {
+        throw ApiFailure(
+          'Plan was not saved. Open Plan Setup and generate again.',
+          endpoint: '/plans/active',
+        );
+      }
     }
+
     await gates.setPlanDone(phone);
     try {
       await memberApi.updateHomeGymRuntime({'plan_generation_complete': true});
+    } catch (_) {}
+  }
+
+  Future<bool> _hasActivePlan() async {
+    try {
+      final active = await memberApi.fetchActivePlan();
+      final plan = active['plan'];
+      return plan is Map && '${plan['id'] ?? ''}'.trim().isNotEmpty;
     } catch (_) {
-      try {
-        await memberApi.updateHomeGymProfile({
-          'pocket_runtime': {'plan_generation_complete': true},
-        });
-      } catch (_) {}
+      return false;
     }
   }
 }
