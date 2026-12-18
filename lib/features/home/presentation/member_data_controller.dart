@@ -14,6 +14,7 @@ class MemberDashboard {
     required this.streak,
     required this.weekBars,
     this.contentTip,
+    this.todaySession,
   });
 
   final Map<String, dynamic> stats;
@@ -26,6 +27,7 @@ class MemberDashboard {
   final List<double> weekBars;
   /// Optional tip/copy from `GET /home-gym/content` (null if 404/empty).
   final String? contentTip;
+  final Map<String, dynamic>? todaySession;
 }
 
 final memberDashboardProvider =
@@ -39,7 +41,7 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
 
   Future<MemberDashboard> _load() async {
     final repo = ref.read(pocketMemberRepositoryProvider);
-    // Profile is required; stats/runtime/content may 404 — parallelize the rest.
+    // Profile is required; stats/runtime/content/session may 404.
     final profile = await repo.fetchProfile();
 
     Future<Map<String, dynamic>> soft404(
@@ -58,41 +60,27 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
     }
 
     final optional = await Future.wait([
-      soft404(repo.fetchStats),
-      soft404(repo.fetchRuntime),
+      soft404(repo.fetchStats, anyErrorEmpty: true),
+      soft404(repo.fetchRuntime, anyErrorEmpty: true),
       soft404(repo.fetchContent, anyErrorEmpty: true),
       soft404(repo.fetchPlans, anyErrorEmpty: true),
+      soft404(repo.fetchTodaySession, anyErrorEmpty: true),
     ]);
 
     final stats = optional[0];
     final runtime = optional[1];
     final content = optional[2];
     final plans = optional[3];
-    var merged = {...runtime, ...plans};
+    final todaySession = optional[4];
+    var merged = {...runtime, ...plans, ...todaySession};
     var days = extractPlanDays(merged);
     var dayIndex = days.isEmpty
         ? 0
         : (DateTime.now().weekday - 1) % days.length;
     var exercises = extractExercises(merged, dayIndex: dayIndex);
-    if (exercises.isEmpty) {
-      try {
-        final workout = await repo.fetchHomeAppWorkout();
-        merged = {...merged, ...workout};
-        days = extractPlanDays(merged);
-        dayIndex = days.isEmpty
-            ? 0
-            : (DateTime.now().weekday - 1) % days.length;
-        exercises = extractExercises(merged, dayIndex: dayIndex);
-        if (exercises.isEmpty && workout['exercises'] is List) {
-          exercises = (workout['exercises'] as List)
-              .whereType<Map>()
-              .map((e) => Map<String, dynamic>.from(e))
-              .toList();
-        }
-      } catch (_) {
-        // Workout alias optional.
-      }
-    }
+    final sessionMap = todaySession['session'] is Map
+        ? Map<String, dynamic>.from(todaySession['session'] as Map)
+        : (todaySession.isNotEmpty ? todaySession : null);
     return MemberDashboard(
       stats: stats,
       runtime: runtime,
@@ -103,6 +91,7 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
       streak: streakFromStats(stats),
       weekBars: weekBarsFromStats(stats),
       contentTip: tipFromContent(content),
+      todaySession: sessionMap,
     );
   }
 

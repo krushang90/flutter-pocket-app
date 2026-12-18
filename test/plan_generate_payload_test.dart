@@ -3,30 +3,30 @@ import 'package:pocket_app/features/home/data/plan_generate_payload.dart';
 import 'package:pocket_app/features/plan_setup/data/final9_prefs_store.dart';
 
 void main() {
-  test('buildPlanGeneratePayload merges prefs over profile', () {
+  test('buildPlanGeneratePayload merges prefs over profile for Nest', () {
     final body = buildPlanGeneratePayload(
       profile: {
-        'goal': 'muscle_gain',
+        'goal': 'muscle_building',
         'experience': 'intermediate',
         'gender': 'female',
         'session_minutes': 30,
-        'injuries': ['Knee'],
       },
       prefs: const Final9Prefs(
-        goal: 'Belly fat lose',
+        goal: 'Fat Loss',
         sessionMinutes: 40,
         injuries: ['Shoulder', 'None'],
-        planType: 'push_pull',
+        planType: 'full_body',
+        cardioEnabled: true,
+        proWorkoutEnabled: false,
       ),
     );
 
     expect(body['goal'], 'fat_loss');
+    expect(body['plan_type'], 'full_body');
+    expect(body['duration_min'], 40);
+    expect(body['cardio_extra_on'], isTrue);
+    expect(body['pro_workout_on'], isFalse);
     expect(body['experience'], 'intermediate');
-    expect(body['gender'], 'female');
-    expect(body['session_minutes'], 40);
-    expect(body['plan_type'], 'push_pull');
-    expect(body['injuries'], containsAll(['Shoulder', 'Knee']));
-    expect(body['injuries'], isNot(contains('None')));
   });
 
   test('buildPlanGeneratePayload sends the local favourites list', () {
@@ -54,9 +54,9 @@ void main() {
       },
     );
 
-    expect(body['goal'], 'general');
-    expect(body['session_minutes'], 45);
-    expect(body['injuries'], isEmpty);
+    expect(body['goal'], 'stay_fit');
+    expect(body['duration_min'], 45);
+    expect(body['plan_type'], 'full_body');
   });
 
   test('onboarding profile wins when prefs is null', () {
@@ -67,7 +67,6 @@ void main() {
           'experience': 'advanced',
           'gender': 'female',
           'session_minutes': 35,
-          'injuries': ['Knee'],
         },
       },
       prefs: null,
@@ -75,10 +74,7 @@ void main() {
 
     expect(body['goal'], 'fat_loss');
     expect(body['experience'], 'advanced');
-    expect(body['gender'], 'female');
-    expect(body['session_minutes'], 35);
-    expect(body['injuries'], ['Knee']);
-    expect(body.containsKey('plan_type'), isFalse);
+    expect(body['duration_min'], 35);
   });
 
   test('buildPlanVerifyPayload never empty and prefers plan id', () {

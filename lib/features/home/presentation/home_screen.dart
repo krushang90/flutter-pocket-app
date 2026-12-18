@@ -425,7 +425,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        'Day ${todayIdx + 1} · $dayName',
+                        strength.isEmpty
+                            ? 'No active plan yet'
+                            : 'Day ${todayIdx + 1} · $dayName',
                         style: const TextStyle(
                           color: AppColors.onNavy,
                           fontSize: 22,
@@ -434,12 +436,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        '${prefs.sessionMinutes} min · ${strength.length} exercises · + 15 min cardio · + Pro Workout',
+                        strength.isEmpty
+                            ? 'Generate a plan to see today’s workout.'
+                            : '${prefs.sessionMinutes} min · ${strength.length} exercises · + 15 min cardio · + Pro Workout',
                         style: const TextStyle(color: AppColors.whiteMuted, height: 1.3),
                       ),
                       const SizedBox(height: 14),
                       PocketPrimaryButton(
-                        label: 'Start workout',
+                        label: strength.isEmpty ? 'Open workout' : 'Start workout',
                         onPressed: _goWorkoutTab,
                       ),
                     ],

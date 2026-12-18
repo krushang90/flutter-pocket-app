@@ -1,8 +1,7 @@
 /// Backend API — frontend-only app; all data from this host.
-/// No default host after the SaaS/Pocketgym Vercel cleanup.
-/// Point a new Pocket backend with: `--dart-define=API_URL=https://.../api`
+/// Override with: `--dart-define=API_URL=https://.../api`
 abstract final class ApiConfig {
-  static const defaultBaseUrl = '';
+  static const defaultBaseUrl = 'https://pocketgym-app.vercel.app/api';
 
   static String get baseUrl {
     const fromEnv = String.fromEnvironment('API_URL');
@@ -12,17 +11,42 @@ abstract final class ApiConfig {
 }
 
 abstract final class ApiEndpoints {
-  /// Map: Auth
+  /// Pocket Nest auth
   static const authLogin = '/auth/login';
   static const authMe = '/auth/me';
+  static const otpRequest = '/auth/otp/request';
+  static const otpVerify = '/auth/otp/verify';
 
-  /// Map: Member app
-  static const otpRequest = '/member-app/otp/request';
-  static const otpVerify = '/member-app/otp/verify';
+  /// Pocket Nest plans
+  static const plansGenerate = '/plans/generate';
+  static const plansActive = '/plans/active';
+
+  /// Pocket Nest sessions
+  static const sessionsStart = '/sessions/start';
+  static const sessionsToday = '/sessions/today';
+  static const sessionsWeek = '/sessions/week';
+  static const sessionsReturnStart = '/sessions/return/start';
+  static String sessionComplete(String id) => '/sessions/$id/complete';
+  static String sessionSkip(String id) => '/sessions/$id/skip';
+  static String sessionSwap(String id) => '/sessions/$id/swap';
+  static String sessionLog(String id) => '/sessions/$id/log';
+
+  /// Public Pocket catalogs (no auth).
+  static const catalogEquipment = '/catalog/equipment';
+  static const catalogExercises = '/catalog/exercises';
+  static const catalogInjuries = '/catalog/injuries';
+  static const catalogMedical = '/catalog/medical';
+  static const catalogHelp = '/catalog/help';
+  /// Soft optional — may 404 until Nest exposes it.
+  static const catalogGoals = '/catalog/goals';
+
+  /// Member profile (Pocket Nest)
+  static const membersMe = '/members/me';
+  static const membersProgress = '/members/progress';
+
+  /// Legacy member-app / home-gym aliases (kept for soft fallbacks).
   static const memberSignup = '/member-app/signup';
   static const entitlements = '/member-app/entitlements';
-
-  /// Map: Home-gym (primary Pocket)
   static const homeGymProfile = '/home-gym/profile';
   static const homeGymRuntime = '/home-gym/runtime';
   static const homeGymPlans = '/home-gym/plans';
@@ -35,8 +59,6 @@ abstract final class ApiEndpoints {
   static const homeGymPushToken = '/home-gym/push-token';
   static const homeGymAccount = '/home-gym/account';
   static const homeGymSubscribe = '/home-gym/subscribe';
-
-  /// Map: Home-app (legacy aliases)
   static const homeAppEntitlements = '/home-app/entitlements';
   static const homeAppPlans = '/home-app/plans';
   static const homeAppSubscribe = '/home-app/subscribe';
@@ -47,14 +69,10 @@ abstract final class ApiEndpoints {
   static const homeAppDiet = '/home-app/diet';
   static const homeAppProgress = '/home-app/progress';
   static String homeAppEquipmentItem(String id) => '/home-app/equipment/$id';
-
-  static const membersMe = '/members/me';
-  static const membersProgress = '/members/progress';
   static const myGym = '/my-gym';
   static const attendanceMy = '/attendance/my';
   static const attendanceQrToken = '/attendance/qr-token';
   static const notifications = '/notifications';
-
   static String notificationRead(String id) => '/notifications/$id/read';
   static String homeGymEquipmentItem(String id) => '/home-gym/equipment/$id';
   static String stats({String range = 'week'}) =>

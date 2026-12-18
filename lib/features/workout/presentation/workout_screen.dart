@@ -292,7 +292,9 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                planDayFocus(day),
+                (exercises == null || exercises.isEmpty)
+                    ? 'No session for today'
+                    : planDayFocus(day),
                 style: const TextStyle(
                   color: AppColors.navy,
                   fontSize: 22,
@@ -301,7 +303,9 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                '${prefs.sessionMinutes} min · $strengthCount exercises · + 15 min cardio · + 4 stretches (3 min 10 s)',
+                (exercises == null || exercises.isEmpty)
+                    ? 'Connect with a live plan (GET /plans/active) or start a session once the backend is ready.'
+                    : '${prefs.sessionMinutes} min · $strengthCount exercises · + 15 min cardio · + 4 stretches (3 min 10 s)',
                 style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
               const SizedBox(height: 14),
@@ -311,6 +315,13 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                     ? null
                     : () => _start(exercises),
               ),
+              if (exercises == null || exercises.isEmpty) ...[
+                const SizedBox(height: 18),
+                const Text(
+                  'No exercises to show yet.',
+                  style: TextStyle(color: AppColors.muted),
+                ),
+              ],
               const SizedBox(height: 18),
               for (final group in groups) ...[
                 Text(

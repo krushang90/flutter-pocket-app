@@ -1,117 +1,69 @@
-// Locked create/edit options from APK homeProfileOptions.ts (member-apk-v0.6.42).
+// Thin goal / plan option codes aligned with Pocket Nest
+// (`fat_loss` | `stay_fit` | `muscle_building`). Labels may be overridden
+// later from catalog content; large static equipment lists live elsewhere.
 
-const homeGoals = <({String value, String label})>[
-  (value: 'Belly fat lose', label: 'Belly fat lose'),
-  (value: 'Muscle building', label: 'Muscle building'),
-  (value: 'Keep fit and active', label: 'Keep fit and active'),
-];
-
-/// Canonical codes for Profile dropdown (must match DropdownMenuItem values).
+/// Canonical Nest goal codes (UI + API).
 const profileGoalCodes = <String>[
   'fat_loss',
-  'muscle_gain',
-  'recomp',
-  'general',
+  'stay_fit',
+  'muscle_building',
 ];
 
-/// Normalize any API / demo goal string into a Profile dropdown value.
+/// Minimal labeled goals for signup / plan setup chips.
+const homeGoals = <({String value, String label})>[
+  (value: 'fat_loss', label: 'Fat Loss'),
+  (value: 'stay_fit', label: 'Stay Fit'),
+  (value: 'muscle_building', label: 'Muscle Building'),
+];
+
+/// Normalize any API / demo / legacy goal string into a Nest goal code.
 String normalizeProfileGoal(String? code) {
   switch (code) {
     case 'fat_loss':
     case 'Belly fat lose':
     case 'Fat Loss':
       return 'fat_loss';
+    case 'muscle_building':
     case 'muscle_gain':
     case 'muscle':
     case 'Muscle building':
     case 'Muscle Building':
-      return 'muscle_gain';
+      return 'muscle_building';
+    case 'stay_fit':
     case 'recomp':
-      return 'recomp';
     case 'general':
     case 'strength':
     case 'Keep fit and active':
     case 'Stay Fit':
-      return 'general';
+      return 'stay_fit';
     default:
       if (code != null && profileGoalCodes.contains(code)) return code;
-      return 'general';
+      return 'stay_fit';
   }
 }
 
-/// API goal codes used elsewhere → human APK labels.
+/// API goal codes → short UI labels.
 String goalLabelFromApi(String? code) {
   switch (normalizeProfileGoal(code)) {
     case 'fat_loss':
       return 'Fat Loss';
-    case 'muscle_gain':
+    case 'muscle_building':
       return 'Muscle Building';
-    case 'recomp':
-    case 'general':
+    case 'stay_fit':
     default:
       return 'Stay Fit';
   }
 }
 
-String goalApiFromLabel(String label) {
-  switch (label) {
-    case 'Belly fat lose':
-    case 'Fat Loss':
-      return 'fat_loss';
-    case 'Muscle building':
-    case 'Muscle Building':
-      return 'muscle_gain';
-    default:
-      return 'general';
-  }
-}
+/// Label or code → Nest API goal code.
+String goalApiFromLabel(String label) => normalizeProfileGoal(label);
 
-const homeInjuries = <String>[
-  'None',
-  'Shoulder',
-  'Knee',
-  'Lower back',
-  'Wrist',
-  'Neck pain / stiff neck',
-  'Shoulder pain (rotator cuff, frozen shoulder)',
-  'Chest strain',
-  "Elbow pain (tennis / golfer's elbow)",
-  'Wrist pain',
-  'Upper back pain',
-  'Lower back pain',
-  'Abdominal strain',
-  'Groin strain',
-  'Hamstring strain',
-  'Knee pain',
-  'Calf strain / Achilles pain',
-];
-
-const homeMedicalProblems = <String>[
-  'Heart condition',
-  'High blood pressure',
-  'Asthma',
-  'COPD or other lung disease',
-  'Diabetes',
-  'Thyroid problem',
-  'Kidney disease',
-  'Liver disease',
-  'Arthritis',
-  'Osteoporosis',
-  'Slipped disc',
-  'Recent surgery',
-  'Epilepsy / seizures',
-  'Stroke',
-  'Cancer (under treatment)',
-  'Hernia',
-  'Pregnancy',
-  'Other',
-];
-
+/// Minimal plan type codes (Nest GeneratePlanDto).
 const homePlanTypes = <({String value, String label})>[
   (value: 'full_body', label: 'Full Body'),
   (value: 'upper_body', label: 'Upper Body'),
   (value: 'lower_body', label: 'Lower Body'),
-  (value: 'custom', label: 'Custom Plan'),
+  (value: 'without_equipment', label: 'Without Equipment'),
 ];
 
 const homeWeightUnits = <String>['kg', 'lb'];

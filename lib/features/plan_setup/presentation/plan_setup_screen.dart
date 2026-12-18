@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../home/presentation/member_data_controller.dart';
+import '../../catalog/data/catalog_providers.dart';
+import '../../equipment/data/home_equipment_catalog.dart';
 import '../data/final9_prefs_store.dart';
 import '../data/home_profile_options.dart';
 
@@ -29,6 +31,12 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (EquipmentCatalogRegistry.usesLiveCatalog) {
+        ref.read(equipmentCatalogProvider.notifier).refresh();
+      }
+      ref.read(profileCatalogProvider.notifier).refresh();
+    });
     SharedPreferences.getInstance().then((prefs) {
       if (!mounted) return;
       setState(() {
@@ -150,16 +158,16 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                 Expanded(
                   child: PocketPill(
                     label: 'Stay Fit',
-                    selected: goal == 'general',
-                    onTap: () => _setGoal('general'),
+                    selected: goal == 'stay_fit',
+                    onTap: () => _setGoal('stay_fit'),
                   ),
                 ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: PocketPill(
                     label: 'Muscle Bldg.',
-                    selected: goal == 'muscle_gain',
-                    onTap: () => _setGoal('muscle_gain'),
+                    selected: goal == 'muscle_building',
+                    onTap: () => _setGoal('muscle_building'),
                   ),
                 ),
               ],
@@ -311,14 +319,11 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
 
   Future<void> _setGoal(String code) async {
     final prefs = ref.read(final9PrefsProvider).prefs;
+    final normalized = normalizeProfileGoal(code);
     await ref.read(final9PrefsProvider.notifier).patch(
           prefs.copyWith(
-            goal: code == 'fat_loss'
-                ? 'Fat Loss'
-                : code == 'muscle_gain'
-                    ? 'Muscle Building'
-                    : 'Stay Fit',
-            planType: code == 'fat_loss' ? 'full_body' : prefs.planType,
+            goal: goalLabelFromApi(normalized),
+            planType: normalized == 'fat_loss' ? 'full_body' : prefs.planType,
           ),
         );
   }

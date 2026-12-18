@@ -1,4 +1,6 @@
-// Static Home Gym equipment catalog — ported from RN `homeEquipmentCatalog.ts`.
+// Equipment catalog — static fallback for offline dev; live data from GET /catalog/equipment.
+
+import '../../../core/constants/api_endpoints.dart';
 
 typedef CatalogCategoryId = String;
 
@@ -7,12 +9,68 @@ class CatalogItem {
     required this.id,
     required this.name,
     required this.categoryId,
+    this.gymFixed = false,
+    this.homeList = false,
+    this.atGym = true,
   });
 
   final String id;
   final String name;
   final CatalogCategoryId categoryId;
+  final bool gymFixed;
+  final bool homeList;
+  final bool atGym;
 }
+
+/// Live catalog from API (when [ApiConfig.baseUrl] is set).
+abstract final class EquipmentCatalogRegistry {
+  static List<CatalogCategory> _apiCategories = const [];
+  static Set<String> _gymFixedIds = {};
+  static Map<String, String> _legacyIdByApiId = {};
+
+  static void replace({
+    required List<CatalogCategory> categories,
+    Set<String>? gymFixedIds,
+    Map<String, String>? legacyIdByApiId,
+  }) {
+    _apiCategories = categories;
+    _gymFixedIds = gymFixedIds ?? {};
+    _legacyIdByApiId = legacyIdByApiId ?? {};
+  }
+
+  static void clear() {
+    _apiCategories = const [];
+    _gymFixedIds = {};
+    _legacyIdByApiId = {};
+  }
+
+  static String? apiIdForLegacy(String legacyId) {
+    for (final entry in _legacyIdByApiId.entries) {
+      if (entry.value == legacyId) return entry.key;
+    }
+    return null;
+  }
+
+  static bool get usesLiveCatalog => ApiConfig.baseUrl.isNotEmpty;
+
+  static List<CatalogCategory> get activeCategories {
+    if (!usesLiveCatalog) return const [];
+    return _apiCategories;
+  }
+
+  static Set<String> get gymFixedIds {
+    if (!usesLiveCatalog) return gymFixedItemIds.toSet();
+    if (_gymFixedIds.isNotEmpty) return _gymFixedIds;
+    return gymFixedItemIds.toSet();
+  }
+}
+
+/// API-loaded categories only (empty until [EquipmentCatalogRegistry.replace] runs).
+List<CatalogCategory> get equipmentCatalogForUi =>
+    EquipmentCatalogRegistry.activeCategories;
+
+const connectApiUrlMessage =
+    'Connect API_URL with --dart-define=API_URL=https://your-host/api to load equipment from the backend.';
 
 class CatalogCategory {
   const CatalogCategory({
@@ -248,14 +306,27 @@ final List<CatalogCategory> homeEquipmentCatalog = [
 
 String resolveCatalogItemId(String id) => catalogIdAliases[id] ?? id;
 
-CatalogItem? findCatalogItem(String id) {
-  final resolved = resolveCatalogItemId(id);
-  for (final cat in homeEquipmentCatalog) {
+CatalogItem? _findInCatalog(List<CatalogCategory> catalog, String id) {
+  for (final cat in catalog) {
     for (final item in cat.items) {
-      if (item.id == resolved) return item;
+      if (item.id == id) return item;
     }
   }
   return null;
+}
+
+CatalogItem? findCatalogItem(String id) {
+  final resolved = resolveCatalogItemId(id);
+  if (EquipmentCatalogRegistry.usesLiveCatalog) {
+    final live = _findInCatalog(EquipmentCatalogRegistry.activeCategories, resolved);
+    if (live != null) return live;
+    final apiId = EquipmentCatalogRegistry.apiIdForLegacy(resolved);
+    if (apiId != null) {
+      return _findInCatalog(EquipmentCatalogRegistry.activeCategories, apiId);
+    }
+    return null;
+  }
+  return _findInCatalog(homeEquipmentCatalog, resolved);
 }
 
 CatalogItem? findCatalogItemByName(String name) {
@@ -291,8 +362,13 @@ String equipmentApiCategory(CatalogCategoryId categoryId) {
   }
 }
 
-bool isGymFixedItemId(String id) =>
-    gymFixedItemIds.contains(resolveCatalogItemId(id));
+bool isGymFixedItemId(String id) {
+  final resolved = resolveCatalogItemId(id);
+  if (EquipmentCatalogRegistry.usesLiveCatalog) {
+    return EquipmentCatalogRegistry.gymFixedIds.contains(resolved);
+  }
+  return gymFixedItemIds.contains(resolved);
+}
 
 List<String> applyAlsoTickIds(Iterable<String> ids) {
   final out = ids.map(resolveCatalogItemId).toSet();
@@ -316,17 +392,16 @@ List<EquipmentPersistRow> selectionToEquipmentRows(
 }) {
   final idSet = withGymFixedIds(catalogItemIds, placeIsGym: placeIsGym).toSet();
   final rows = <EquipmentPersistRow>[];
-  for (final cat in homeEquipmentCatalog) {
-    for (final item in cat.items) {
-      if (!idSet.contains(item.id)) continue;
-      rows.add(
-        EquipmentPersistRow(
-          name: item.name,
-          category: equipmentApiCategory(item.categoryId),
-          notes: isGymFixedItemId(item.id) ? 'Gym fixed' : null,
-        ),
-      );
-    }
+  for (final id in idSet) {
+    final item = findCatalogItem(id);
+    if (item == null) continue;
+    rows.add(
+      EquipmentPersistRow(
+        name: item.name,
+        category: equipmentApiCategory(item.categoryId),
+        notes: isGymFixedItemId(item.id) ? 'Gym fixed' : null,
+      ),
+    );
   }
   return rows;
 }
@@ -413,29 +488,43 @@ const canvasMachineUsualCounts = <String, int>{
   'legs': 6,
 };
 
+List<CatalogCategory> _catalogForGymDefaults() {
+  if (EquipmentCatalogRegistry.usesLiveCatalog) {
+    return EquipmentCatalogRegistry.activeCategories;
+  }
+  return homeEquipmentCatalog;
+}
+
 List<String> gymUsualMachineIds() {
+  final catalog = _catalogForGymDefaults();
   return [
     for (final id in canvasMachineCategoryIds)
-      ...homeEquipmentCatalog
-          .firstWhere((cat) => cat.id == id)
-          .items
+      ...catalog
+          .where((cat) => cat.id == id)
+          .expand((cat) => cat.items)
           .take(canvasMachineUsualCounts[id] ?? 0)
           .map((item) => item.id),
   ];
 }
 
+/// Prefer live catalog UUID when a legacy slug maps to an API row.
+String catalogSelectionId(String id) => findCatalogItem(id)?.id ?? id;
+
+List<String> resolveCatalogSelectionIds(Iterable<String> ids) {
+  return [for (final id in ids) catalogSelectionId(id)];
+}
+
 List<String> gymUsualEquipmentIds() {
-  return [
+  return resolveCatalogSelectionIds([
     ...canvasGymBenchIds,
     ...canvasGymCableIds,
-    for (final item
-        in homeEquipmentCatalog
-            .firstWhere((cat) => cat.id == 'barbells_dumbbells')
-            .items)
+    for (final item in _catalogForGymDefaults()
+        .where((cat) => cat.id == 'barbells_dumbbells')
+        .expand((cat) => cat.items))
       item.id,
     ...gymUsualMachineIds(),
     ...canvasGymAccessoryIds,
-  ];
+  ]);
 }
 
 String canvasMachineSummary(Iterable<String> selectedIds) {
@@ -444,7 +533,10 @@ String canvasMachineSummary(Iterable<String> selectedIds) {
   var ticked = 0;
   var total = 0;
   for (final id in canvasMachineCategoryIds) {
-    final items = homeEquipmentCatalog.firstWhere((cat) => cat.id == id).items;
+    final items = _catalogForGymDefaults()
+        .where((cat) => cat.id == id)
+        .expand((cat) => cat.items)
+        .toList();
     final count = items.where((item) => selected.contains(item.id)).length;
     final denom = canvasMachineTotals[id] ?? items.length;
     final shown = count > denom ? denom : count;
@@ -503,7 +595,7 @@ List<CatalogItem> catalogItemsByIds(Iterable<String> ids) {
 
 List<CatalogItem> equipmentItemsExceptCardio() {
   return [
-    for (final cat in homeEquipmentCatalog)
+    for (final cat in _catalogForGymDefaults())
       if (cat.id != 'cardio' && cat.id != 'accessories') ...cat.items,
   ];
 }

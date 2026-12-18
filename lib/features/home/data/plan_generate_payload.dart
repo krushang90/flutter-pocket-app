@@ -1,8 +1,7 @@
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../plan_setup/data/home_profile_options.dart';
 
-/// Body for `POST /home-gym/plans/generate` — matches mobile-shared
-/// `generateHomeGymPlan` (Final9 planner input on the backend).
+/// Body for `POST /plans/generate` (Pocket Nest GeneratePlanDto).
 Map<String, dynamic> buildPlanGeneratePayload({
   Map<String, dynamic>? profile,
   Final9Prefs? prefs,
@@ -22,72 +21,51 @@ Map<String, dynamic> buildPlanGeneratePayload({
       ? goalApiFromLabel(prefsGoalLabel)
       : normalizeProfileGoal('${p['goal'] ?? _firstGoal(p['goals']) ?? ''}');
 
-  final experience = '${p['experience'] ?? 'beginner'}'.trim().isEmpty
-      ? 'beginner'
-      : '${p['experience'] ?? 'beginner'}'.trim().toLowerCase();
-
-  final gender = '${p['gender'] ?? 'male'}'.trim().isEmpty
-      ? 'male'
-      : '${p['gender'] ?? 'male'}'.trim().toLowerCase();
-
-  final sessionFromProfile = p['session_minutes'];
+  final sessionFromProfile =
+      p['session_minutes'] ?? p['session_duration_min'];
   final sessionMinutes = prefs?.sessionMinutes ??
       (sessionFromProfile is int
           ? sessionFromProfile
           : int.tryParse('$sessionFromProfile') ?? 45);
 
-  final injuries = <String>{};
-  if (prefs != null) {
-    injuries.addAll(prefs.injuries.where((i) => i != 'None'));
-  }
-  final rawInjuries = p['injuries'];
-  if (rawInjuries is List) {
-    for (final item in rawInjuries) {
-      final s = '$item'.trim();
-      if (s.isNotEmpty && s != 'None') injuries.add(s);
-    }
-  }
+  final planType = prefs?.planType ??
+      pocket['plan_type'] ??
+      p['plan_type'] ??
+      'full_body';
 
   final body = <String, dynamic>{
-    'goal': rawGoal.isEmpty ? 'general' : rawGoal,
-    'experience': experience,
-    'gender': gender,
-    'session_minutes': sessionMinutes,
-    'injuries': injuries.toList(),
+    'goal': rawGoal.isEmpty ? 'stay_fit' : rawGoal,
+    'plan_type': planType == 'custom' ? 'full_body' : planType,
+    'duration_min': sessionMinutes,
   };
 
   if (prefs != null) {
-    body['plan_type'] = prefs.planType;
-    body['medical_problems'] = prefs.medicalProblems;
-    body['medical_consent'] = prefs.medicalConsent;
-    body['include_cardio'] = prefs.cardioEnabled;
-    body['include_outdoor'] = prefs.outdoorCardioEnabled;
-    body['include_pro'] = prefs.proWorkoutEnabled;
-    body['dont_show_again'] = prefs.dontShowAgainIds;
-    body['session_minutes'] = prefs.sessionMinutes;
+    body['cardio_extra_on'] = prefs.cardioEnabled;
+    body['pro_workout_on'] = prefs.proWorkoutEnabled;
+  } else {
+    if (p['cardio_extra_on'] != null) {
+      body['cardio_extra_on'] = p['cardio_extra_on'] == true;
+    }
+    if (p['pro_workout_on'] != null) {
+      body['pro_workout_on'] = p['pro_workout_on'] == true;
+    }
   }
 
-  final planType = body['plan_type'] ?? pocket['plan_type'] ?? p['plan_type'];
-  if (planType != null) body['plan_type'] = planType;
-  final trainPlace = pocket['train_place'] ?? p['train_place'];
-  if (trainPlace != null) body['train_place'] = trainPlace;
-  if (pocket['cardio_names'] != null) body['cardio_names'] = pocket['cardio_names'];
-  if (pocket['days_per_week'] != null) body['days_per_week'] = pocket['days_per_week'];
-  if (pocket['workout_days_done'] != null) {
-    body['workout_days_done'] = pocket['workout_days_done'];
-  }
-  if (pocket['custom_days'] != null) body['custom_days'] = pocket['custom_days'];
+  // Extra fields ignored by Nest validators but useful for legacy fallbacks.
+  final experience = '${p['experience'] ?? p['experience_level'] ?? 'beginner'}'
+      .trim()
+      .toLowerCase();
+  if (experience.isNotEmpty) body['experience'] = experience;
   if (favourites != null) {
     body['favourites'] = favourites;
   } else if (pocket['favourites'] != null) {
     body['favourites'] = pocket['favourites'];
   }
-  body['gender'] = '${p['gender'] ?? body['gender'] ?? 'male'}';
 
   return body;
 }
 
-/// Body for `POST /home-gym/plans/verify` — never empty `{}`.
+/// Soft verify payload for legacy `/home-gym/plans/verify` (optional).
 Map<String, dynamic> buildPlanVerifyPayload(
   Map<String, dynamic> generateResponse,
 ) {

@@ -136,12 +136,12 @@ class OnboardingRepository {
     try {
       generated = await memberApi.generateHomeGymPlan(body);
     } catch (e) {
-      throw mapDioToApiFailure(e, endpoint: '/home-gym/plans/generate');
+      throw mapDioToApiFailure(e, endpoint: '/plans/generate');
     }
     try {
       await memberApi.verifyHomeGymPlan(buildPlanVerifyPayload(generated));
     } on ApiFailure catch (e) {
-      // Verify route may not be deployed yet.
+      // Verify route may not be deployed on Pocket Nest.
       if (e.statusCode != 404) rethrow;
     } catch (e) {
       throw mapDioToApiFailure(e, endpoint: '/home-gym/plans/verify');

@@ -10,7 +10,7 @@ import 'home_profile_options.dart';
 
 class Final9Prefs {
   const Final9Prefs({
-    this.goal = 'Keep fit and active',
+    this.goal = 'Stay Fit',
     this.injuries = const ['None'],
     this.planType = 'full_body',
     this.medicalProblems = const [],
@@ -160,7 +160,7 @@ class Final9PrefsStore {
       await p.setBool(canvasReminder, true);
     }
     return Final9Prefs(
-      goal: p.getString(Final9PrefsKeys.goal) ?? 'Keep fit and active',
+      goal: p.getString(Final9PrefsKeys.goal) ?? 'Stay Fit',
       injuries: injuries.isEmpty ? const ['None'] : injuries,
       planType: p.getString(Final9PrefsKeys.planType) ?? 'full_body',
       medicalProblems: p.getStringList(Final9PrefsKeys.medical) ?? const [],

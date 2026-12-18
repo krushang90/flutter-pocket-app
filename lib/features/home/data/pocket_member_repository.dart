@@ -7,6 +7,7 @@ import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/network/member_api.dart';
+import '../../../core/network/session_api.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../auth/data/mock_auth.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
@@ -17,6 +18,7 @@ final pocketMemberRepositoryProvider = Provider<PocketMemberRepository>((ref) {
   return PocketMemberRepository(
     api: ref.watch(apiClientProvider),
     memberApi: ref.watch(memberApiProvider),
+    sessionApi: ref.watch(sessionApiProvider),
   );
 });
 
@@ -24,10 +26,12 @@ class PocketMemberRepository {
   PocketMemberRepository({
     required this.api,
     required this.memberApi,
+    required this.sessionApi,
   });
 
   final ApiClient api;
   final MemberApi memberApi;
+  final SessionApi sessionApi;
 
   Future<bool> _isDemoSession() async {
     final token = await api.tokenStore.readToken();
@@ -83,13 +87,25 @@ class PocketMemberRepository {
   Future<Map<String, dynamic>> fetchPlans() async {
     if (await _isDemoSession()) return DemoMemberData.plans();
     try {
-      return await memberApi.fetchHomeGymPlans();
+      return await memberApi.fetchActivePlan();
     } on ApiFailure catch (e) {
       if (e.statusCode == 404) {
-        return memberApi.fetchHomeAppPlans();
+        try {
+          return await memberApi.fetchHomeGymPlans();
+        } on ApiFailure catch (e2) {
+          if (e2.statusCode == 404) return memberApi.fetchHomeAppPlans();
+          rethrow;
+        }
       }
       rethrow;
     }
+  }
+
+  Future<Map<String, dynamic>> fetchTodaySession() async {
+    if (await _isDemoSession()) {
+      return const {'session': null, 'exercises': <dynamic>[]};
+    }
+    return sessionApi.fetchTodaySession();
   }
 
   /// Live JWT → Final9. Demo token uses fixtures (OTP mock only).
@@ -312,7 +328,7 @@ class PocketMemberRepository {
   }
 }
 
-/// Helpers to parse flexible API plan shapes.
+/// Helpers to parse flexible API plan shapes (Nest `/plans/active` + legacy).
 Map<String, dynamic>? extractPlanMap(Map<String, dynamic> runtimeOrPlans) {
   final runtime = runtimeOrPlans['runtime'];
   dynamic plan = runtimeOrPlans['plan'] ??
@@ -330,23 +346,90 @@ Map<String, dynamic>? extractPlanMap(Map<String, dynamic> runtimeOrPlans) {
 }
 
 List<Map<String, dynamic>> extractPlanDays(Map<String, dynamic> runtimeOrPlans) {
+  // Nest getActive: `{ plan, days: [...] }` at top level.
+  final topDays = runtimeOrPlans['days'];
+  if (topDays is List && topDays.isNotEmpty) {
+    return topDays
+        .whereType<Map>()
+        .map(_normalizePlanDay)
+        .toList();
+  }
+
   final plan = extractPlanMap(runtimeOrPlans);
   if (plan == null) return const [];
   final days = plan['days'] ?? plan['workouts'] ?? plan['sessions'];
   if (days is! List) return const [];
   return days
       .whereType<Map>()
-      .map((e) => Map<String, dynamic>.from(e))
+      .map(_normalizePlanDay)
       .toList();
+}
+
+Map<String, dynamic> _normalizePlanDay(Map raw) {
+  final day = Map<String, dynamic>.from(raw);
+  final nestedEx = day['workout_plan_exercises'] ?? day['exercises'];
+  if (nestedEx is List) {
+    day['exercises'] = [
+      for (final row in nestedEx.whereType<Map>()) _normalizeExerciseRow(row),
+    ];
+  }
+  final name = '${day['name'] ?? day['title'] ?? ''}'.trim();
+  if (name.isEmpty) {
+    final kind = '${day['session_kind'] ?? ''}'.trim();
+    final idx = day['day_index'];
+    if (kind.isNotEmpty) {
+      day['name'] = idx != null ? 'Day $idx · $kind' : kind;
+    } else if (idx != null) {
+      day['name'] = 'Day $idx';
+    }
+  }
+  return day;
+}
+
+Map<String, dynamic> _normalizeExerciseRow(Map raw) {
+  final ex = Map<String, dynamic>.from(raw);
+  final name = '${ex['name'] ?? ex['exercise_name'] ?? ex['title'] ?? ''}'.trim();
+  if (name.isNotEmpty) ex['name'] = name;
+  final repsMin = ex['reps_min'];
+  final repsMax = ex['reps_max'];
+  if (ex['reps'] == null && (repsMin != null || repsMax != null)) {
+    if (repsMin != null && repsMax != null && '$repsMin' != '$repsMax') {
+      ex['reps'] = '$repsMin-$repsMax';
+    } else {
+      ex['reps'] = '${repsMin ?? repsMax}';
+    }
+  }
+  if (ex['category'] == null && ex['block'] != null) {
+    ex['category'] = ex['block'];
+  }
+  return ex;
 }
 
 List<Map<String, dynamic>> extractExercises(
   Map<String, dynamic> runtimeOrPlans, {
   int? dayIndex,
 }) {
-  final plan = extractPlanMap(runtimeOrPlans);
-  if (plan == null) return const [];
+  // Prefer live session payload when present (`GET /sessions/today`).
+  final session = runtimeOrPlans['session'];
+  if (session is Map) {
+    final sessionEx = session['exercises'] ??
+        session['workout_session_exercises'] ??
+        runtimeOrPlans['exercises'];
+    if (sessionEx is List && sessionEx.isNotEmpty) {
+      return sessionEx
+          .whereType<Map>()
+          .map(_normalizeExerciseRow)
+          .toList();
+    }
+  }
+  final topEx = runtimeOrPlans['exercises'];
+  if (topEx is List &&
+      topEx.isNotEmpty &&
+      runtimeOrPlans.containsKey('session')) {
+    return topEx.whereType<Map>().map(_normalizeExerciseRow).toList();
+  }
 
+  final plan = extractPlanMap(runtimeOrPlans);
   final days = extractPlanDays(runtimeOrPlans);
   if (days.isNotEmpty) {
     final idx = (dayIndex ?? _todayPlanDayIndex(days.length))
@@ -356,16 +439,17 @@ List<Map<String, dynamic>> extractExercises(
     if (ex is List) {
       return ex
           .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
+          .map(_normalizeExerciseRow)
           .toList();
     }
   }
 
+  if (plan == null) return const [];
   final exercises = plan['exercises'] ?? plan['moves'];
   if (exercises is List) {
     return exercises
         .whereType<Map>()
-        .map((e) => Map<String, dynamic>.from(e))
+        .map(_normalizeExerciseRow)
         .toList();
   }
   return const [];

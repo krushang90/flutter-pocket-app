@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/network/member_api.dart';
@@ -49,7 +50,7 @@ class AuthRepository {
         accountExists: data['account_exists'] == true,
       );
     } catch (e) {
-      throw mapDioToApiFailure(e, endpoint: '/member-app/otp/request');
+      throw mapDioToApiFailure(e, endpoint: ApiEndpoints.otpRequest);
     }
   }
 
@@ -78,22 +79,21 @@ class AuthRepository {
       if (needsSignup &&
           signupToken != null &&
           signupToken.isNotEmpty &&
-          (data['token'] == null || '${data['token']}'.isEmpty)) {
+          _tokenFromOtpPayload(data).isEmpty) {
         final digits = normalized.replaceAll(RegExp(r'\D'), '');
         final signup = await memberApi.completeMemberSignup(
           signupToken: signupToken,
           fullName: 'Pocket Member',
           email: '$digits@pocket.member',
         );
-        final token = signup['token'] as String?;
-        final userJson = signup['user'];
-        if (token == null || token.isEmpty || userJson is! Map) {
+        final token = _tokenFromOtpPayload(signup);
+        final user = _userFromOtpPayload(signup, fallbackPhone: normalized);
+        if (token.isEmpty || user == null) {
           throw ApiFailure(
             'Signup succeeded but token/user missing. Ask for backend help.',
-            endpoint: '/member-app/signup',
+            endpoint: ApiEndpoints.memberSignup,
           );
         }
-        final user = AuthUser.fromJson(Map<String, dynamic>.from(userJson));
         await tokenStore.saveToken(token);
         await tokenStore.savePhone(normalized);
         final signupEnts = signup['entitlements'];
@@ -109,16 +109,15 @@ class AuthRepository {
         );
       }
 
-      final token = data['token'] as String?;
-      final userJson = data['user'];
-      if (token == null || token.isEmpty || userJson is! Map) {
+      final token = _tokenFromOtpPayload(data);
+      final user = _userFromOtpPayload(data, fallbackPhone: normalized);
+      if (token.isEmpty || user == null) {
         throw ApiFailure(
           data['message']?.toString() ??
               'Invalid OTP response from API (missing token/user).',
-          endpoint: '/member-app/otp/verify',
+          endpoint: ApiEndpoints.otpVerify,
         );
       }
-      final user = AuthUser.fromJson(Map<String, dynamic>.from(userJson));
       await tokenStore.saveToken(token);
       await tokenStore.savePhone(normalized);
       return OtpVerifyResult(
@@ -132,8 +131,35 @@ class AuthRepository {
       );
     } catch (e) {
       if (e is ApiFailure) rethrow;
-      throw mapDioToApiFailure(e, endpoint: '/member-app/otp/verify');
+      throw mapDioToApiFailure(e, endpoint: ApiEndpoints.otpVerify);
     }
+  }
+
+  /// Nest returns `accessToken` + `member`; legacy used `token` + `user`.
+  static String _tokenFromOtpPayload(Map<String, dynamic> data) {
+    final raw = data['accessToken'] ?? data['access_token'] ?? data['token'];
+    return '${raw ?? ''}'.trim();
+  }
+
+  static AuthUser? _userFromOtpPayload(
+    Map<String, dynamic> data, {
+    required String fallbackPhone,
+  }) {
+    final raw = data['member'] ?? data['user'];
+    if (raw is Map) {
+      final map = Map<String, dynamic>.from(raw);
+      final id = '${map['id'] ?? ''}'.trim();
+      if (id.isEmpty) return null;
+      return AuthUser(
+        id: id,
+        fullName: (map['display_name'] ?? map['full_name'] ?? map['name'])
+            as String?,
+        email: map['email'] as String?,
+        phone: (map['phone'] as String?) ?? fallbackPhone,
+        role: map['role'] as String?,
+      );
+    }
+    return null;
   }
 
   Future<MemberEntitlements> fetchEntitlements() async {

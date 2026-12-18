@@ -8,12 +8,42 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../data/final9_prefs_store.dart';
 import '../data/home_profile_options.dart';
 import 'plan_setup_screen.dart';
+
+CatalogCategory _equipmentCategoryOrEmpty(String id) {
+  for (final cat in equipmentCatalogForUi) {
+    if (cat.id == id) return cat;
+  }
+  return CatalogCategory(id: id, label: canvasGroupTitle(id), items: const []);
+}
+
+Widget _catalogUnavailableBody({String? detail}) {
+  return Padding(
+    padding: const EdgeInsets.all(20),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          connectApiUrlMessage,
+          style: const TextStyle(color: AppColors.muted, height: 1.4),
+        ),
+        if (detail != null && detail.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            detail,
+            style: const TextStyle(color: AppColors.muted, fontSize: 12, height: 1.35),
+          ),
+        ],
+      ],
+    ),
+  );
+}
 
 class MyEquipmentScreen extends ConsumerStatefulWidget {
   const MyEquipmentScreen({super.key});
@@ -444,6 +474,48 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   @override
   Widget build(BuildContext context) {
     final prefs = ref.watch(final9PrefsProvider).prefs;
+  if (!EquipmentCatalogRegistry.usesLiveCatalog) {
+      return Scaffold(
+        backgroundColor: AppColors.bg,
+        body: SafeArea(
+          child: Column(
+            children: [
+              PocketNavHeader(
+                title: 'My Equipment',
+                onBack: () => pocketBack(context, fallback: '/app/plan-setup'),
+              ),
+              Expanded(child: _catalogUnavailableBody()),
+            ],
+          ),
+        ),
+      );
+    }
+    final catalogAsync = ref.watch(equipmentCatalogProvider);
+    if (catalogAsync.isLoading && equipmentCatalogForUi.isEmpty) {
+      return const Scaffold(
+        backgroundColor: AppColors.bg,
+        body: SafeArea(child: Center(child: CircularProgressIndicator())),
+      );
+    }
+    if (equipmentCatalogForUi.isEmpty) {
+      final detail = catalogAsync.hasError
+          ? catalogAsync.error.toString()
+          : 'No equipment returned from the API yet.';
+      return Scaffold(
+        backgroundColor: AppColors.bg,
+        body: SafeArea(
+          child: Column(
+            children: [
+              PocketNavHeader(
+                title: 'My Equipment',
+                onBack: () => pocketBack(context, fallback: '/app/plan-setup'),
+              ),
+              Expanded(child: _catalogUnavailableBody(detail: detail)),
+            ],
+          ),
+        ),
+      );
+    }
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
@@ -705,7 +777,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
 
   List<CatalogItem> _cardioItems() {
     return [
-      for (final cat in homeEquipmentCatalog)
+      for (final cat in equipmentCatalogForUi)
         if (cat.id == 'cardio') ...cat.items,
       const CatalogItem(
         id: 'cardio__exercise_bike',
@@ -716,7 +788,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   }
 
   List<CatalogItem> _categoryItems(String categoryId) {
-    return homeEquipmentCatalog.firstWhere((c) => c.id == categoryId).items;
+    return _equipmentCategoryOrEmpty(categoryId).items;
   }
 
   List<CatalogItem> _visibleGroup(String title, List<String> visibleIds, List<CatalogItem> all) {
@@ -951,13 +1023,47 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (!EquipmentCatalogRegistry.usesLiveCatalog) {
+      return Scaffold(
+        backgroundColor: AppColors.bg,
+        body: SafeArea(
+          child: Column(
+            children: [
+              PocketNavHeader(
+                title: 'Add more equipment',
+                onBack: () => pocketBack(context, fallback: '/app/equipment'),
+              ),
+              Expanded(child: _catalogUnavailableBody()),
+            ],
+          ),
+        ),
+      );
+    }
+    ref.watch(equipmentCatalogProvider);
+    if (equipmentCatalogForUi.isEmpty) {
+      return Scaffold(
+        backgroundColor: AppColors.bg,
+        body: SafeArea(
+          child: Column(
+            children: [
+              PocketNavHeader(
+                title: 'Add more equipment',
+                onBack: () => pocketBack(context, fallback: '/app/equipment'),
+              ),
+              const Expanded(
+                child: Center(child: CircularProgressIndicator()),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     final q = _query.text.trim().toLowerCase();
     final shortIds = {
       ...canvasHomeEquipmentIds,
       ...canvasHomeAccessoryIds,
-      for (final item in homeEquipmentCatalog)
-        if (item.id == 'cardio')
-          for (final machine in item.items) machine.id,
+      for (final cat in equipmentCatalogForUi)
+        if (cat.id == 'cardio') for (final machine in cat.items) machine.id,
       'cardio__exercise_bike',
     };
     const order = [
@@ -991,10 +1097,10 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
           label: switch (id) {
             'benches_bars_rack' => 'Benches, Bars, Rack',
             'barbells_dumbbells' => 'Barbells and Dumbbells',
-            _ => homeEquipmentCatalog.firstWhere((cat) => cat.id == id).label,
+            _ => _equipmentCategoryOrEmpty(id).label,
           },
           items: [
-            for (final item in homeEquipmentCatalog.firstWhere((cat) => cat.id == id).items)
+            for (final item in _equipmentCategoryOrEmpty(id).items)
               if (!shortIds.contains(item.id) &&
                   (q.isNotEmpty || !summarized.contains(id)))
                 item,
@@ -1556,7 +1662,19 @@ class HealthSafetyScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final prefs = ref.watch(final9PrefsProvider).prefs;
+    final profileCatalog = ref.watch(profileCatalogProvider).value;
+    final injuryOptions = profileCatalog != null &&
+            profileCatalog.apiConfigured &&
+            profileCatalog.injuries.isNotEmpty
+        ? profileCatalog.injuries
+        : canvasInjuries;
+    final medicalOptions = profileCatalog != null &&
+            profileCatalog.apiConfigured &&
+            profileCatalog.medical.isNotEmpty
+        ? profileCatalog.medical
+        : canvasMedical;
     final injuriesNone = prefs.injuries.isEmpty || prefs.injuries.contains('None');
+    final showCatalogHint = profileCatalog != null && !profileCatalog.apiConfigured;
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -1570,6 +1688,18 @@ class HealthSafetyScreen extends ConsumerWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
                 children: [
+                  if (showCatalogHint)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        connectApiUrlMessage,
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
                   const Text(
                     'INJURIES',
                     style: TextStyle(
@@ -1583,7 +1713,7 @@ class HealthSafetyScreen extends ConsumerWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (final injury in canvasInjuries)
+                      for (final injury in injuryOptions)
                         PocketChip(
                           label: injury,
                           showCheck: false,
@@ -1624,7 +1754,7 @@ class HealthSafetyScreen extends ConsumerWidget {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      for (final problem in canvasMedical)
+                      for (final problem in medicalOptions)
                         PocketChip(
                           label: problem,
                           showCheck: false,

@@ -49,8 +49,8 @@ class SignupController extends Notifier<SignupDraft> {
       draft.cardioIds.clear();
       if (place != 'gym') return;
       draft.equipmentIds.addAll(gymUsualEquipmentIds());
-      draft.cardioIds.addAll(gymUsualCardioIds);
-      for (final id in gymFixedItemIds) {
+      draft.cardioIds.addAll(resolveCatalogSelectionIds(gymUsualCardioIds));
+      for (final id in resolveCatalogSelectionIds(gymFixedItemIds)) {
         if (!draft.equipmentIds.contains(id)) draft.equipmentIds.add(id);
       }
     });

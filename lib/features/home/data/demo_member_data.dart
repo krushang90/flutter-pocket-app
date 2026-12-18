@@ -12,8 +12,7 @@ abstract final class DemoMemberData {
   static Map<String, dynamic> runtime() => {
         'runtime': {
           'equip_setup_complete': true,
-          'plan_generation_complete': true,
-          'plan_snapshot': planBody(),
+          'plan_generation_complete': false,
         },
       };
 
@@ -32,10 +31,12 @@ abstract final class DemoMemberData {
         },
       };
 
-  static Map<String, dynamic> plans() => {
-        'plan': planBody(),
-        'plans': [planBody()],
+  static Map<String, dynamic> emptyWorkoutPlans() => const {
+        'plan': null,
+        'plans': <dynamic>[],
       };
+
+  static Map<String, dynamic> plans() => emptyWorkoutPlans();
 
   /// Billing catalog (RN `MOCK_HOME_PLANS`) — not workout plan days.
   static Map<String, dynamic> billingPlans() => {
@@ -60,6 +61,7 @@ abstract final class DemoMemberData {
         ],
       };
 
+  /// Legacy fixture (billing/UI tests only — not used for mock OTP home/day plans).
   static Map<String, dynamic> planBody() => {
         'id': 'demo-plan-1',
         'name': 'Demo Full Body',
@@ -226,24 +228,8 @@ abstract final class DemoMemberData {
         ],
       };
 
-  static Map<String, dynamic> equipment() => {
-        'equipment': [
-          {
-            'id': 'demo-eq-1',
-            'name': 'Dumbbells',
-            'category': 'weights',
-          },
-          {
-            'id': 'demo-eq-2',
-            'name': 'Resistance Band',
-            'category': 'bands',
-          },
-          {
-            'id': 'demo-eq-3',
-            'name': 'Yoga Mat',
-            'category': 'floor',
-          },
-        ],
+  static Map<String, dynamic> equipment() => const {
+        'equipment': <dynamic>[],
       };
 
   static Map<String, dynamic> attendance() => {

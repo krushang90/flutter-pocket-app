@@ -89,7 +89,7 @@ class MemberApi {
     }
   }
 
-  // ── Auth ──────────────────────────────────────────────────────────
+  // ── Auth (Pocket Nest: /auth/otp/*) ───────────────────────────────
 
   Future<Map<String, dynamic>> loginWithPassword({
     required String email,
@@ -101,8 +101,6 @@ class MemberApi {
       });
 
   Future<Map<String, dynamic>> fetchAuthMe() => _get(ApiEndpoints.authMe);
-
-  // ── Member app ────────────────────────────────────────────────────
 
   Future<Map<String, dynamic>> requestMemberOtp(String phone) =>
       _post(ApiEndpoints.otpRequest, data: {'phone': phone});
@@ -136,15 +134,42 @@ class MemberApi {
   Future<Map<String, dynamic>> fetchMemberEntitlements() =>
       _get(ApiEndpoints.entitlements);
 
-  // ── Home-gym (primary Pocket) ─────────────────────────────────────
+  // ── Plans (Pocket Nest: /plans/*) ─────────────────────────────────
 
-  Future<Map<String, dynamic>> fetchHomeGymProfile() =>
-      _get(ApiEndpoints.homeGymProfile);
+  Future<Map<String, dynamic>> generatePlan(Map<String, dynamic> body) {
+    if (body.isEmpty) {
+      throw ApiFailure(
+        'Plan generate requires a non-empty body (goal, plan_type, …).',
+        endpoint: ApiEndpoints.plansGenerate,
+      );
+    }
+    return _post(ApiEndpoints.plansGenerate, data: body);
+  }
+
+  Future<Map<String, dynamic>> fetchActivePlan() =>
+      _get(ApiEndpoints.plansActive);
+
+  // ── Profile / runtime (legacy home-gym + Nest /members/me) ────────
+
+  Future<Map<String, dynamic>> fetchHomeGymProfile() async {
+    try {
+      return await _get(ApiEndpoints.membersMe);
+    } on ApiFailure catch (e) {
+      if (e.statusCode != 404) rethrow;
+      return _get(ApiEndpoints.homeGymProfile);
+    }
+  }
 
   Future<Map<String, dynamic>> updateHomeGymProfile(
     Map<String, dynamic> data,
-  ) =>
-      _patch(ApiEndpoints.homeGymProfile, data: data);
+  ) async {
+    try {
+      return await _patch(ApiEndpoints.membersMe, data: data);
+    } on ApiFailure catch (e) {
+      if (e.statusCode != 404) rethrow;
+      return _patch(ApiEndpoints.homeGymProfile, data: data);
+    }
+  }
 
   Future<Map<String, dynamic>> fetchHomeGymRuntime() =>
       _get(ApiEndpoints.homeGymRuntime);
@@ -182,19 +207,25 @@ class MemberApi {
   Future<void> deleteHomeGymEquipment(String id) =>
       _delete(ApiEndpoints.homeGymEquipmentItem(id));
 
-  Future<Map<String, dynamic>> fetchHomeGymPlans() =>
-      _get(ApiEndpoints.homeGymPlans);
+  Future<Map<String, dynamic>> fetchHomeGymPlans() async {
+    try {
+      return await fetchActivePlan();
+    } on ApiFailure catch (e) {
+      if (e.statusCode != 404) rethrow;
+      return _get(ApiEndpoints.homeGymPlans);
+    }
+  }
 
   Future<Map<String, dynamic>> generateHomeGymPlan(
     Map<String, dynamic> body,
   ) {
     if (body.isEmpty) {
       throw ApiFailure(
-        'Plan generate requires a non-empty body (goal, experience, …).',
-        endpoint: ApiEndpoints.homeGymPlansGenerate,
+        'Plan generate requires a non-empty body (goal, plan_type, …).',
+        endpoint: ApiEndpoints.plansGenerate,
       );
     }
-    return _post(ApiEndpoints.homeGymPlansGenerate, data: body);
+    return generatePlan(body);
   }
 
   Future<Map<String, dynamic>> verifyHomeGymPlan(

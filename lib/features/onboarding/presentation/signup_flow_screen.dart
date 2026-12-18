@@ -8,7 +8,9 @@ import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../auth/presentation/auth_controller.dart';
+import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
+import '../../plan_setup/data/home_profile_options.dart';
 import '../domain/signup_draft.dart';
 import 'signup_controller.dart';
 
@@ -25,6 +27,16 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
   final _accessoriesSection = GlobalKey();
 
   final _scroll = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      ref.read(equipmentCatalogProvider.notifier).refresh();
+      ref.read(profileCatalogProvider.notifier).refresh();
+      ref.read(goalOptionsProvider.notifier).refresh();
+    });
+  }
 
   @override
   void dispose() {
@@ -498,6 +510,7 @@ class _StepBody extends ConsumerWidget {
       case SignupStepId.cardio:
         return _CardioBody(draft: draft);
       case SignupStepId.goal:
+        final goals = ref.watch(goalOptionsProvider).value ?? homeGoals;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -510,28 +523,20 @@ class _StepBody extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 16),
-            PocketChoiceCard(
-              title: 'Fat Loss',
-              subtitle: 'Burn fat, more cardio',
-              selected: draft.goal == 'fat_loss',
-              onTap: () =>
-                  ref.read(signupControllerProvider.notifier).applyGoal('fat_loss'),
-            ),
-            PocketChoiceCard(
-              title: 'Stay Fit',
-              subtitle: 'Balanced strength and fitness',
-              selected: draft.goal == 'general',
-              onTap: () =>
-                  ref.read(signupControllerProvider.notifier).applyGoal('general'),
-            ),
-            PocketChoiceCard(
-              title: 'Muscle Building',
-              subtitle: 'Build size and strength',
-              selected: draft.goal == 'muscle_gain',
-              onTap: () => ref
-                  .read(signupControllerProvider.notifier)
-                  .applyGoal('muscle_gain'),
-            ),
+            for (final goal in goals)
+              PocketChoiceCard(
+                title: goal.label,
+                subtitle: switch (normalizeProfileGoal(goal.value)) {
+                  'fat_loss' => 'Burn fat, more cardio',
+                  'muscle_building' => 'Build size and strength',
+                  _ => 'Balanced strength and fitness',
+                },
+                selected: normalizeProfileGoal(draft.goal) ==
+                    normalizeProfileGoal(goal.value),
+                onTap: () => ref
+                    .read(signupControllerProvider.notifier)
+                    .applyGoal(normalizeProfileGoal(goal.value)),
+              ),
           ],
         );
       case SignupStepId.planType:
@@ -974,6 +979,19 @@ class _HealthBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final set = ref.read(signupControllerProvider.notifier).set;
+    final profileCatalog = ref.watch(profileCatalogProvider).value;
+    final injuryOptions = profileCatalog != null &&
+            profileCatalog.apiConfigured &&
+            profileCatalog.injuries.isNotEmpty
+        ? profileCatalog.injuries
+        : canvasInjuries;
+    final medicalOptions = profileCatalog != null &&
+            profileCatalog.apiConfigured &&
+            profileCatalog.medical.isNotEmpty
+        ? profileCatalog.medical
+        : canvasMedical;
+    final showCatalogHint =
+        profileCatalog != null && !profileCatalog.apiConfigured;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -991,6 +1009,13 @@ class _HealthBody extends ConsumerWidget {
           "Nothing is pre-selected. Tick what applies, or 'No injuries' / 'None of these'.",
           style: TextStyle(color: AppColors.muted, height: 1.35),
         ),
+        if (showCatalogHint) ...[
+          const SizedBox(height: 10),
+          Text(
+            connectApiUrlMessage,
+            style: const TextStyle(color: AppColors.muted, fontSize: 12, height: 1.35),
+          ),
+        ],
         const SizedBox(height: 16),
         const Text(
           'INJURIES',
@@ -1005,7 +1030,7 @@ class _HealthBody extends ConsumerWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final injury in canvasInjuries)
+            for (final injury in injuryOptions)
               PocketChip(
                 label: injury,
                 selected: draft.injuries.contains(injury),
@@ -1040,7 +1065,7 @@ class _HealthBody extends ConsumerWidget {
           spacing: 8,
           runSpacing: 8,
           children: [
-            for (final problem in canvasMedical)
+            for (final problem in medicalOptions)
               PocketChip(
                 label: problem,
                 selected: draft.medicalProblems.contains(problem),
@@ -1390,12 +1415,57 @@ class _EquipmentBody extends ConsumerWidget {
     });
   }
 
+  CatalogCategory _cat(String id) {
+    for (final cat in equipmentCatalogForUi) {
+      if (cat.id == id) return cat;
+    }
+    return CatalogCategory(id: id, label: canvasGroupTitle(id), items: const []);
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final catalogAsync = ref.watch(equipmentCatalogProvider);
+    if (!EquipmentCatalogRegistry.usesLiveCatalog) {
+      return Text(
+        connectApiUrlMessage,
+        style: const TextStyle(color: AppColors.muted, height: 1.4),
+      );
+    }
+    if (catalogAsync.isLoading && equipmentCatalogForUi.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 48),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (equipmentCatalogForUi.isEmpty) {
+      final detail = catalogAsync.hasError
+          ? catalogAsync.error.toString()
+          : 'No equipment returned from the API yet.';
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            connectApiUrlMessage,
+            style: const TextStyle(color: AppColors.muted, height: 1.4),
+          ),
+          const SizedBox(height: 12),
+          Text(
+            detail,
+            style: const TextStyle(color: AppColors.muted, fontSize: 12, height: 1.35),
+          ),
+        ],
+      );
+    }
+
     final gym = draft.trainPlace == 'gym';
-    final accessories = homeEquipmentCatalog
-        .firstWhere((c) => c.id == 'accessories')
-        .items;
+    final accessories = _cat('accessories').items;
+    final visibleHome = resolveCatalogSelectionIds(canvasHomeEquipmentIds);
+    final visibleGymBench = resolveCatalogSelectionIds(canvasGymBenchIds);
+    final visibleGymCable = resolveCatalogSelectionIds(canvasGymCableIds);
+    final visibleGymAccessories =
+        resolveCatalogSelectionIds(canvasGymAccessoryIds);
+    final visibleHomeAccessories =
+        resolveCatalogSelectionIds(canvasHomeAccessoryIds);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1429,26 +1499,25 @@ class _EquipmentBody extends ConsumerWidget {
             context,
             ref,
             id: 'benches_bars_rack',
-            items: homeEquipmentCatalog.firstWhere((c) => c.id == 'benches_bars_rack').items,
-            visibleIds: canvasGymBenchIds,
+            items: _cat('benches_bars_rack').items,
+            visibleIds: visibleGymBench,
             gym: true,
           ),
           _group(
             context,
             ref,
             id: 'cables',
-            items: homeEquipmentCatalog.firstWhere((c) => c.id == 'cables').items,
-            visibleIds: canvasGymCableIds,
+            items: _cat('cables').items,
+            visibleIds: visibleGymCable,
             gym: true,
           ),
           _group(
             context,
             ref,
             id: 'barbells_dumbbells',
-            items: homeEquipmentCatalog.firstWhere((c) => c.id == 'barbells_dumbbells').items,
+            items: _cat('barbells_dumbbells').items,
             visibleIds: [
-              for (final item in homeEquipmentCatalog.firstWhere((c) => c.id == 'barbells_dumbbells').items)
-                item.id,
+              for (final item in _cat('barbells_dumbbells').items) item.id,
             ],
             gym: true,
           ),
@@ -1458,64 +1527,36 @@ class _EquipmentBody extends ConsumerWidget {
             context,
             ref,
             id: 'benches_bars_rack',
-            items: catalogItemsByIds(const [
-              'benches_bars_rack__flat_bench',
-              'benches_bars_rack__adjustable_bench',
-              'benches_bars_rack__seated_bench',
-            ]),
-            visibleIds: const [
-              'benches_bars_rack__flat_bench',
-              'benches_bars_rack__adjustable_bench',
-              'benches_bars_rack__seated_bench',
-            ],
+            items: catalogItemsByIds(visibleHome.take(3)),
+            visibleIds: visibleHome.take(3).toList(),
             gym: false,
           ),
           _group(
             context,
             ref,
             id: 'cables',
-            items: catalogItemsByIds(const [
-              'cables__lat_pulldown_cable',
-              'cables__adjustable_cable_station',
-            ]),
-            visibleIds: const [
-              'cables__lat_pulldown_cable',
-              'cables__adjustable_cable_station',
-            ],
+            items: catalogItemsByIds(visibleHome.skip(3).take(2)),
+            visibleIds: visibleHome.skip(3).take(2).toList(),
             gym: false,
           ),
           _group(
             context,
             ref,
             id: 'barbells_dumbbells',
-            items: catalogItemsByIds(const [
-              'barbells_dumbbells__dumbbells',
-              'barbells_dumbbells__kettlebells',
-            ]),
-            visibleIds: const [
-              'barbells_dumbbells__dumbbells',
-              'barbells_dumbbells__kettlebells',
-            ],
+            items: catalogItemsByIds(visibleHome.skip(5).take(2)),
+            visibleIds: visibleHome.skip(5).take(2).toList(),
             gym: false,
           ),
           _group(
             context,
             ref,
             id: 'machines',
-            items: catalogItemsByIds(const [
-              'legs__leg_extension',
-              'legs__lying_leg_curl',
-              'legs__seated_leg_curl',
-            ]),
-            visibleIds: const [
-              'legs__leg_extension',
-              'legs__lying_leg_curl',
-              'legs__seated_leg_curl',
-            ],
+            items: catalogItemsByIds(visibleHome.skip(7)),
+            visibleIds: visibleHome.skip(7).toList(),
             gym: false,
           ),
           _AddMoreBox(
-            countLine: '57 more equipment items',
+            countLine: 'More equipment items',
             onTap: () => _addMore(context, ref),
           ),
         ],
@@ -1526,12 +1567,12 @@ class _EquipmentBody extends ConsumerWidget {
           ref,
           id: 'accessories',
           items: accessories,
-          visibleIds: gym ? canvasGymAccessoryIds : canvasHomeAccessoryIds,
+          visibleIds: gym ? visibleGymAccessories : visibleHomeAccessories,
           gym: gym,
         ),
         if (!gym)
           _AddMoreBox(
-            countLine: '20 more accessories',
+            countLine: 'More accessories',
             onTap: () => _addMore(context, ref),
           ),
       ],
@@ -1634,10 +1675,10 @@ class _EquipmentBody extends ConsumerWidget {
                   child: PocketChip(
                     label: canvasEquipmentLabel(item),
                     selected: draft.equipmentIds.contains(item.id),
-                    locked: gym && gymFixedItemIds.contains(item.id),
+                    locked: gym && isGymFixedItemId(item.id),
                     lockedLabel: 'Locked at a gym',
                     onTap: () {
-                      if (gym && gymFixedItemIds.contains(item.id)) return;
+                      if (gym && isGymFixedItemId(item.id)) return;
                       ref
                           .read(signupControllerProvider.notifier)
                           .toggleId((d) => d.equipmentIds, item.id);
@@ -1667,8 +1708,27 @@ class _CardioBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final catalogAsync = ref.watch(equipmentCatalogProvider);
+    if (!EquipmentCatalogRegistry.usesLiveCatalog) {
+      return Text(
+        connectApiUrlMessage,
+        style: const TextStyle(color: AppColors.muted, height: 1.4),
+      );
+    }
+    if (catalogAsync.isLoading && equipmentCatalogForUi.isEmpty) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 48),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (equipmentCatalogForUi.isEmpty) {
+      return Text(
+        connectApiUrlMessage,
+        style: const TextStyle(color: AppColors.muted, height: 1.4),
+      );
+    }
     final items = [
-      for (final cat in homeEquipmentCatalog)
+      for (final cat in equipmentCatalogForUi)
         if (cat.id == 'cardio') ...cat.items,
     ];
     final rows = <CatalogItem>[
