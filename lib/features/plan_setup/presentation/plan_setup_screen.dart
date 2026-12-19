@@ -6,6 +6,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/network/api_exception_mapper.dart';
+import '../../../core/profile/member_profile.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../home/data/plan_generate_payload.dart';
@@ -62,10 +64,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   Widget build(BuildContext context) {
     final prefs = ref.watch(final9PrefsProvider).prefs;
     final profile = ref.watch(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
-    final experience = '${nested['experience'] ?? 'intermediate'}';
+    final nested = memberProfileMap(profile);
+    final experience = '${nested['experience_level'] ?? nested['experience'] ?? 'intermediate'}';
     final level = experience.toLowerCase().contains('begin')
         ? 'Beginner'
         : experience.toLowerCase().contains('adv')
@@ -167,8 +167,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                     children: [
                       Text(
                         goalsAsync.hasError
-                            ? goalsAsync.error.toString()
-                            : 'No goals from the API yet.',
+                            ? memberFacingError(goalsAsync.error)
+                            : 'No goals yet. Try again.',
                         style: const TextStyle(
                           color: AppColors.muted,
                           height: 1.35,
@@ -250,8 +250,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                     children: [
                       Text(
                         optionsAsync.hasError
-                            ? optionsAsync.error.toString()
-                            : 'No plan types from the API yet.',
+                            ? memberFacingError(optionsAsync.error)
+                            : 'No plan types yet. Try again.',
                         style: const TextStyle(
                           color: AppColors.muted,
                           height: 1.35,
@@ -362,8 +362,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                     children: [
                       Text(
                         optionsAsync.hasError
-                            ? optionsAsync.error.toString()
-                            : 'No session lengths from the API yet.',
+                            ? memberFacingError(optionsAsync.error)
+                            : 'No session lengths yet. Try again.',
                         style: const TextStyle(
                           color: AppColors.muted,
                           height: 1.35,
@@ -571,9 +571,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
 
     // Gym/home need at least one piece of gear (Nest Rule 23 / fb59157).
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
+    final nested = memberProfileMap(profile);
     final place =
         '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}'
             .trim();
@@ -654,7 +652,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         title: 'Saving builds a new plan.',
         children: [
           const Text(
-            'Pocket builds a new plan from your Plan Setup. Your level and workout days stay the same; at least 60% of exercises are new from the 2nd plan on (Rule 8).',
+            'Pocket builds a new plan from your Plan Setup. Your level and workout days stay the same; at least 60% of exercises are new from the 2nd plan on.',
             style: TextStyle(color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 14),

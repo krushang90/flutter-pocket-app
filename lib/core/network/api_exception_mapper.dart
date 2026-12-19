@@ -39,16 +39,15 @@ ApiFailure mapDioToApiFailure(Object error, {String? endpoint}) {
     if (error.type == DioExceptionType.connectionTimeout ||
         error.type == DioExceptionType.receiveTimeout ||
         error.type == DioExceptionType.sendTimeout) {
-      message = 'API timeout. Check network or ask for backend help.';
+      message = 'The request timed out. Check your connection and try again.';
     } else if (error.type == DioExceptionType.connectionError) {
-      message = 'Cannot reach API. Check URL/network or ask for backend help.';
+      message = 'Could not reach Pocket. Check your connection and try again.';
     } else if (status == 401) {
-      message =
-          'Unauthorized. Request a new OTP and try again.';
+      message = 'Please sign in again.';
     } else if (status == 403) {
-      message = 'Forbidden — account entitlements check karo.';
+      message = 'You do not have access to this.';
     } else if (status == 404) {
-      message = 'Not found on API.';
+      message = 'This page is not available right now.';
     }
     return ApiFailure(
       sanitizeApiMessage(message),
@@ -112,10 +111,25 @@ String sanitizeApiMessage(String raw) {
       lower.contains('<html') ||
       lower.contains('/_next/') ||
       lower.contains('<head>')) {
-    return 'API ne HTML page return ki (JSON nahi). Route/auth check karo.';
+    return 'Something went wrong. Try again.';
   }
   if (trimmed.length > 180) {
     return '${trimmed.substring(0, 177)}...';
   }
   return trimmed;
+}
+
+/// Member-facing error text. Never dumps endpoint paths or exception types.
+String memberFacingError(
+  Object? error, [
+  String fallback = 'Could not load this. Try again.',
+]) {
+  if (error == null) return fallback;
+  if (error is ApiFailure) {
+    final msg = sanitizeApiMessage(error.message);
+    return msg.isEmpty || msg == 'Request failed' ? fallback : msg;
+  }
+  final msg = sanitizeApiMessage(error.toString());
+  if (msg.startsWith('ApiFailure(')) return fallback;
+  return msg;
 }

@@ -45,13 +45,34 @@ abstract final class ApiEndpoints {
   static const catalogHelp = '/catalog/help';
   static const catalogGoals = '/catalog/goals';
   static const catalogOptions = '/catalog/options';
+  static const catalogContent = '/catalog/content';
+  static const catalogVoiceTopics = '/catalog/voice-topics';
+  static const catalogMuscles = '/catalog/muscles';
+  static const catalogBodyMap = '/catalog/body-map';
 
   /// Member profile (Pocket Nest)
   static const membersMe = '/members/me';
   static const membersEquipment = '/members/me/equipment';
   static const membersInjuries = '/members/me/injuries';
   static const membersMedical = '/members/me/medical';
-  static const membersProgress = '/members/progress';
+  static const membersProgress = '/members/me/progress';
+  static const membersRuntime = '/members/me/runtime';
+  static const membersStats = '/members/me/stats';
+  static const membersSettings = '/members/me/settings';
+  static const membersFavourites = '/members/me/favourites';
+  static const membersDontShow = '/members/me/dont-show';
+  static const membersReminders = '/members/me/reminders';
+  static const membersCustomPlans = '/members/me/custom-plans';
+  static const membersVoice = '/members/me/voice';
+  static const membersDelete = '/members/me/delete';
+  static const membersRestore = '/members/me/restore';
+  static const membersAvatar = '/members/me/avatar';
+  static const membersPhoneRequest = '/members/me/phone/request';
+  static const membersPhoneVerify = '/members/me/phone/verify';
+  static const membersEmailRequest = '/members/me/email/request';
+  static const membersEmailVerify = '/members/me/email/verify';
+  static String membersCustomPlanArea(String area) =>
+      '/members/me/custom-plans/$area';
 
   /// Legacy member-app / home-gym aliases (kept for soft fallbacks).
   static const memberSignup = '/member-app/signup';

@@ -32,9 +32,11 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
 
   Future<void> _start(List<Map<String, dynamic>> exercises) async {
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
+    final nested = profile['member'] is Map
+        ? Map<String, dynamic>.from(profile['member'] as Map)
+        : profile['profile'] is Map
+            ? Map<String, dynamic>.from(profile['profile'] as Map)
+            : profile;
     final dob = DateTime.tryParse('${nested['date_of_birth'] ?? nested['dob'] ?? ''}');
     final ui = ref.read(pocketUiProvider);
     if (dob != null) {
@@ -125,7 +127,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
           title: 'Welcome back!',
           children: [
             Text(
-              "You've been away $days days. We'll check your health first, then you can ease back in (Rule 10).",
+              "You've been away $days days. We'll check your health first, then you can ease back in.",
               style: const TextStyle(color: AppColors.muted, height: 1.35),
             ),
             const SizedBox(height: 12),
@@ -163,7 +165,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
               title: 'Start one level lower for this plan?',
               children: [
                 const Text(
-                  'You have been away 90 days or more. Starting one level lower eases the first plan back (Rule 10).',
+                  'You have been away 90 days or more. Starting one level lower eases the first plan back.',
                   style: TextStyle(color: AppColors.muted, height: 1.35),
                 ),
                 const SizedBox(height: 14),
@@ -245,7 +247,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
     final dashboard = ref.watch(memberDashboardProvider).value;
     final exercises = dashboard?.exercises;
     final prefs = ref.watch(final9PrefsProvider).prefs;
-    final todayIdx = dashboard?.todayDayIndex ?? 2;
+    final todayIdx = dashboard?.todayDayIndex ?? DateTime.now().weekday - 1;
     final day = dashboard != null &&
             todayIdx >= 0 &&
             todayIdx < dashboard.planDays.length
@@ -255,9 +257,10 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
       exercises ?? const <Map<String, dynamic>>[],
       prefs,
     );
-    final empty = exercises == null || visible.isEmpty;
     final hasPlan = dashboard?.hasActivePlan == true;
-    final isRest = empty && hasPlan && planDayIsRest(day);
+    final isRest = dashboard?.isRestDay == true ||
+        (hasPlan && planDayIsRest(day) && visible.isEmpty);
+    final empty = exercises == null || visible.isEmpty;
     final strengthCount = visible.where((raw) {
           final cat = '${raw['category'] ?? raw['block'] ?? ''}'.toLowerCase();
           final title = ExerciseView.fromMap(raw).title.toLowerCase();
@@ -284,7 +287,11 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
     final emptySubtitle = !hasPlan
         ? 'Generate a plan in Plan Setup, then come back to start your workout.'
         : isRest
-            ? 'Today is a rest day in your plan. Come back on a workout day.'
+            ? contentCopy(
+                dashboard?.content ?? const {},
+                'rest.body',
+                'Today is a rest day in your plan. Come back on a workout day.',
+              )
             : 'Your plan has no exercises for this day. Open Plan Setup to regenerate.';
 
     return Scaffold(
@@ -352,13 +359,6 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                   label: 'Start workout',
                   onPressed: empty ? null : () => _start(visible),
                 ),
-              if (empty) ...[
-                const SizedBox(height: 18),
-                Text(
-                  emptySubtitle,
-                  style: const TextStyle(color: AppColors.muted),
-                ),
-              ],
               const SizedBox(height: 18),
               for (final group in groups) ...[
                 Text(
@@ -421,25 +421,26 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                 ),
                 const SizedBox(height: 12),
               ],
-              GestureDetector(
-                onTap: () => context.push('/app/workout-welcome'),
-                child: const Text.rich(
-                  TextSpan(
-                    style: TextStyle(color: AppColors.muted, fontSize: 12),
-                    children: [
-                      TextSpan(text: 'Back after 10+ days? '),
-                      TextSpan(
-                        text: 'welcome back',
-                        style: TextStyle(
-                          color: AppColors.orange,
-                          fontWeight: FontWeight.w700,
-                          decoration: TextDecoration.underline,
+              if (dashboard?.welcomeBack == true)
+                GestureDetector(
+                  onTap: () => context.push('/app/workout-welcome'),
+                  child: const Text.rich(
+                    TextSpan(
+                      style: TextStyle(color: AppColors.muted, fontSize: 12),
+                      children: [
+                        TextSpan(text: 'Back after 10+ days? '),
+                        TextSpan(
+                          text: 'welcome back',
+                          style: TextStyle(
+                            color: AppColors.orange,
+                            fontWeight: FontWeight.w700,
+                            decoration: TextDecoration.underline,
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -456,11 +457,6 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
           Text(
             _medicalLine(problems),
             style: const TextStyle(color: AppColors.muted, height: 1.35),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Shown at the first workout of each week (Rule 7).',
-            style: TextStyle(color: AppColors.muted, fontSize: 12),
           ),
           const SizedBox(height: 14),
           PocketPrimaryButton(

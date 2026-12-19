@@ -37,15 +37,27 @@ Future<void> toggleExerciseFavourite(
       details.remove(replace);
     }
     names.add(name);
-    details[name] = FavouriteSlot(name: name, muscle: muscle, type: type);
+    details[name] = FavouriteSlot(
+      name: name,
+      muscle: muscle,
+      type: type,
+      exerciseId: '${exercise['exercise_id'] ?? exercise['id'] ?? ''}'.trim(),
+      imageUrl: '${exercise['image_url'] ?? exercise['figure_url'] ?? ''}'.trim(),
+    );
   }
 
   final next = ui.copyWith(favourites: names, favouriteDetails: details);
   await ref.read(pocketUiProvider.notifier).patch(next);
   try {
-    await ref.read(pocketMemberRepositoryProvider).updateRuntime({
-      'favourites': names,
-    });
+    final items = <Map<String, dynamic>>[
+      for (final n in names)
+        if ('${details[n]?.exerciseId ?? ''}'.trim().isNotEmpty)
+          {
+            'exercise_id': details[n]!.exerciseId,
+            'exercise_type': (details[n]?.type ?? 'equipment').toLowerCase(),
+          },
+    ];
+    await ref.read(pocketMemberRepositoryProvider).memberApi.putFavourites(items);
   } catch (_) {}
 }
 

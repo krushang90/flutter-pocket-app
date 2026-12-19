@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/storage/pocket_ui_store.dart';
+import 'member_data_controller.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 
@@ -23,7 +24,7 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
     super.initState();
     final now = DateTime.now();
     _month = DateTime(now.year, now.month);
-    _selected = now.year == 2026 && now.month == 12 ? 11 : now.day;
+    _selected = now.day;
   }
 
   @override
@@ -106,7 +107,18 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
                       final selected = day == _selected;
                       final now = DateTime.now();
                       final date = DateTime(_month.year, _month.month, day);
-                      final status = canvasDayStatus(date, today: now);
+                      final weekDays =
+                          ref.watch(memberDashboardProvider).value?.weekDays ??
+                              const <Map<String, dynamic>>[];
+                      final iso =
+                          '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+                      Map<String, dynamic>? hit;
+                      for (final row in weekDays) {
+                        if ('${row['date']}' == iso) hit = row;
+                      }
+                      final status = hit == null
+                          ? canvasDayStatus(date, today: now)
+                          : canvasDayStatusFromApi('${hit['status']}');
                       return GestureDetector(
                         onTap: () => setState(() => _selected = day),
                         child: CanvasDayCircle(
@@ -140,9 +152,19 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
                           ),
                         ),
                         const SizedBox(height: 4),
-                        const Text(
-                          'Day 2 · Chest + Triceps · 7 of 7 exercises · 58 min · ≈ 320 kcal',
-                          style: TextStyle(color: AppColors.muted, height: 1.35),
+                        Text(
+                          () {
+                            final dash = ref.watch(memberDashboardProvider).value;
+                            final days = dash?.planDays ?? const <Map<String, dynamic>>[];
+                            if (days.isEmpty) return 'No plan day for this date yet.';
+                            final idx = ((_selected - 1) % days.length).clamp(0, days.length - 1);
+                            final day = days[idx];
+                            final focus = planDayFocus(day, fallback: 'Plan day');
+                            final ex = day['exercises'];
+                            final count = ex is List ? ex.length : 0;
+                            return 'Day ${idx + 1} · $focus · $count exercises';
+                          }(),
+                          style: const TextStyle(color: AppColors.muted, height: 1.35),
                         ),
                         TextButton(
                           onPressed: () => context.push('/app/day-detail', extra: _selected),

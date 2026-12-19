@@ -31,6 +31,8 @@ class ExerciseThumb extends StatelessWidget {
   }
 
   Widget? _image() {
+    final network = _network();
+    if (network != null) return network;
     final asset = view.assetPath?.trim();
     if (asset != null && asset.isNotEmpty) {
       return Image.asset(
@@ -39,11 +41,10 @@ class ExerciseThumb extends StatelessWidget {
         height: size,
         fit: BoxFit.contain,
         gaplessPlayback: true,
-        errorBuilder: (context, error, stackTrace) =>
-            _network() ?? _blockIcon(),
+        errorBuilder: (context, error, stackTrace) => _blockIcon(),
       );
     }
-    return _network();
+    return null;
   }
 
   Widget? _network() {

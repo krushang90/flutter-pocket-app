@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
@@ -207,7 +208,7 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
               ),
               const SizedBox(height: 10),
               const Text(
-                "No tick: no plan until it's ticked (Rule 7).",
+                "No tick: no plan until it's ticked.",
                 style: TextStyle(color: AppColors.muted, fontSize: 13),
               ),
             ],
@@ -311,7 +312,7 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
                       ),
                     ),
                     const Text(
-                      'Under 18? → parent / guardian consent. Gender is required; it picks your exercise videos and body figure and never changes your plan (Rules 26, 30).',
+                      'Under 18? → parent / guardian consent. Gender is required; it picks your exercise videos and body figure and never changes your plan.',
                       textAlign: TextAlign.center,
                       style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.35),
                     ),
@@ -415,7 +416,7 @@ class _StepBody extends ConsumerWidget {
             ),
             const SizedBox(height: 10),
             const Text(
-              "No tick, no account: sign-up can't continue (Rule 7).",
+              "No tick, no account: sign-up can't continue.",
               style: TextStyle(color: AppColors.muted, fontSize: 13),
             ),
           ],
@@ -439,7 +440,7 @@ class _StepBody extends ConsumerWidget {
             ),
             const SizedBox(height: 8),
             const Text(
-              'This sets your starting level (Rule 1).',
+              'This sets your starting level.',
               style: TextStyle(color: AppColors.muted),
             ),
             const SizedBox(height: 16),
@@ -534,8 +535,8 @@ class _StepBody extends ConsumerWidget {
             else if (goals.isEmpty) ...[
               Text(
                 goalsAsync.hasError
-                    ? goalsAsync.error.toString()
-                    : 'No goals from the API yet.',
+                    ? memberFacingError(goalsAsync.error)
+                    : 'No goals yet. Try again.',
                 style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
               const SizedBox(height: 12),
@@ -600,8 +601,8 @@ class _StepBody extends ConsumerWidget {
             else if (planTypes.isEmpty) ...[
               Text(
                 optionsAsync.hasError
-                    ? optionsAsync.error.toString()
-                    : 'No plan types from the API yet.',
+                    ? memberFacingError(optionsAsync.error)
+                    : 'No plan types yet. Try again.',
                 style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
               const SizedBox(height: 12),
@@ -668,8 +669,8 @@ class _StepBody extends ConsumerWidget {
             else if (chips.isEmpty) ...[
               Text(
                 optionsAsync.hasError
-                    ? optionsAsync.error.toString()
-                    : 'No session lengths from the API yet.',
+                    ? memberFacingError(optionsAsync.error)
+                    : 'No session lengths yet. Try again.',
                 style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
               const SizedBox(height: 12),
@@ -1090,8 +1091,8 @@ class _HealthBody extends ConsumerWidget {
           const SizedBox(height: 12),
           Text(
             catalogAsync.hasError
-                ? catalogAsync.error.toString()
-                : 'No injury/medical options from the API yet.',
+                ? memberFacingError(catalogAsync.error)
+                : 'No injury or health options yet. Try again.',
             style: const TextStyle(color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 12),
@@ -1249,7 +1250,7 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
         ),
         const SizedBox(height: 6),
         const Text(
-          'Used for calories and BMI (Rule 19).',
+          'Used for calories and BMI.',
           style: TextStyle(color: AppColors.muted),
         ),
         const SizedBox(height: 14),
@@ -1525,8 +1526,8 @@ class _EquipmentBody extends ConsumerWidget {
     }
     if (equipmentCatalogForUi.isEmpty) {
       final detail = catalogAsync.hasError
-          ? catalogAsync.error.toString()
-          : 'No equipment returned from the API yet.';
+          ? memberFacingError(catalogAsync.error)
+          : 'No equipment yet. Try again.';
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

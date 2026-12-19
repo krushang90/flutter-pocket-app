@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../network/api_client.dart';
 import '../network/api_exception_mapper.dart';
 import '../theme/app_colors.dart';
 
@@ -24,14 +23,7 @@ class AsyncBody extends StatelessWidget {
       return const Center(child: CircularProgressIndicator(color: AppColors.orange));
     }
     if (error != null) {
-      final String msg;
-      if (error is ApiFailure) {
-        final f = error as ApiFailure;
-        final ep = f.endpoint ?? '';
-        msg = ep.isEmpty ? f.message : '$ep: ${f.message}';
-      } else {
-        msg = sanitizeApiMessage(error.toString());
-      }
+      final msg = memberFacingError(error);
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(24),

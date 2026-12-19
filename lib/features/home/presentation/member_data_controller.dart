@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/storage/pocket_ui_store.dart';
 import '../data/pocket_member_repository.dart';
 
 class MemberDashboard {
@@ -14,8 +15,15 @@ class MemberDashboard {
     required this.streak,
     required this.weekBars,
     this.contentTip,
+    this.content = const {},
     this.todaySession,
     this.hasActivePlan = false,
+    this.today = const {},
+    this.weekDays = const [],
+    this.isRestDay = false,
+    this.canStartWorkout = false,
+    this.welcomeBack = false,
+    this.daysAway = 0,
   });
 
   final Map<String, dynamic> stats;
@@ -28,8 +36,15 @@ class MemberDashboard {
   final List<double> weekBars;
   /// Optional tip/copy from `GET /home-gym/content` (null if 404/empty).
   final String? contentTip;
+  final Map<String, String> content;
   final Map<String, dynamic>? todaySession;
   final bool hasActivePlan;
+  final Map<String, dynamic> today;
+  final List<Map<String, dynamic>> weekDays;
+  final bool isRestDay;
+  final bool canStartWorkout;
+  final bool welcomeBack;
+  final int daysAway;
 }
 
 final memberDashboardProvider =
@@ -63,7 +78,10 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
 
     // Plans: surface real errors (do not swallow as {}); 404 → empty ok.
     final optional = await Future.wait([
-      soft404(repo.fetchStats, anyErrorEmpty: true),
+      soft404(
+        () => repo.fetchStats(range: ref.read(pocketUiProvider).statsRange),
+        anyErrorEmpty: true,
+      ),
       soft404(repo.fetchRuntime, anyErrorEmpty: true),
       soft404(repo.fetchContent, anyErrorEmpty: true),
       soft404(repo.fetchPlans),
@@ -74,22 +92,51 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
     final stats = optional[0];
     final runtime = optional[1];
     final content = optional[2];
+    try {
+      await ref.read(pocketUiProvider.notifier).hydrateFromNest();
+    } catch (_) {}
     final plans = optional[3];
     final todaySession = optional[4];
     final weekSessions = optional[5];
-    var merged = {...runtime, ...plans, ...todaySession, ...weekSessions};
-    var days = extractPlanDays(merged);
-    final hasPlan = extractPlanMap(merged) != null ||
+    // Plan days come only from GET /plans/active. Week payload is calendar dots.
+    var days = extractPlanDays(plans);
+    final hasPlan = extractPlanMap(plans) != null ||
         days.isNotEmpty ||
         (plans['plan'] is Map);
-    final daysDone = _planWorkoutDaysDone(runtime, merged);
-    var dayIndex = days.isEmpty
-        ? 0
-        : pickWorkoutDayIndex(days, planWorkoutDaysDone: daysDone);
-    var exercises = extractExercises(merged, dayIndex: dayIndex);
+    final today = todaySession['today'] is Map
+        ? Map<String, dynamic>.from(todaySession['today'] as Map)
+        : <String, dynamic>{};
+    final weekDays = [
+      for (final raw in (weekSessions['days'] is List
+          ? weekSessions['days'] as List
+          : const []))
+        if (raw is Map) Map<String, dynamic>.from(raw),
+    ];
+    final nestDayIndex = today['day_index'];
+    final calendarIdx = nestDayIndex is num
+        ? nestDayIndex.toInt() - 1
+        : DateTime.now().weekday - 1;
+    var dayIndex = days.isEmpty ? 0 : calendarIdx.clamp(0, days.length - 1);
+    final isRest = today['is_rest'] == true ||
+        (days.isNotEmpty && planDayIsRest(days[dayIndex]));
     final sessionMap = todaySession['session'] is Map
         ? Map<String, dynamic>.from(todaySession['session'] as Map)
-        : (todaySession.isNotEmpty ? todaySession : null);
+        : null;
+    var exercises = <Map<String, dynamic>>[];
+    if (sessionMap != null) {
+      exercises = extractExercises(todaySession, dayIndex: dayIndex);
+    }
+    if (exercises.isEmpty && today['exercises'] is List) {
+      exercises = [
+        for (final raw in today['exercises'] as List)
+          if (raw is Map) Map<String, dynamic>.from(raw),
+      ];
+    }
+    if (exercises.isEmpty && !isRest) {
+      exercises = extractExercises(plans, dayIndex: dayIndex);
+    }
+    final canStart = today['can_start'] == true ||
+        (hasPlan && !isRest && exercises.isNotEmpty);
     return MemberDashboard(
       stats: stats,
       runtime: runtime,
@@ -100,8 +147,15 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
       streak: streakFromStats(stats),
       weekBars: weekBarsFromStats(stats),
       contentTip: tipFromContent(content),
+      content: contentMapFromPayload(content),
       todaySession: sessionMap,
       hasActivePlan: hasPlan,
+      today: today,
+      weekDays: weekDays,
+      isRestDay: hasPlan && isRest,
+      canStartWorkout: canStart,
+      welcomeBack: today['welcome_back'] == true,
+      daysAway: today['days_away'] is num ? (today['days_away'] as num).toInt() : 0,
     );
   }
 
@@ -111,28 +165,7 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
   }
 }
 
-int _planWorkoutDaysDone(
-  Map<String, dynamic> runtime,
-  Map<String, dynamic> merged,
-) {
-  final nested = runtime['runtime'];
-  final map = nested is Map
-      ? Map<String, dynamic>.from(nested)
-      : runtime;
-  for (final source in [map, merged]) {
-    for (final key in const [
-      'plan_workout_days_done',
-      'workout_days_done',
-    ]) {
-      final v = source[key];
-      final n = v is int ? v : int.tryParse('$v');
-      if (n != null) return n;
-    }
-  }
-  return 0;
-}
-
-String planDayFocus(Map<String, dynamic>? day, {String fallback = 'Legs + Abs'}) {
+String planDayFocus(Map<String, dynamic>? day, {String fallback = 'Workout'}) {
   final raw = '${day?['name'] ?? day?['title'] ?? ''}'.trim();
   if (raw.isEmpty) return fallback;
   final cut = raw.indexOf('·');
@@ -202,11 +235,34 @@ class EquipmentListController
   }
 }
 
+Map<String, String> contentMapFromPayload(Map<String, dynamic> content) {
+  final nested = content['content'];
+  final map = nested is Map
+      ? Map<String, dynamic>.from(nested)
+      : content;
+  return {
+    for (final e in map.entries)
+      if ('${e.value}'.trim().isNotEmpty) '${e.key}': '${e.value}'.trim(),
+  };
+}
+
+String contentCopy(
+  Map<String, String> content,
+  String key,
+  String fallback,
+) {
+  final value = content[key]?.trim();
+  if (value != null && value.isNotEmpty) return value;
+  return fallback;
+}
+
 String? tipFromContent(Map<String, dynamic> content) {
   final nested = content['content'];
   final map = nested is Map
       ? Map<String, dynamic>.from(nested)
       : content;
+  final homeTip = map['home.tip'] ?? map['tip'];
+  if (homeTip is String && homeTip.trim().isNotEmpty) return homeTip.trim();
   for (final key in ['tip', 'tips', 'message', 'headline', 'body', 'copy']) {
     final value = map[key];
     if (value is String && value.trim().isNotEmpty) return value.trim();

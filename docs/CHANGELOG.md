@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-19 — Final 12 generate and session copy
+- **What:** Workout rest-day text shows once; plan generate batches day inserts and confirms the active plan; session screens use live kcal and Nest last-time logs.
+- **Why:** Screenshots showed duplicated rest copy and a stuck Building your plan screen; Final 12 requires last-time and kcal from real logs.
+- **Risk:** medium — generate still depends on beige + Supabase; last-time is empty until the member has logged that exercise before.
+
+## 2026-12-19 — Launch deep-sync (core member)
+- **What:** Plan days no longer overwritten by week dots; Nest today payload; member runtime/settings/favourites/custom/help/voice APIs; placeholder exercise media; shared thumbs; living screen map in `docs/PLAN.md`. Member screens no longer show Rule numbers, API routes, or sheet-spec notes.
+- **Why:** Ready-to-launch member APK, 100% dynamic from Nest/Supabase, images on every exercise/equipment row.
+- **Risk:** medium — placeholder media URLs replace later; partner gym, membership, and FCM stay out of this build.
+
 ## 2026-12-18 — Hybrid lite APK + equipment Storage + Nest sync
 - **What:** Split-per-abi APKs (~18MB arm64); equipment WebPs on Supabase Storage with `image_url` + Flutter chip thumbs; Nest `PUT/GET /members/me/equipment` + expanded profile PATCH; plan generate DTO-only; live session start no silent local fallback. Logged in `docs/PLAN.md`.
 - **Why:** Hybrid Gym/Home client-ready path, smaller APK, images not bundled in app.

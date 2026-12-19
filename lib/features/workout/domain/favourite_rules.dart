@@ -4,15 +4,21 @@ class FavouriteSlot {
     required this.name,
     required this.muscle,
     required this.type,
+    this.exerciseId,
+    this.imageUrl,
   });
 
   final String name;
   final String muscle;
   final String type;
+  final String? exerciseId;
+  final String? imageUrl;
 
   Map<String, String> toJson() => {
         'muscle': muscle,
         'type': type,
+        if (exerciseId != null && exerciseId!.isNotEmpty) 'exercise_id': exerciseId!,
+        if (imageUrl != null && imageUrl!.isNotEmpty) 'image_url': imageUrl!,
       };
 
   factory FavouriteSlot.fromJson(String name, Map<String, dynamic> json) {
@@ -20,6 +26,12 @@ class FavouriteSlot {
       name: name,
       muscle: '${json['muscle'] ?? ''}',
       type: '${json['type'] ?? ''}',
+      exerciseId: '${json['exercise_id'] ?? ''}'.trim().isEmpty
+          ? null
+          : '${json['exercise_id']}'.trim(),
+      imageUrl: '${json['image_url'] ?? ''}'.trim().isEmpty
+          ? null
+          : '${json['image_url']}'.trim(),
     );
   }
 }

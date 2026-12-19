@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/profile/member_profile.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/async_body.dart';
@@ -12,6 +13,7 @@ import '../data/pocket_member_repository.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../plan_setup/data/home_profile_options.dart';
 import '../../workout/domain/exercise_view.dart';
+import '../../workout/presentation/exercise_thumb.dart';
 import '../../workout/presentation/workout_session_controller.dart';
 import 'member_data_controller.dart';
 
@@ -51,7 +53,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           title: 'Workout paused',
           children: [
             const Text(
-              'Come back today and you continue from the next unfinished exercise. At the end of the day the session closes, and unfinished exercises count as not done (Rule 16).',
+              'Come back today and you continue from the next unfinished exercise. At the end of the day the session closes, and unfinished exercises count as not done.',
               style: TextStyle(color: AppColors.muted, height: 1.35),
             ),
             const SizedBox(height: 14),
@@ -142,10 +144,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       final start = await showCanvasSheet<bool>(
         context: context,
         child: CanvasSheetBody(
-          title: 'Welcome back!',
+          title: contentCopy(
+            ref.read(memberDashboardProvider).value?.content ?? const {},
+            'welcome.title',
+            'Welcome back!',
+          ),
           children: [
             Text(
-              "You've been away $days days. We'll check your health first, then you can ease back in (Rule 10).",
+              contentCopy(
+                ref.read(memberDashboardProvider).value?.content ?? const {},
+                'welcome.body',
+                "You've been away $days days. We'll check your health first, then you can ease back in.",
+              ),
               style: const TextStyle(color: AppColors.muted, height: 1.35),
             ),
             const SizedBox(height: 12),
@@ -174,10 +184,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       final choice = await showCanvasSheet<String>(
         context: context,
         child: CanvasSheetBody(
-          title: 'Welcome back!',
+          title: contentCopy(
+            ref.read(memberDashboardProvider).value?.content ?? const {},
+            'welcome.title',
+            'Welcome back!',
+          ),
           children: [
             Text(
-              "You've been away $days days. We'll check your health first, then you can ease back in (Rule 10).",
+              contentCopy(
+                ref.read(memberDashboardProvider).value?.content ?? const {},
+                'welcome.body',
+                "You've been away $days days. We'll check your health first, then you can ease back in.",
+              ),
               style: const TextStyle(color: AppColors.muted, height: 1.35),
             ),
             const SizedBox(height: 14),
@@ -213,10 +231,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   Future<void> _maybeDropLevel() async {
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
-    final experience = '${nested['experience'] ?? profile['experience'] ?? ''}'.toLowerCase();
+    final nested = memberProfileMap(profile);
+    final experience = '${nested['experience_level'] ?? nested['experience'] ?? ''}'.toLowerCase();
     if (experience.contains('begin')) return;
     final drop = await showCanvasSheet<bool>(
       context: context,
@@ -224,7 +240,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         title: 'Start one level lower for this plan?',
         children: [
           const Text(
-            'You have been away 90 days or more. Starting one level lower eases the first plan back (Rule 10).',
+            'You have been away 90 days or more. Starting one level lower eases the first plan back.',
             style: TextStyle(color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 14),
@@ -332,14 +348,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final day = data != null && todayIdx >= 0 && todayIdx < data.planDays.length
         ? data.planDays[todayIdx]
         : null;
-    final dayName = planDayFocus(day);
+    final dayName = planDayFocus(day, fallback: data?.isRestDay == true ? 'Rest day' : 'Today');
     final exercises = data?.exercises ?? const <Map<String, dynamic>>[];
     final strength = [
       for (final raw in exercises)
         if (!_extraBlock(raw)) raw,
     ];
-    final name = _firstName(data?.profile);
-    final level = _levelLabel(data?.profile);
+    final name = memberFirstName(data?.profile);
+    final level = memberLevelLabel(data?.profile);
+    final hasPlan = data?.hasActivePlan == true;
+    final isRest = data?.isRestDay == true;
     final planLabel = prefs.planType == 'custom' ? 'Custom' : 'Guided';
 
     return Scaffold(
@@ -453,9 +471,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        strength.isEmpty
+                        !hasPlan
                             ? 'No active plan yet'
-                            : 'Day ${todayIdx + 1} · $dayName',
+                            : isRest
+                                ? 'Day ${todayIdx + 1} · Rest day'
+                                : 'Day ${todayIdx + 1} · $dayName',
                         style: const TextStyle(
                           color: AppColors.onNavy,
                           fontSize: 22,
@@ -464,11 +484,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                       const SizedBox(height: 6),
                       Text(
-                        strength.isEmpty
-                            ? 'Generate a plan to see today’s workout.'
-                            : '${prefs.sessionMinutes} min · ${strength.length} exercises · + 15 min cardio · + Pro Workout',
+                        !hasPlan
+                            ? contentCopy(
+                                data?.content ?? const {},
+                                'no_plan.body',
+                                'Generate a plan to see today’s workout.',
+                              )
+                            : isRest
+                                ? contentCopy(
+                                    data?.content ?? const {},
+                                    'rest.body',
+                                    'Today is a rest day in your plan. Come back on a workout day.',
+                                  )
+                                : '${prefs.sessionMinutes} min · ${strength.length} exercises · + 15 min cardio · + Pro Workout',
                         style: const TextStyle(color: AppColors.whiteMuted, height: 1.3),
                       ),
+                      if (strength.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            for (final raw in strength.take(4)) ...[
+                              ExerciseThumb(
+                                view: ExerciseView.fromMap(raw),
+                                size: 40,
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                          ],
+                        ),
+                      ],
                       const SizedBox(height: 14),
                       PocketPrimaryButton(
                         label: strength.isEmpty ? 'Open workout' : 'Start workout',
@@ -492,9 +536,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     range: ui.statsRange,
                     showCalories: ui.showCalories,
                     showGroups: ui.showMuscleGroups,
-                    onRange: (range) => ref
-                        .read(pocketUiProvider.notifier)
-                        .patch(ui.copyWith(statsRange: range)),
+                    stats: data?.stats ?? const {},
+                    onRange: (range) async {
+                      await ref
+                          .read(pocketUiProvider.notifier)
+                          .patch(ui.copyWith(statsRange: range));
+                      await ref.read(memberDashboardProvider.notifier).refresh();
+                    },
                     onOpen: () => context.push('/app/muscle-focus'),
                   ),
                 const SizedBox(height: 10),
@@ -507,6 +555,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   )
                 else
                   _CalendarCard(
+                    weekDays: data?.weekDays ?? const [],
+                    stats: data?.stats ?? const {},
                     onOpen: () => context.push('/app/calendar-focus'),
                     onDay: (day) => context.push('/app/day-detail', extra: day),
                   ),
@@ -558,11 +608,84 @@ class _OffCard extends StatelessWidget {
   }
 }
 
+List<(String, double, int)> muscleRowsFromStats(Map<String, dynamic> stats) {
+  final nested = stats['stats'] is Map
+      ? Map<String, dynamic>.from(stats['stats'] as Map)
+      : stats;
+  final raw = nested['muscle_focus'];
+  if (raw is! List || raw.isEmpty) return const [];
+  return [
+    for (final item in raw)
+      if (item is Map)
+        (
+          '${item['muscle'] ?? item['name'] ?? 'Muscle'}',
+          (item['share'] is num) ? (item['share'] as num).toDouble() : 0,
+          (item['kcal'] is num) ? (item['kcal'] as num).round() : 0,
+        ),
+  ];
+}
+
+int statsKcal(Map<String, dynamic> stats) {
+  final nested = stats['stats'] is Map
+      ? Map<String, dynamic>.from(stats['stats'] as Map)
+      : stats;
+  final v = nested['kcal_total'] ?? nested['calories'];
+  if (v is num) return v.round();
+  return int.tryParse('$v') ?? 0;
+}
+
+Map<String, dynamic> _statsMap(Map<String, dynamic> stats) {
+  return stats['stats'] is Map
+      ? Map<String, dynamic>.from(stats['stats'] as Map)
+      : stats;
+}
+
+int _statsInt(Map<String, dynamic> stats, List<String> keys) {
+  final nested = _statsMap(stats);
+  for (final key in keys) {
+    final v = nested[key];
+    if (v is num) return v.round();
+    final parsed = int.tryParse('$v');
+    if (parsed != null) return parsed;
+  }
+  return 0;
+}
+
+String statsCardioLine(Map<String, dynamic> stats) {
+  final mins = _statsInt(stats, const ['cardio_minutes']);
+  final kcal = _statsInt(stats, const ['cardio_kcal']);
+  if (mins <= 0 && kcal <= 0) return 'Cardio    no logged minutes';
+  return 'Cardio    $mins min · ≈ $kcal kcal';
+}
+
+String statsProLine(Map<String, dynamic> stats) {
+  final nested = _statsMap(stats);
+  final raw = nested['pro_minutes'];
+  final mins = raw is num ? raw.toDouble() : double.tryParse('$raw') ?? 0;
+  final kcal = _statsInt(stats, const ['pro_kcal']);
+  if (mins <= 0 && kcal <= 0) return 'Pro Workout    no logged stretches';
+  final whole = mins.round();
+  final label = (mins - whole).abs() < 0.05
+      ? '$whole min'
+      : '${mins.toStringAsFixed(1)} min';
+  return 'Pro Workout    $label · ≈ $kcal kcal';
+}
+
+int statsWorkouts(Map<String, dynamic> stats) {
+  final nested = stats['stats'] is Map
+      ? Map<String, dynamic>.from(stats['stats'] as Map)
+      : stats;
+  final v = nested['workouts'] ?? nested['sessions'];
+  if (v is num) return v.round();
+  return int.tryParse('$v') ?? 0;
+}
+
 class _MuscleCard extends StatelessWidget {
   const _MuscleCard({
     required this.range,
     required this.showCalories,
     required this.showGroups,
+    required this.stats,
     required this.onRange,
     required this.onOpen,
   });
@@ -570,17 +693,9 @@ class _MuscleCard extends StatelessWidget {
   final String range;
   final bool showCalories;
   final bool showGroups;
+  final Map<String, dynamic> stats;
   final ValueChanged<String> onRange;
   final VoidCallback onOpen;
-
-  static const _rows = [
-    ('Legs', 0.26, 160),
-    ('Chest', 0.20, 123),
-    ('Back', 0.18, 111),
-    ('Arms', 0.14, 86),
-    ('Shoulders', 0.12, 74),
-    ('Abs', 0.10, 62),
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -645,51 +760,57 @@ class _MuscleCard extends StatelessWidget {
                   Expanded(
                     child: _StatBox(
                       label: 'Total burned',
-                      value: showCalories ? '≈ 1,062 kcal' : '100%',
+                      value: showCalories ? '≈ ${statsKcal(stats)} kcal' : '100%',
                     ),
                   ),
                   const SizedBox(width: 8),
-                  const Expanded(child: _StatBox(label: 'Workouts', value: '4')),
+                  Expanded(child: _StatBox(label: 'Workouts', value: '${statsWorkouts(stats)}')),
                 ],
               ),
               if (showGroups) ...[
                 const SizedBox(height: 8),
-                for (final row in _rows)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 84,
-                          child: Text(
-                            row.$1,
-                            style: const TextStyle(
-                              color: AppColors.navy,
-                              fontWeight: FontWeight.w700,
+                if (muscleRowsFromStats(stats).isEmpty)
+                  const Text(
+                    'Log a workout to see muscle focus.',
+                    style: TextStyle(color: AppColors.muted, fontSize: 13),
+                  )
+                else
+                  for (final row in muscleRowsFromStats(stats))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 84,
+                            child: Text(
+                              row.$1,
+                              style: const TextStyle(
+                                color: AppColors.navy,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                        ),
-                        Expanded(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(99),
-                            child: LinearProgressIndicator(
-                              value: row.$2,
-                              minHeight: 8,
-                              color: AppColors.orange,
-                              backgroundColor: AppColors.border,
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(99),
+                              child: LinearProgressIndicator(
+                                value: row.$2.clamp(0, 1),
+                                minHeight: 8,
+                                color: AppColors.orange,
+                                backgroundColor: AppColors.border,
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          showCalories
-                              ? '${(row.$2 * 100).round()}% · ≈ ${row.$3} kcal'
-                              : '${(row.$2 * 100).round()}%',
-                          style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                        ),
-                      ],
+                          const SizedBox(width: 8),
+                          Text(
+                            showCalories
+                                ? '${(row.$2 * 100).round()}% · ≈ ${row.$3} kcal'
+                                : '${(row.$2 * 100).round()}%',
+                            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
               ] else
                 const Padding(
                   padding: EdgeInsets.only(top: 8),
@@ -706,13 +827,14 @@ class _MuscleCard extends StatelessWidget {
   }
 }
 
-class _CaloriesCard extends StatelessWidget {
+class _CaloriesCard extends ConsumerWidget {
   const _CaloriesCard({required this.onOpen});
 
   final VoidCallback onOpen;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final stats = ref.watch(memberDashboardProvider).value?.stats ?? const {};
     return Material(
       color: AppColors.card,
       shape: RoundedRectangleBorder(
@@ -722,12 +844,12 @@ class _CaloriesCard extends StatelessWidget {
       child: InkWell(
         onTap: onOpen,
         borderRadius: BorderRadius.circular(16),
-        child: const Padding(
-          padding: EdgeInsets.all(16),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
+              const Text(
                 'Calories burned',
                 style: TextStyle(
                   color: AppColors.navy,
@@ -735,10 +857,10 @@ class _CaloriesCard extends StatelessWidget {
                   fontSize: 18,
                 ),
               ),
-              SizedBox(height: 8),
+              const SizedBox(height: 8),
               Text(
-                '≈ 1,062 kcal',
-                style: TextStyle(
+                '≈ ${statsKcal(stats)} kcal',
+                style: const TextStyle(
                   color: AppColors.navy,
                   fontWeight: FontWeight.w800,
                   fontSize: 22,
@@ -795,16 +917,39 @@ class _StatBox extends StatelessWidget {
 }
 
 class _CalendarCard extends StatelessWidget {
-  const _CalendarCard({required this.onOpen, required this.onDay});
+  const _CalendarCard({
+    required this.onOpen,
+    required this.onDay,
+    required this.weekDays,
+    required this.stats,
+  });
 
   final VoidCallback onOpen;
   final ValueChanged<int> onDay;
+  final List<Map<String, dynamic>> weekDays;
+  final Map<String, dynamic> stats;
 
   @override
   Widget build(BuildContext context) {
     final now = DateTime.now();
     final daysInMonth = DateTime(now.year, now.month + 1, 0).day;
     final firstWeekday = DateTime(now.year, now.month, 1).weekday;
+    var workouts = 0, partly = 0, rest = 0, absent = 0;
+    for (final d in weekDays) {
+      switch ('${d['status']}') {
+        case 'workout':
+          workouts++;
+        case 'partly':
+          partly++;
+        case 'absent':
+          absent++;
+        default:
+          rest++;
+      }
+    }
+    if (weekDays.isEmpty) {
+      workouts = statsWorkouts(stats);
+    }
     return Material(
       color: AppColors.card,
       shape: RoundedRectangleBorder(
@@ -839,15 +984,15 @@ class _CalendarCard extends StatelessWidget {
                 style: const TextStyle(color: AppColors.muted, fontSize: 13),
               ),
               const SizedBox(height: 8),
-              const Row(
+              Row(
                 children: [
-                  Expanded(child: _StatBox(label: 'Workouts', value: '4', valueFirst: true)),
-                  SizedBox(width: 6),
-                  Expanded(child: _StatBox(label: 'Partly done', value: '1', valueFirst: true)),
-                  SizedBox(width: 6),
-                  Expanded(child: _StatBox(label: 'Rest', value: '5', valueFirst: true)),
-                  SizedBox(width: 6),
-                  Expanded(child: _StatBox(label: 'Absent', value: '0', valueFirst: true)),
+                  Expanded(child: _StatBox(label: 'Workouts', value: '$workouts', valueFirst: true)),
+                  const SizedBox(width: 6),
+                  Expanded(child: _StatBox(label: 'Partly done', value: '$partly', valueFirst: true)),
+                  const SizedBox(width: 6),
+                  Expanded(child: _StatBox(label: 'Rest', value: '$rest', valueFirst: true)),
+                  const SizedBox(width: 6),
+                  Expanded(child: _StatBox(label: 'Absent', value: '$absent', valueFirst: true)),
                 ],
               ),
               const SizedBox(height: 8),
@@ -866,7 +1011,15 @@ class _CalendarCard extends StatelessWidget {
                 itemBuilder: (context, index) {
                   if (index < firstWeekday - 1) return const SizedBox.shrink();
                   final day = index - (firstWeekday - 2);
-                  final status = canvasDayStatus(DateTime(now.year, now.month, day), today: now);
+                  final iso =
+                      '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+                  Map<String, dynamic>? hit;
+                  for (final row in weekDays) {
+                    if ('${row['date']}' == iso) hit = row;
+                  }
+                  final status = hit == null
+                      ? canvasDayStatus(DateTime(now.year, now.month, day), today: now)
+                      : canvasDayStatusFromApi('${hit['status']}');
                   return GestureDetector(
                     onTap: () => onDay(day),
                     child: CanvasDayCircle(
@@ -903,23 +1056,6 @@ String _month(int month) {
     'Dec',
   ];
   return names[(month - 1).clamp(0, 11)];
-}
-
-String _firstName(Map<String, dynamic>? profile) {
-  if (profile == null) return 'Member';
-  final nested = profile['profile'];
-  final map = nested is Map ? nested : profile;
-  final full = '${map['full_name'] ?? map['name'] ?? map['display_name'] ?? 'Member'}'.trim();
-  if (full.isEmpty) return 'Member';
-  return full.split(RegExp(r'\s+')).first;
-}
-
-String _levelLabel(Map<String, dynamic>? profile) {
-  final raw = '${profile?['experience'] ?? profile?['profile']?['experience'] ?? 'intermediate'}'
-      .toLowerCase();
-  if (raw.contains('begin')) return 'Beginner';
-  if (raw.contains('adv')) return 'Advanced';
-  return 'Intermediate';
 }
 
 String goalChipLabel(String goal) => goalLabelFromApi(goal);

@@ -51,6 +51,23 @@ class CatalogApi {
     }
   }
 
+  Future<Map<String, dynamic>> fetchContent() async {
+    try {
+      final res = await _api.get<dynamic>(ApiEndpoints.catalogContent);
+      final data = res.data;
+      if (data is Map) return Map<String, dynamic>.from(data);
+      return <String, dynamic>{};
+    } catch (e) {
+      throw mapDioToApiFailure(e, endpoint: ApiEndpoints.catalogContent);
+    }
+  }
+
+  Future<List<Map<String, dynamic>>> fetchVoiceTopics() =>
+      _fetchList(ApiEndpoints.catalogVoiceTopics);
+
+  Future<List<Map<String, dynamic>>> fetchMuscles() =>
+      _fetchList(ApiEndpoints.catalogMuscles);
+
   /// Nest `GET /catalog/options` — goals, plan_types, session_minutes, etc.
   Future<Map<String, dynamic>> fetchOptions() async {
     try {

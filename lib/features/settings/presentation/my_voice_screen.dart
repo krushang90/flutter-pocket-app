@@ -7,22 +7,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/navigation/pocket_back.dart';
+import '../../../core/profile/member_profile.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
-
-const myVoiceTopics = <String>[
-  'Complaint',
-  'Problem / bug',
-  'My plan or exercises',
-  'Equipment',
-  'Account and login',
-  'Payment / subscription',
-  'Idea / suggestion',
-  'Something else',
-];
 
 class MyVoiceScreen extends ConsumerStatefulWidget {
   const MyVoiceScreen({super.key});
@@ -32,12 +22,41 @@ class MyVoiceScreen extends ConsumerStatefulWidget {
 }
 
 class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
-  String? _topic = 'Payment / subscription';
+  String? _topic;
+  String? _topicCode;
+  List<Map<String, dynamic>> _topics = const [];
   final _message = TextEditingController();
   String? _screenshotName;
   var _includeInfo = true;
   var _busy = false;
   String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTopics();
+  }
+
+  Future<void> _loadTopics() async {
+    try {
+      final rows =
+          await ref.read(pocketMemberRepositoryProvider).catalogApi.fetchVoiceTopics();
+      final active = [
+        for (final row in rows)
+          if (row['active'] != false) row,
+      ];
+      if (!mounted) return;
+      setState(() {
+        _topics = active;
+        if (_topic == null && active.isNotEmpty) {
+          _topic = '${active.first['title'] ?? active.first['code']}';
+          _topicCode = '${active.first['code'] ?? _topic}';
+        }
+      });
+    } catch (e) {
+      if (mounted) setState(() => _error = '$e');
+    }
+  }
 
   @override
   void dispose() {
@@ -69,9 +88,11 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
       _error = null;
     });
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
+    final nested = profile['member'] is Map
+        ? Map<String, dynamic>.from(profile['member'] as Map)
+        : profile['profile'] is Map
+            ? Map<String, dynamic>.from(profile['profile'] as Map)
+            : profile;
     final email = '${nested['email'] ?? ''}'.trim();
     final entry = {
       'topic': _topic,
@@ -82,17 +103,23 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
       'sent_at': DateTime.now().toIso8601String(),
     };
     try {
+      await ref.read(pocketMemberRepositoryProvider).memberApi.postVoice({
+        'topic_code': _topicCode ?? _topic,
+        'message': message,
+        if (_screenshotName != null) 'screenshot_path': _screenshotName,
+        if (_includeInfo) 'app_version': '0.1.2',
+      });
       final prefs = await SharedPreferences.getInstance();
       final existing = prefs.getStringList('pocket_my_voice') ?? <String>[];
       existing.add(jsonEncode(entry));
       await prefs.setStringList('pocket_my_voice', existing);
-      try {
-        await ref.read(pocketMemberRepositoryProvider).updateRuntime({
-          'my_voice_last': entry,
-        });
-      } catch (_) {}
       if (!mounted) return;
       context.go('/app/my-voice-sent');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = '$e');
+        showPocketNotice(context, '$e');
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -130,23 +157,36 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  for (final topic in myVoiceTopics)
+                  if (_topics.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        'Topics load from Pocket. Retry if this stays empty.',
+                        style: TextStyle(color: AppColors.muted),
+                      ),
+                    ),
+                  for (final topic in _topics)
                     InkWell(
-                      onTap: () => setState(() => _topic = topic),
+                      onTap: () => setState(() {
+                        _topic = '${topic['title'] ?? topic['code']}';
+                        _topicCode = '${topic['code'] ?? _topic}';
+                      }),
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 7),
                         child: Row(
                           children: [
                             Icon(
-                              _topic == topic
+                              _topic == '${topic['title'] ?? topic['code']}'
                                   ? Icons.radio_button_checked
                                   : Icons.radio_button_unchecked,
-                              color: _topic == topic ? AppColors.orange : AppColors.muted,
+                              color: _topic == '${topic['title'] ?? topic['code']}'
+                                  ? AppColors.orange
+                                  : AppColors.muted,
                               size: 22,
                             ),
                             const SizedBox(width: 12),
                             Text(
-                              topic,
+                              '${topic['title'] ?? topic['code']}',
                               style: const TextStyle(
                                 color: AppColors.navy,
                                 fontWeight: FontWeight.w600,
@@ -159,7 +199,15 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
                   const PocketFieldLabel('Your message'),
                   PocketTextField(
                     controller: _message,
-                    hint: 'What did you pay for, and when?',
+                    hint: () {
+                      for (final topic in _topics) {
+                        if ('${topic['title'] ?? topic['code']}' == _topic) {
+                          final hint = '${topic['hint'] ?? ''}'.trim();
+                          if (hint.isNotEmpty) return hint;
+                        }
+                      }
+                      return 'Describe the issue';
+                    }(),
                     maxLines: 4,
                     maxLength: 1000,
                     onChanged: (_) => setState(() {}),
@@ -277,7 +325,7 @@ class MyVoiceSentScreen extends ConsumerStatefulWidget {
 }
 
 class _MyVoiceSentScreenState extends ConsumerState<MyVoiceSentScreen> {
-  String _topic = 'Payment / subscription';
+  String _topic = 'Your message';
 
   @override
   void initState() {
@@ -297,14 +345,8 @@ class _MyVoiceSentScreenState extends ConsumerState<MyVoiceSentScreen> {
   @override
   Widget build(BuildContext context) {
     final profile = ref.watch(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
-    final full = '${nested['full_name'] ?? nested['name'] ?? 'there'}'.trim();
+    final full = memberDisplayName(profile, fallback: 'there');
     final first = full.isEmpty ? 'there' : full.split(RegExp(r'\s+')).first;
-    final phone = formatPhoneLabel(
-      '${nested['phone'] ?? nested['mobile'] ?? ''}',
-    );
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -374,7 +416,7 @@ class _MyVoiceSentScreenState extends ConsumerState<MyVoiceSentScreen> {
                     ),
                     const Spacer(),
                     Text(
-                      'Your team sees: [$_topic] ${full.isEmpty ? first : full}${phone.isEmpty ? '' : ' · $phone'}, the message, screenshot and app version (Rule 29).',
+                      'We receive your topic, message, screenshot and app version so we can reply.',
                       style: const TextStyle(color: AppColors.muted, height: 1.35),
                     ),
                   ],

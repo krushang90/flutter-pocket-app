@@ -81,10 +81,18 @@ class OnboardingRepository {
     await syncRuntimeGates(phone);
     await gates.setSignupDone(phone);
 
+    if (await _hasActivePlan()) {
+      await gates.setPlanDone(phone);
+      try {
+        await memberApi.updateHomeGymRuntime({'plan_generation_complete': true});
+      } catch (_) {}
+      return AuthStatus.authenticated;
+    }
+
     if (!await gates.isPlanDone(phone)) {
       return AuthStatus.needsPlanGeneration;
     }
-    return AuthStatus.authenticated;
+    return AuthStatus.needsPlanGeneration;
   }
 
   Future<void> selectPocketProduct(String phone) =>
@@ -161,23 +169,16 @@ class OnboardingRepository {
       prefs: effectivePrefs,
       runtime: runtime,
     );
-    late Map<String, dynamic> generated;
     try {
-      generated = await memberApi.generateHomeGymPlan(body);
+      await memberApi.generateHomeGymPlan(body);
     } catch (_) {
       body = {...body, 'plan_type': 'full_body'};
       try {
-        generated = await memberApi.generateHomeGymPlan(body);
+        await memberApi.generateHomeGymPlan(body);
       } catch (e2) {
         throw mapDioToApiFailure(e2, endpoint: '/plans/generate');
       }
     }
-    try {
-      await memberApi.verifyHomeGymPlan(buildPlanVerifyPayload(generated));
-    } on ApiFailure catch (e) {
-      if (e.statusCode != 404) rethrow;
-    } catch (_) {}
-
     if (!await _hasActivePlan()) {
       try {
         await memberApi.generateHomeGymPlan({

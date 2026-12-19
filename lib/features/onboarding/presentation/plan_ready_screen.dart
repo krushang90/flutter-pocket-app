@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/profile/member_profile.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../auth/domain/auth_models.dart';
@@ -131,16 +132,22 @@ class _PlanReadyScreenState extends ConsumerState<PlanReadyScreen> {
       _ => 'Full Body',
     };
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
-    final experience = '${nested['experience'] ?? ''}'.toLowerCase();
+    final nested = memberProfileMap(profile);
+    final experience =
+        '${nested['experience_level'] ?? nested['experience'] ?? ''}'.toLowerCase();
     final level = experience.contains('begin')
         ? 'Beginner'
         : experience.contains('adv')
             ? 'Advanced'
             : 'Intermediate';
-    return '$goal · $level · $area · 5 days · ${prefs.sessionMinutes} min';
+    final liveDays = ref.read(memberDashboardProvider).value?.planDays
+            .where((d) => d['is_rest'] != true)
+            .length ??
+        0;
+    final days = prefs.planType == 'custom'
+        ? (liveDays > 0 ? '$liveDays days' : 'Custom days')
+        : (liveDays > 0 ? '$liveDays days' : '5 days');
+    return '$goal · $level · $area · $days · ${prefs.sessionMinutes} min';
   }
 
   @override

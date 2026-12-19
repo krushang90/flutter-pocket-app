@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../catalog/data/catalog_providers.dart';
@@ -199,9 +200,11 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     if (_asked) return;
     _asked = true;
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
+    final nested = profile['member'] is Map
+        ? Map<String, dynamic>.from(profile['member'] as Map)
+        : profile['profile'] is Map
+            ? Map<String, dynamic>.from(profile['profile'] as Map)
+            : profile;
     final place =
         '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}';
     if (mounted) {
@@ -210,6 +213,26 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
         _originalPlace = _place;
       });
     }
+    try {
+      final live = await ref.read(pocketMemberRepositoryProvider).fetchEquipment();
+      final rows = live['equipment'];
+      if (rows is List && rows.isNotEmpty) {
+        final ids = [
+          for (final row in rows.whereType<Map>())
+            '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+        ].where((id) => id.isNotEmpty).toList();
+        if (!mounted) return;
+        setState(() {
+          _selected
+            ..clear()
+            ..addAll(ids);
+          _original
+            ..clear()
+            ..addAll(_selected);
+        });
+        return;
+      }
+    } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getStringList('pocket_saved_equipment') ?? const <String>[];
     if (!mounted) return;
@@ -244,7 +267,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
       child: CanvasSheetBody(
         title: 'Use your saved ${_placeLabel(place)} list?',
         children: [
-          const Text('Saved 3 Dec', style: TextStyle(color: AppColors.muted)),
+          const Text('Saved list from your account', style: TextStyle(color: AppColors.muted)),
           Text(
             '${saved.length} items · ${saved.where((id) => id.startsWith('cardio__')).length} cardio machines',
             style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w700),
@@ -266,7 +289,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Shown when you go back to At a Gym or Home with equipment and that place has a saved list. Saving builds a new plan (Rules 8, 11).',
+            'Saving builds a new plan from the list you keep.',
             style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
           ),
         ],
@@ -328,7 +351,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Shown when you leave My Equipment (back, another tab) with unsaved changes, for example after tapping Start fresh by mistake (Rule 11).',
+            'Your ticks stay until you save.',
             style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
           ),
         ],
@@ -383,7 +406,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Cancel keeps you on My Equipment with your changes. Also shown when a removed item leaves an exercise with no replacement. A cardio-only change saves without this question and keeps your plan (Rules 8, 11, 23).',
+              'Cancel keeps you on My Equipment with your changes. If a removed item leaves an exercise with no replacement, Pocket asks to build a new plan. A cardio-only change saves without this question and keeps your plan.',
               style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
             ),
           ],
@@ -446,7 +469,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
             ),
             const SizedBox(height: 8),
             const Text(
-              'Shown when you add items in the same place and save. Removed items in the same save are handled first (Rule 11).',
+              'Removed items in the same save are handled first.',
               style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
             ),
           ],
@@ -492,8 +515,8 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     }
     if (equipmentCatalogForUi.isEmpty) {
       final detail = catalogAsync.hasError
-          ? catalogAsync.error.toString()
-          : 'No equipment returned from the API yet.';
+          ? memberFacingError(catalogAsync.error)
+          : 'No equipment yet. Try again.';
       return Scaffold(
         backgroundColor: AppColors.bg,
         body: SafeArea(
@@ -596,7 +619,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                                 text: 'your saved list or start fresh',
                                 style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
                               ),
-                              TextSpan(text: ' (Rule 11). '),
+                              TextSpan(text: '. '),
                               TextSpan(
                                 text: 'Home with equipment',
                                 style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
@@ -703,7 +726,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                               ),
                               TextSpan(
                                 text:
-                                    '; a new place builds a new plan; cardio only keeps it (Rules 11, 23). ',
+                                    '; a new place builds a new plan; cardio only keeps it. ',
                               ),
                               TextSpan(
                                 text: 'Leaving without saving',
@@ -721,12 +744,12 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                           TextSpan(
                             style: TextStyle(color: AppColors.muted, height: 1.35, fontSize: 12),
                             children: [
-                              TextSpan(text: 'Short list from the Equipment List\'s "'),
+                              TextSpan(text: 'A short '),
                               TextSpan(
-                                text: 'Home List',
+                                text: 'Home list',
                                 style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
                               ),
-                              TextSpan(text: '" column, nothing ticked. Items you tick under '),
+                              TextSpan(text: ', nothing ticked. Items you tick under '),
                               TextSpan(
                                 text: 'Add more',
                                 style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
@@ -748,7 +771,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                                 text: 'only those exercises',
                                 style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
                               ),
-                              TextSpan(text: ' (Rules 8, 11, 23).'),
+                              TextSpan(text: '.'),
                             ],
                           ),
                         ),
@@ -1158,14 +1181,36 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
   bool _isDesigned(Map<String, dynamic> plan) => customPlanIsDesigned(plan);
 
   Future<void> _load() async {
-    final raw =
-        (await SharedPreferences.getInstance()).getString('pocket_custom_plans');
-    if (!mounted) return;
     const stubs = [
       {'name': 'Full Body', 'designed': false, 'custom_area': 'full_body'},
       {'name': 'Upper Body', 'designed': false, 'custom_area': 'upper_body'},
       {'name': 'Lower Body', 'designed': false, 'custom_area': 'lower_body'},
     ];
+    try {
+      final res = await ref.read(pocketMemberRepositoryProvider).memberApi.fetchCustomPlans();
+      final items = res['items'] ?? res['plans'];
+      if (items is List && items.isNotEmpty) {
+        final loaded = [
+          for (final item in items)
+            if (item is Map) Map<String, dynamic>.from(item),
+        ];
+        final names = {for (final plan in loaded) '${plan['name']}'};
+        if (!mounted) return;
+        setState(() {
+          _plans = [
+            ...loaded,
+            for (final stub in stubs)
+              if (!names.contains(stub['name'])) Map<String, dynamic>.from(stub),
+          ];
+        });
+        await (await SharedPreferences.getInstance())
+            .setString('pocket_custom_plans', jsonEncode(_plans));
+        return;
+      }
+    } catch (_) {}
+    final raw =
+        (await SharedPreferences.getInstance()).getString('pocket_custom_plans');
+    if (!mounted) return;
     if (raw == null || raw.isEmpty) {
       setState(() => _plans = stubs.map(Map<String, dynamic>.from).toList());
       return;
@@ -1230,7 +1275,7 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
                 children: [
                   const Text(
-                    'One saved plan per area. Use starts it as it is; Edit opens it; New starts blank (Rule 24).',
+                    'One saved plan per area. Use starts it as it is; Edit opens it; New starts blank.',
                     style: TextStyle(color: AppColors.muted, height: 1.35),
                   ),
                   const SizedBox(height: 12),
@@ -1414,6 +1459,14 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
   }
 
   Future<void> _hydrateFromStore() async {
+    try {
+      final res = await ref.read(pocketMemberRepositoryProvider).memberApi.fetchCustomPlans();
+      final items = res['items'] ?? res['plans'];
+      if (items is List) {
+        await (await SharedPreferences.getInstance())
+            .setString('pocket_custom_plans', jsonEncode(items));
+      }
+    } catch (_) {}
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('pocket_custom_plans');
     if (raw == null || raw.isEmpty) {
@@ -1591,6 +1644,16 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
       'custom_consent': false,
     });
     await prefs.setString('pocket_custom_plans', jsonEncode(list));
+    try {
+      await ref.read(pocketMemberRepositoryProvider).memberApi.putCustomPlan({
+        'area': area,
+        'days_per_week': _days,
+        'name': _planName,
+        'active': true,
+        'consent': false,
+        'custom_days': customDays,
+      });
+    } catch (_) {}
     if (!mounted) return;
     context.push('/app/replace-consent');
   }
@@ -1832,7 +1895,7 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
                     title: 'Replace your saved plan?',
                     children: [
                       const Text(
-                        'You already have a saved Full Body Custom plan (saved 5 Dec). Replace it with this new one?',
+                        'You already have a saved Full Body Custom plan. Replace it with this new one?',
                         style: TextStyle(color: AppColors.muted, height: 1.35),
                       ),
                       const SizedBox(height: 8),
@@ -1941,8 +2004,8 @@ class HealthSafetyScreen extends ConsumerWidget {
                   else if (failed) ...[
                     Text(
                       catalogAsync.hasError
-                          ? catalogAsync.error.toString()
-                          : 'No injury/medical options from the API yet.',
+                          ? memberFacingError(catalogAsync.error)
+                          : 'No injury or health options yet. Try again.',
                       style: const TextStyle(color: AppColors.muted, height: 1.35),
                     ),
                     const SizedBox(height: 12),
@@ -2043,7 +2106,7 @@ class HealthSafetyScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      "Muscles you injure are left out of your plan. A new medical problem puts the plan on hold until you tick your doctor's OK (Rule 7).",
+                      "Muscles you injure are left out of your plan. A new medical problem puts the plan on hold until you tick your doctor's OK.",
                       style: TextStyle(color: AppColors.muted, height: 1.35),
                     ),
                   ],
@@ -2084,7 +2147,7 @@ class HealthSafetyScreen extends ConsumerWidget {
                               ),
                               const SizedBox(height: 10),
                               const Text(
-                                "No tick: no plan until it's ticked (Rule 7).",
+                                "No tick: no plan until it's ticked.",
                                 style: TextStyle(color: AppColors.muted, fontSize: 13),
                               ),
                             ],
@@ -2097,6 +2160,22 @@ class HealthSafetyScreen extends ConsumerWidget {
                           prefs.copyWith(medicalConsent: true),
                         );
                   }
+                  final latest = ref.read(final9PrefsProvider).prefs;
+                  try {
+                    await ref.read(pocketMemberRepositoryProvider).memberApi.replaceMembersInjuries(
+                          injuryIds: latest.injuries
+                              .where((i) => i.trim().isNotEmpty && i != 'None')
+                              .toList(),
+                          labels: latest.injuries
+                              .where((i) => i.trim().isNotEmpty && i != 'None')
+                              .toList(),
+                        );
+                    await ref.read(pocketMemberRepositoryProvider).memberApi.replaceMembersMedical(
+                          medicalIds: latest.medicalProblems,
+                          labels: latest.medicalProblems,
+                          consent: latest.medicalConsent,
+                        );
+                  } catch (_) {}
                   if (context.mounted) context.pop();
                 },
               ),
@@ -2177,7 +2256,13 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
         equipmentItemIds: place == 'none' ? null : equipmentIds,
       );
       final body = await repo.buildGeneratePayloadFromServer(prefs: prefs);
-      await repo.generateAndVerifyPlan(body);
+      await repo.generateAndVerifyPlan(body).timeout(
+        const Duration(seconds: 75),
+        onTimeout: () => throw ApiFailure(
+          'Building your plan took too long. Try again.',
+          endpoint: '/plans/generate',
+        ),
+      );
       await ref.read(memberDashboardProvider.notifier).refresh();
       final dash = ref.read(memberDashboardProvider).value;
       // Rest days have an active plan with zero exercises — that is success.
@@ -2190,7 +2275,10 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
       }
       if (mounted) setState(() => _ok = true);
     } catch (e) {
-      final msg = e is ApiFailure ? e.message : e.toString();
+      final msg = memberFacingError(
+        e,
+        'Could not build your plan. Try again.',
+      );
       if (mounted) setState(() => _error = msg);
     }
     if (mounted) setState(() => _busy = false);
@@ -2230,25 +2318,27 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    if (_busy) ...[
-                      const SizedBox(height: 16),
-                      const Center(child: CircularProgressIndicator(color: AppColors.orange)),
-                    ],
                     const Spacer(),
                     Center(
-                      child: Container(
-                        width: 72,
-                        height: 72,
-                        decoration: BoxDecoration(
-                          color: _error != null ? AppColors.canvasGrey : AppColors.peach,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Icon(
-                          _error != null ? Icons.error_outline : Icons.check,
-                          color: AppColors.orange,
-                          size: 36,
-                        ),
-                      ),
+                      child: _busy
+                          ? const CircularProgressIndicator(color: AppColors.orange)
+                          : Container(
+                              width: 72,
+                              height: 72,
+                              decoration: BoxDecoration(
+                                color: _error != null
+                                    ? AppColors.canvasGrey
+                                    : AppColors.peach,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                _error != null
+                                    ? Icons.error_outline
+                                    : Icons.check,
+                                color: AppColors.orange,
+                                size: 36,
+                              ),
+                            ),
                     ),
                     const SizedBox(height: 16),
                     Text(
@@ -2263,7 +2353,7 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
                     const SizedBox(height: 8),
                     Text(
                       _error ??
-                          'Built from your latest Plan Setup. At least 60% of exercises are new from your 2nd plan on (Rule 8).',
+                          'Built from your latest Plan Setup. At least 60% of exercises are new from your 2nd plan on.',
                       textAlign: TextAlign.center,
                       style: const TextStyle(color: AppColors.muted, height: 1.35),
                     ),
@@ -2317,11 +2407,19 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
                         label: 'Back to Plan Setup',
                         onPressed: () => context.go('/app/plan-setup'),
                       ),
-                    ] else
+                    ] else ...[
                       PocketPrimaryButton(
                         label: 'Go to Home',
                         onPressed: _busy ? null : () => context.go('/app/home'),
                       ),
+                      if (_busy) ...[
+                        const SizedBox(height: 8),
+                        PocketGhostButton(
+                          label: 'Back to Plan Setup',
+                          onPressed: () => context.go('/app/plan-setup'),
+                        ),
+                      ],
+                    ],
                   ],
                 ),
               ),
@@ -2423,7 +2521,7 @@ class ExercisesChangedScreen extends StatelessWidget {
                 title: '2 exercises changed',
                 children: [
                   const Text(
-                    'Leg Press was removed, so these exercises now use your other equipment. Everything else in your plan stays the same.',
+                    'Removed equipment changed only the exercises that needed it. Everything else in your plan stays the same.',
                     style: TextStyle(color: AppColors.muted, height: 1.35),
                   ),
                   const SizedBox(height: 10),
@@ -2434,13 +2532,9 @@ class ExercisesChangedScreen extends StatelessWidget {
                       color: AppColors.canvasGrey,
                       borderRadius: BorderRadius.circular(12),
                     ),
-                    child: const Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Day 3 · Leg Press → Goblet Squat'),
-                        SizedBox(height: 4),
-                        Text('Day 5 · Single Leg Press → Bulgarian Split Squat'),
-                      ],
+                    child: const Text(
+                      'Open Workout to see the live exercises on your active plan.',
+                      style: TextStyle(color: AppColors.navy, height: 1.35),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -2450,7 +2544,7 @@ class ExercisesChangedScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    "Same muscle, your level, not in this or your last plan. These changes don't count as swaps. If an exercise can't be replaced, Pocket asks to build a new plan instead (Rule 11).",
+                    "Same muscle, your level, not in this or your last plan. These changes don't count as swaps. If an exercise can't be replaced, Pocket asks to build a new plan instead.",
                     style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
                   ),
                 ],

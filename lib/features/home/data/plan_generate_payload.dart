@@ -9,7 +9,7 @@ Map<String, dynamic> buildPlanGeneratePayload({
   List<String>? favourites,
   Map<String, dynamic>? customPlan,
 }) {
-  final nested = profile?['profile'] ?? profile?['member'];
+  final nested = profile?['member'] ?? profile?['profile'];
   final p = nested is Map
       ? Map<String, dynamic>.from(nested)
       : (profile ?? <String, dynamic>{});
@@ -89,7 +89,7 @@ String coerceNestPlanType(String raw) {
   }
 }
 
-/// Muscle labels shown in Custom Setup picker (Rule 24).
+/// Muscle labels shown in Custom Setup picker.
 const kCustomMuscleLabels = <String>[
   'Chest',
   'Back',
@@ -148,7 +148,7 @@ String muscleCodeToLabel(String code) {
   }
 }
 
-/// True when a local custom plan can be sent to Nest generate (Rule 24).
+/// True when a local custom plan can be sent to Nest generate.
 bool customPlanIsGenerateReady(Map<String, dynamic>? plan) {
   if (plan == null) return false;
   if (plan['custom_consent'] != true) return false;

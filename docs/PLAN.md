@@ -1,7 +1,63 @@
 # PLAN.md — living plan
 
+## Living screen map (source of truth)
+Rule: new features add a row here first, then Nest/Supabase, then UI. No new static lists. Images come from Nest `image_url` / `video_url` / `figure_url`. Copy comes from `app_content` or Help Q&A.
+
+Latest inventory is Mobile Screens 10: S00–S18, H01–H04, T09–T12, W01–W13, P01–P15, Settings T01–T08 / T13 / T15–T19. Workout plan rules follow `Workout_Plan_Goal_Wise_Final_12.pdf`.
+
+Out this round: partner-gym linking/classes, membership billing/payments, FCM push.
+
+| ID | Flutter route | Nest API | DB / image | Popup / copy |
+|----|---------------|----------|------------|--------------|
+| S00 | `/splash` | session restore `GET /members/me` | `members` | — |
+| S01 | `/login` | — | — | — |
+| S02 | `/otp` | `POST /auth/otp/request\|verify` | mock OTP `9999999999`/`123456` | debug OTP only |
+| S03–S18 | `/signup` | `PATCH /members/me`, catalogs | injuries/medical/equipment `image_url` | consent from `legal.consent` |
+| first plan | `/signup/plan` | `POST /plans/generate`, `GET /plans/active` | `workout_plans` | plan ready days from live plan |
+| H01 | `/app/home` | `GET /sessions/today` + `/plans/active` + `/members/me/stats` | today `day_index` 1=Mon | `home.tip`, `rest.*`, `welcome.*` |
+| H02 | `/app/muscle-focus` | `GET /members/me/progress` | `muscle_focus_daily` | — |
+| H03 | `/app/calendar-focus` | `GET /sessions/week` | week dots | — |
+| H04 | `/app/day-detail` | plan day + session history | exercise `image_url` | — |
+| T09–T12 | `/app/help`, `/app/help-answer`, `/app/my-voice` | `GET /catalog/help`, `/catalog/voice-topics`, `POST /members/me/voice` | `help_*`, `my_voice_*` | latest Q&A `_3` |
+| W01 | `/app/workout` | today payload | rest disables Start unless Rule 9 shift | `rest.body` |
+| W02 | `/app/workout-medical` | `GET /members/me/injuries\|medical` | member ticks | `medical.body` |
+| W03 | `/app/workout-log` | session log | `video_url` + `image_url` | — |
+| W03b | `/app/workout-hold` | hold seconds | figure/video | — |
+| W04 | `/app/workout-swap` | swap | candidate thumbs | Rule 14 |
+| W05 | `/app/workout-skip` | skip | — | Rule 15 |
+| W06 | `/app/workout-paused` | pause | — | Rule 16 |
+| W07 | `/app/workout-cardio` | session cardio row | cardio thumb/video | planned minutes |
+| W08 | `/app/workout-pro` | session pro rows | stretch media | — |
+| W09 | `/app/workout-summary` | complete | live kcal/muscle | — |
+| W10 | `/app/workout-weight` | runtime counters | — | — |
+| W11 | `/app/workout-welcome` | `welcome_back` on today | — | `welcome.*` |
+| W12 | `/app/workout-rating` | runtime | — | Rule 28 |
+| W13 | `/app/workout-body` | catalog body-map | `figure_url` | — |
+| P01 | `/app/plan-setup` | `GET /plans/active` | — | — |
+| P02–P08 | custom / days / health | `GET/PUT /members/me/custom-plans`, injuries, medical | custom designs | `custom.consent` |
+| P09–P15 | equipment save sheets | `GET/PUT /members/me/equipment` | equipment `image_url` | `equipment.save.*` |
+| T01–T08 | settings profile | `GET/PATCH /members/me` | `display_name`, `address_line`, DOB | — |
+| T13 | `/app/dont-show` | `GET/PUT /members/me/dont-show` | thumbs | Rule 14 |
+| T15 | `/app/favourites` | `GET/PUT /members/me/favourites` | thumbs | Rule 21 |
+| T16 | `/app/reminders` | `GET/PUT /members/me/reminders` | `member_reminders` | times persist |
+| T17–T19 | legal / delete / restore | `app_content`, `POST /members/me/delete\|restore` | 30-day pause | `delete.body` |
+
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-19) — Final 12 generate / rest-day / dynamic session
+- [x] Workout rest copy once; plan generate batches Nest inserts and confirms `GET /plans/active`.
+- [x] Session log/hold use live kcal and Nest `last_time`; no hardcoded last-set or kcal figures.
+- [x] Live generate + emulator check, split APK, git push.
+
+## This run (2026-12-19) — Launch deep-sync
+- [x] Plan days parse only from `GET /plans/active`; week payload stays calendar dots; Nest today is calendar `day_index`.
+- [x] Nest member APIs: runtime, stats, progress, settings, favourites, dont-show, reminders, custom-plans, content, voice, delete/restore, injuries/medical GET, phone/email OTP.
+- [x] Placeholder exercise figure/video URLs, equipment stills, `app_content`, latest help Q&A.
+- [x] Shared thumbs prefer Nest `image_url`; log/cardio/pro/body play `video_url`.
+- [x] Favourites, don't-show, reminders, custom plans, My Voice, legal copy bind to Nest.
+- [x] Beige redeploy, split APK, emulator walkthrough (verify-launch).
+
 
 ## This run (2026-12-18) — Full PDF Final 9 close all rule gaps
 - [x] Floor in sessions; Rule 10 real return; Rule 7 Recovery/thin/fallback; Step7 + holds; Rule 23 AND

@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/profile/member_profile.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
@@ -17,15 +18,13 @@ class SettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
-    final name = '${nested['full_name'] ?? nested['name'] ?? 'Member'}';
+    final nested = memberProfileMap(profile);
+    final name = memberDisplayName(profile);
     final phone = formatPhoneLabel('${nested['phone'] ?? nested['mobile'] ?? ref.watch(authControllerProvider).phone ?? ''}');
     final email = '${nested['email'] ?? ''}'.trim();
     final dob = '${nested['date_of_birth'] ?? nested['dob'] ?? ''}';
     final gender = '${nested['gender'] ?? 'male'}';
-    final city = '${nested['city'] ?? nested['address']?['city'] ?? ''}';
+    final city = '${nested['address_line'] ?? nested['city'] ?? nested['address']?['city'] ?? ''}';
     final weight = nested['weight_kg'];
     final height = nested['height_cm'];
     final prefs = ref.watch(final9PrefsProvider).prefs;
@@ -114,7 +113,7 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 _Row(
                   title: 'My Body',
-                  value: '${_plainNum(weight, '72')} kg · ${_plainNum(height, '170')} cm ›',
+                  value: '${_plainNum(weight, '—')} kg · ${_plainNum(height, '—')} cm ›',
                   subtitle: 'Weight, height, BMI, units',
                   onTap: () => context.push('/app/my-body'),
                 ),
@@ -126,12 +125,12 @@ class SettingsScreen extends ConsumerWidget {
               children: [
                 _Row(
                   title: 'Favourites ♥',
-                  value: '${ref.watch(pocketUiProvider).favourites.isEmpty ? 5 : ref.watch(pocketUiProvider).favourites.length} ›',
+                  value: '${ref.watch(pocketUiProvider).favourites.length} ›',
                   onTap: () => context.push('/app/favourites'),
                 ),
                 _Row(
                   title: "Don't show again",
-                  value: '${prefs.dontShowAgainIds.isEmpty ? 2 : prefs.dontShowAgainIds.length} ›',
+                  value: '${prefs.dontShowAgainIds.length} ›',
                   onTap: () => context.push('/app/dont-show'),
                 ),
                 _Row(
@@ -205,7 +204,7 @@ class SettingsScreen extends ConsumerWidget {
                     title: 'Delete account',
                     children: [
                       const Text(
-                        'This closes your Pocket account and signs you out.',
+                        'Your account is paused for 30 days. Log in during that time and tap Restore my account to keep it.',
                         style: TextStyle(color: AppColors.muted, height: 1.35),
                       ),
                       const SizedBox(height: 14),
@@ -224,7 +223,14 @@ class SettingsScreen extends ConsumerWidget {
                 if (ok != true) return;
                 try {
                   await ref.read(pocketMemberRepositoryProvider).deleteAccount();
-                } catch (_) {}
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('$e')),
+                    );
+                  }
+                  return;
+                }
                 await ref.read(authControllerProvider.notifier).signOut();
                 if (context.mounted) context.go('/login');
                   },

@@ -834,28 +834,26 @@ Future<T?> showCanvasSheet<T>({
 
 enum CanvasDayStatus { workout, partly, rest, absent, returnDay, upcoming, today }
 
+CanvasDayStatus canvasDayStatusFromApi(String status) {
+  switch (status) {
+    case 'workout':
+      return CanvasDayStatus.workout;
+    case 'partly':
+      return CanvasDayStatus.partly;
+    case 'absent':
+      return CanvasDayStatus.absent;
+    case 'rest':
+      return CanvasDayStatus.rest;
+    default:
+      return CanvasDayStatus.upcoming;
+  }
+}
+
 CanvasDayStatus canvasDayStatus(DateTime date, {DateTime? today}) {
   final now = today ?? DateTime.now();
   final day = DateTime(date.year, date.month, date.day);
   final current = DateTime(now.year, now.month, now.day);
   if (day.isAfter(current)) return CanvasDayStatus.upcoming;
-  if (date.year == 2026 && date.month == 12) {
-    const sample = <int, CanvasDayStatus>{
-      1: CanvasDayStatus.workout,
-      2: CanvasDayStatus.rest,
-      3: CanvasDayStatus.workout,
-      4: CanvasDayStatus.rest,
-      5: CanvasDayStatus.workout,
-      6: CanvasDayStatus.rest,
-      7: CanvasDayStatus.rest,
-      8: CanvasDayStatus.workout,
-      9: CanvasDayStatus.rest,
-      10: CanvasDayStatus.partly,
-      11: CanvasDayStatus.workout,
-    };
-    final hit = sample[date.day];
-    if (hit != null) return hit;
-  }
   if (day == current) return CanvasDayStatus.today;
   if (date.weekday >= DateTime.saturday) return CanvasDayStatus.rest;
   return CanvasDayStatus.workout;

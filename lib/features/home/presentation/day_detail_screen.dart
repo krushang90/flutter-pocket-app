@@ -7,6 +7,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/async_body.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../workout/domain/exercise_view.dart';
+import '../../workout/presentation/exercise_thumb.dart';
 import 'member_data_controller.dart';
 
 class DayDetailScreen extends ConsumerWidget {
@@ -118,7 +119,7 @@ class DayDetailScreen extends ConsumerWidget {
         onTap: () => context.push('/app/workout-body', extra: raw),
         child: Row(
           children: [
-            const Icon(Icons.circle_outlined, color: AppColors.muted, size: 18),
+            ExerciseThumb(view: view, size: 52),
             const SizedBox(width: 10),
             Expanded(
               child: Text(

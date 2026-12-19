@@ -138,11 +138,15 @@ GoRouter createAppRouter(Ref ref) {
       ),
       GoRoute(
         path: '/app/workout-swap',
-        builder: (context, state) => const WorkoutSwapScreen(),
+        builder: (context, state) => WorkoutSwapScreen(
+          title: state.extra is String ? state.extra as String : 'Exercise',
+        ),
       ),
       GoRoute(
         path: '/app/workout-skip',
-        builder: (context, state) => const WorkoutSkipScreen(),
+        builder: (context, state) => WorkoutSkipScreen(
+          title: state.extra is String ? state.extra as String : 'Exercise',
+        ),
       ),
       GoRoute(
         path: '/app/workout-paused',

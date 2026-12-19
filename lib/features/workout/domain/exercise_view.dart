@@ -126,17 +126,9 @@ class ExerciseView {
     return null;
   }
 
-  /// Match bundled equipment webp when Nest URL missing.
+  /// Bundled webp is offline fallback only; Nest `image_url` wins in the thumb.
   static String? _localAssetFor(String title, String? networkUrl) {
-    if (networkUrl != null && networkUrl.isNotEmpty) {
-      final fromUrl = cardioAssetForId(
-        'equip',
-        imageUrl: networkUrl,
-        name: title,
-      );
-      // Prefer basename from URL → local file when present.
-      if (fromUrl != null) return fromUrl;
-    }
+    if (networkUrl != null && networkUrl.isNotEmpty) return null;
     final legacy = findCatalogItemByName(title);
     if (legacy != null) {
       return equipmentAssetPathFor(legacy);

@@ -5,7 +5,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_client.dart';
-import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../auth/data/mock_auth.dart';
 import '../../home/data/pocket_member_repository.dart';
@@ -180,22 +179,13 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       );
       final reps =
           '${ex['reps'] ?? ex['repetitions'] ?? ex['plan_reps_max'] ?? ''}';
-      final catalog = ex['catalog'];
-      final catalogName =
-          catalog is Map ? '${catalog['name'] ?? ''}' : '';
-      final title =
-          '${ex['name'] ?? ex['title'] ?? (catalogName.isEmpty ? '' : catalogName)}';
       byExercise[id] = ExerciseSessionState(
         sets: [
           for (var s = 0; s < setCount; s++)
             SetLog(
-              reps: title == 'Leg Press'
-                  ? (s == 0 ? '12' : s == 1 ? '11' : '')
-                  : reps,
-              weightKg: title == 'Leg Press' ? 85 : null,
-              status: title == 'Leg Press' && s == 0
-                  ? SetStatus.done
-                  : SetStatus.pending,
+              reps: reps,
+              weightKg: null,
+              status: SetStatus.pending,
             ),
         ],
         targetReps: reps,
@@ -528,7 +518,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     final block =
         '${currentEx?['block'] ?? currentEx?['category'] ?? ''}'.toLowerCase();
     if (block == 'floor') {
-      return 'Floor Work cannot be swapped (Rule 14).';
+      return 'Floor Work cannot be swapped.';
     }
     if (!session.exerciseIds.contains(candidateId)) {
       return 'Swap candidate not in today\'s plan';

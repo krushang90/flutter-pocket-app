@@ -48,7 +48,7 @@ class ApiClient {
                   response: response,
                   type: DioExceptionType.badResponse,
                   error: ApiFailure(
-                    'API ne HTML page return ki (JSON nahi). Route/auth check karo.',
+                    'Something went wrong. Try again.',
                     statusCode: response.statusCode,
                     endpoint: response.requestOptions.path,
                   ),
@@ -79,8 +79,16 @@ class ApiClient {
     String path, {
     Object? data,
     Map<String, dynamic>? queryParameters,
+    Duration? receiveTimeout,
   }) {
-    return _dio.post<T>(path, data: data, queryParameters: queryParameters);
+    return _dio.post<T>(
+      path,
+      data: data,
+      queryParameters: queryParameters,
+      options: receiveTimeout == null
+          ? null
+          : Options(receiveTimeout: receiveTimeout),
+    );
   }
 
   Future<Response<T>> patch<T>(String path, {Object? data}) {

@@ -78,7 +78,7 @@ List<CatalogCategory> get equipmentCatalogForUi =>
     EquipmentCatalogRegistry.activeCategories;
 
 const connectApiUrlMessage =
-    'Connect API_URL with --dart-define=API_URL=https://your-host/api to load equipment from the backend.';
+    'Could not load this list. Check your connection and try again.';
 
 class CatalogCategory {
   const CatalogCategory({

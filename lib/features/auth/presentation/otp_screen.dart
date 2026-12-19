@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -119,15 +120,17 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                       sentTo.isEmpty ? 'Sent to +91' : 'Sent to $sentTo',
                       style: const TextStyle(color: AppColors.muted, fontSize: 15),
                     ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Development OTP: ${auth.debugOtp ?? MockAuth.otp}',
-                      style: const TextStyle(
-                        color: AppColors.navy,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
+                    if (kDebugMode) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'Development OTP: ${auth.debugOtp ?? MockAuth.otp}',
+                        style: const TextStyle(
+                          color: AppColors.navy,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
+                    ],
                     const SizedBox(height: 22),
                     PocketOtpBoxes(
                       onChanged: (value) => setState(() => _code = value),

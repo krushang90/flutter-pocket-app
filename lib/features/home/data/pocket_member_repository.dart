@@ -51,26 +51,7 @@ class PocketMemberRepository {
 
   Future<Map<String, dynamic>> fetchRuntime() async {
     if (await _isDemoSession()) return DemoMemberData.runtime();
-    try {
-      return await memberApi.fetchHomeGymRuntime();
-    } on ApiFailure catch (e) {
-      if (e.statusCode != 404) rethrow;
-      return _runtimeFromProfile();
-    }
-  }
-
-  Future<Map<String, dynamic>> _runtimeFromProfile() async {
-    final profile = await fetchProfile();
-    final nested = profile['profile'];
-    final map = nested is Map
-        ? Map<String, dynamic>.from(nested)
-        : profile;
-    final pocket = map['pocket_runtime'];
-    return {
-      'runtime': pocket is Map
-          ? Map<String, dynamic>.from(pocket)
-          : <String, dynamic>{},
-    };
+    return memberApi.fetchHomeGymRuntime();
   }
 
   Future<Map<String, dynamic>> fetchStats({String range = 'week'}) async {
@@ -97,19 +78,7 @@ class PocketMemberRepository {
 
   Future<Map<String, dynamic>> fetchPlans() async {
     if (await _isDemoSession()) return DemoMemberData.plans();
-    try {
-      return await memberApi.fetchActivePlan();
-    } on ApiFailure catch (e) {
-      if (e.statusCode == 404) {
-        try {
-          return await memberApi.fetchHomeGymPlans();
-        } on ApiFailure catch (e2) {
-          if (e2.statusCode == 404) return memberApi.fetchHomeAppPlans();
-          rethrow;
-        }
-      }
-      rethrow;
-    }
+    return memberApi.fetchActivePlan();
   }
 
   Future<Map<String, dynamic>> fetchTodaySession() async {
@@ -213,7 +182,7 @@ class PocketMemberRepository {
     );
   }
 
-  /// Push Plan Setup / signup prefs to Nest before generate (Rule 7/8/23).
+  /// Push Plan Setup / signup prefs to Nest before generate.
   Future<void> syncPlanPrefsToNest({
     required Final9Prefs prefs,
     String? trainingPlace,
@@ -352,9 +321,30 @@ class PocketMemberRepository {
     );
   }
 
-  /// Active / latest designed custom plan from Custom Setup (Rule 24).
+  /// Active / latest designed custom plan from Custom Setup.
   /// Ignores canvas stubs that lack Nest-shaped `custom_days`.
   Future<Map<String, dynamic>?> _loadActiveCustomPlan() async {
+    try {
+      final res = await memberApi.fetchCustomPlans();
+      final list = res['items'] ?? res['plans'];
+      if (list is List) {
+        Map<String, dynamic>? active;
+        Map<String, dynamic>? latest;
+        for (final item in list.whereType<Map>()) {
+          final map = Map<String, dynamic>.from(item);
+          final days = map['custom_days'];
+          if (days is! List || days.isEmpty) continue;
+          latest = map;
+          if (map['active'] == true) active = map;
+        }
+        if (active != null || latest != null) {
+          final chosen = active ?? latest;
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('pocket_custom_plans', jsonEncode(list));
+          return chosen;
+        }
+      }
+    } catch (_) {}
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString('pocket_custom_plans');
@@ -385,18 +375,22 @@ class PocketMemberRepository {
     return memberApi.verifyHomeGymPlan(body);
   }
 
-  /// Generate then verify. Verify 404 (route not on Vercel yet) is soft-OK.
+  /// Generate, then confirm the active plan from Nest.
   Future<Map<String, dynamic>> generateAndVerifyPlan([
     Map<String, dynamic>? body,
   ]) async {
     final generated = await generatePlan(body);
     if (await _isDemoSession()) return generated;
-    final verifyBody = buildPlanVerifyPayload(generated);
-    try {
-      await verifyPlan(verifyBody);
-    } on ApiFailure catch (e) {
-      if (e.statusCode == 404) return generated;
-      rethrow;
+    final active = await memberApi.fetchActivePlan();
+    final days = active['days'] ?? active['plan']?['days'];
+    final plan = active['plan'];
+    final hasPlan = (plan is Map && plan.isNotEmpty) ||
+        (days is List && days.isNotEmpty);
+    if (!hasPlan) {
+      throw ApiFailure(
+        'Plan generate returned but no active plan was found. Try again.',
+        endpoint: '/plans/active',
+      );
     }
     return generated;
   }
@@ -559,23 +553,17 @@ class PocketMemberRepository {
 
   Future<Map<String, dynamic>> updateRuntime(Map<String, dynamic> data) async {
     if (await _isDemoSession()) return DemoMemberData.runtime();
-    try {
-      return await memberApi.updateHomeGymRuntime(data);
-    } on ApiFailure catch (e) {
-      if (e.statusCode != 404) rethrow;
-      final current = await _runtimeFromProfile();
-      final runtime = current['runtime'] is Map
-          ? Map<String, dynamic>.from(current['runtime'] as Map)
-          : <String, dynamic>{};
-      final next = {...runtime, ...data};
-      await memberApi.updateHomeGymProfile({'pocket_runtime': next});
-      return {'runtime': next};
-    }
+    return memberApi.updateHomeGymRuntime(data);
   }
 
-  Future<void> deleteAccount() async {
+  Future<void> deleteAccount({String code = '123456'}) async {
     if (await _isDemoSession()) return;
-    await memberApi.deleteHomeGymAccount();
+    await memberApi.deleteAccountWithOtp(code);
+  }
+
+  Future<Map<String, dynamic>> restoreAccount() async {
+    if (await _isDemoSession()) return {'ok': true, 'demo': true};
+    return memberApi.restoreAccount();
   }
 
   Future<Map<String, dynamic>> postPushToken(String token) async {

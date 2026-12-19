@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../features/workout/domain/favourite_rules.dart';
+import '../network/member_api.dart';
 
 class PocketUiState {
   const PocketUiState({
@@ -219,6 +220,21 @@ class PocketUiState {
   }
 }
 
+String? nestReminderTime(String value) {
+  if (value == 'Usual' || value == 'Off' || value.trim().isEmpty) return null;
+  final match = RegExp(
+    r'^(\d{1,2}):(\d{2})(?:\s*(AM|PM))?',
+    caseSensitive: false,
+  ).firstMatch(value.trim());
+  if (match == null) return value;
+  var hour = int.parse(match.group(1)!);
+  final minute = match.group(2)!;
+  final suffix = (match.group(3) ?? '').toUpperCase();
+  if (suffix == 'PM' && hour < 12) hour += 12;
+  if (suffix == 'AM' && hour == 12) hour = 0;
+  return '${hour.toString().padLeft(2, '0')}:$minute:00';
+}
+
 class PocketUiStore {
   static const _key = 'pocket_ui_state_v1';
 
@@ -251,11 +267,91 @@ class PocketUiController extends Notifier<PocketUiState> {
 
   Future<void> _hydrate() async {
     state = await PocketUiStore().load();
+    await hydrateFromNest();
+  }
+
+  Future<void> hydrateFromNest() async {
+    var next = state;
+    try {
+      final settings = await ref.read(memberApiProvider).fetchMemberSettings();
+      final raw = settings['settings'] is Map
+          ? Map<String, dynamic>.from(settings['settings'] as Map)
+          : settings;
+      next = next.copyWith(
+        calendarEnabled: raw['show_calendar'] != false,
+        showMuscleGroups: raw['show_muscle_focus'] != false,
+        showCalories: raw['show_calories_in_focus'] != false,
+        reminderEmojis: raw['emoji_on'] != false,
+      );
+    } catch (_) {}
+    try {
+      final fav = await ref.read(memberApiProvider).fetchFavourites();
+      final items = fav['items'] ?? fav['favourites'];
+      if (items is List) {
+        final names = <String>[];
+        final details = <String, FavouriteSlot>{};
+        for (final row in items.whereType<Map>()) {
+          final map = Map<String, dynamic>.from(row);
+          final name = '${map['name'] ?? ''}'.trim();
+          if (name.isEmpty) continue;
+          names.add(name);
+          details[name] = FavouriteSlot(
+            name: name,
+            muscle: '${map['main_muscle_code'] ?? map['muscle'] ?? ''}',
+            type: '${map['exercise_type'] ?? map['type'] ?? 'equipment'}',
+            exerciseId: '${map['exercise_id'] ?? ''}'.trim(),
+            imageUrl: '${map['image_url'] ?? ''}'.trim(),
+          );
+        }
+        next = next.copyWith(favourites: names, favouriteDetails: details);
+      }
+    } catch (_) {}
+    try {
+      final rem = await ref.read(memberApiProvider).fetchReminders();
+      final days = rem['items'] ?? rem['days'] ?? rem['reminders'];
+      if (days is List && days.isNotEmpty) {
+        const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        final times = <String, String>{};
+        for (final row in days.whereType<Map>()) {
+          final map = Map<String, dynamic>.from(row);
+          final wd = map['weekday'];
+          final idx = wd is num ? wd.toInt() : int.tryParse('$wd') ?? -1;
+          if (idx < 0 || idx > 6) continue;
+          if (map['enabled'] == false) {
+            times[labels[idx]] = 'Off';
+          } else {
+            times[labels[idx]] = '${map['time_local'] ?? 'Usual'}';
+          }
+        }
+        if (times.isNotEmpty) next = next.copyWith(weekdayTimes: times);
+      }
+    } catch (_) {}
+    state = next;
+    await PocketUiStore().save(next);
   }
 
   Future<void> patch(PocketUiState next) async {
     state = next;
     await PocketUiStore().save(next);
+    try {
+      await ref.read(memberApiProvider).putMemberSettings({
+        'show_calendar': next.calendarEnabled,
+        'show_muscle_focus': next.showMuscleGroups,
+        'show_calories_in_focus': next.showCalories,
+        'emoji_on': next.reminderEmojis,
+      });
+    } catch (_) {}
+    try {
+      const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      await ref.read(memberApiProvider).putReminders([
+        for (var i = 0; i < labels.length; i++)
+          {
+            'weekday': i,
+            'enabled': (next.weekdayTimes[labels[i]] ?? 'Usual') != 'Off',
+            'time_local': nestReminderTime(next.weekdayTimes[labels[i]] ?? 'Usual'),
+          },
+      ]);
+    } catch (_) {}
   }
 }
 

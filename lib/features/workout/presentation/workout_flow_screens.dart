@@ -14,6 +14,7 @@ import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../domain/active_session.dart';
 import '../domain/exercise_view.dart';
+import 'exercise_demo_player.dart';
 import 'exercise_thumb.dart';
 import 'favourite_actions.dart';
 import 'workout_session_controller.dart';
@@ -68,7 +69,7 @@ int _exerciseKcal(Map<String, dynamic>? exercise) {
   if (exercise == null) return 8;
   final n = exercise['kcal'] ?? exercise['calories'] ?? exercise['cal'];
   if (n is num) return n.round();
-  return int.tryParse('$n') ?? 8;
+  return int.tryParse('$n') ?? 0;
 }
 
 List<(String, int)> _liveBurnRows(ActiveSession? session) {
@@ -102,6 +103,34 @@ List<(String, int)> _liveBurnRows(ActiveSession? session) {
   ];
 }
 
+List<(String, double, int)> _liveMuscleRows(ActiveSession? session) {
+  final kcalByMuscle = <String, int>{};
+  var total = 0;
+  for (final id in session?.exerciseIds ?? const <String>[]) {
+    if (session?.outcomes[id] != ExerciseOutcome.completed) continue;
+    final exercise = session?.exercisesById[id];
+    if (exercise == null || _isCardio(exercise) || _isPro(exercise)) continue;
+    final muscle = '${exercise['muscle'] ?? exercise['main_muscle_code'] ?? 'Other'}';
+    final label = muscle.isEmpty
+        ? 'Other'
+        : '${muscle[0].toUpperCase()}${muscle.substring(1)}';
+    final kcal = _exerciseKcal(exercise);
+    kcalByMuscle[label] = (kcalByMuscle[label] ?? 0) + kcal;
+    total += kcal;
+  }
+  if (kcalByMuscle.isEmpty) return const [('No completed sets', 0, 0)];
+  final rows = kcalByMuscle.entries.toList()
+    ..sort((a, b) => b.value.compareTo(a.value));
+  return [
+    for (final row in rows)
+      (
+        row.key,
+        total == 0 ? 0.0 : row.value / total,
+        row.value,
+      ),
+  ];
+}
+
 int _sessionKcal(ActiveSession? session) {
   if (session == null) return 0;
   var total = 0;
@@ -113,7 +142,48 @@ int _sessionKcal(ActiveSession? session) {
   return total;
 }
 
-List<int> _holdSeconds(String experience, int setCount) {
+int? _asSeconds(Object? value) {
+  if (value is num) return value.round();
+  return int.tryParse('$value');
+}
+
+int _restSetSeconds(Map<String, dynamic>? exercise) {
+  final plan = exercise?['plan_exercise'];
+  return _asSeconds(
+        exercise?['rest_set_sec'] ??
+            (plan is Map ? plan['rest_set_sec'] : null),
+      ) ??
+      60;
+}
+
+String _exerciseHowTo(Map<String, dynamic>? exercise) {
+  final catalog = exercise?['catalog'];
+  for (final raw in [
+    exercise?['instructions'],
+    exercise?['how_to'],
+    if (catalog is Map) catalog['instructions'],
+  ]) {
+    final s = '${raw ?? ''}'.trim();
+    if (s.isEmpty || s == 'null' || s.startsWith('http')) continue;
+    return s;
+  }
+  return 'Follow the demo for this exercise. Stop if you feel pain.';
+}
+
+List<int> _holdSeconds(
+  String experience,
+  int setCount, {
+  Map<String, dynamic>? exercise,
+}) {
+  final fromPlan = _asSeconds(
+    exercise?['hold_seconds'] ??
+        exercise?['plan_hold_seconds'] ??
+        exercise?['sec_per_rep'] ??
+        exercise?['plan_sec_per_rep'],
+  );
+  if (fromPlan != null && fromPlan > 0) {
+    return List<int>.filled(setCount, fromPlan);
+  }
   switch (experience) {
     case 'advanced':
       return List<int>.filled(setCount, 60);
@@ -142,14 +212,9 @@ String _blockLabel(Map<String, dynamic>? exercise) {
   return 'Equipment';
 }
 
-String _lastTimeLine(String title, Object? last) {
+String? _lastTimeLine(Object? last) {
   if (last != null && '$last'.trim().isNotEmpty) return 'Last time: $last';
-  final name = title.toLowerCase();
-  if (name.contains('plank') || name.contains('hold')) {
-    return 'Last time: 3 sets · 45 s, 38 s, 50 s';
-  }
-  if (name.contains('back extension')) return 'Last time: 3 × 20';
-  return 'Last time: 3 × 12 @ 80 kg. You did 12 reps every set twice → try the next weight up.';
+  return null;
 }
 
 Future<String?> showWorkoutSwapSheet(BuildContext context, String title) {
@@ -177,7 +242,7 @@ Future<String?> showWorkoutSwapSheet(BuildContext context, String title) {
           onTap: () => Navigator.pop(context, 'pain'),
         ),
         const Text(
-          "Up to 50% of today's exercises can be swapped (pain swaps don't count). Same muscle, same type, allowed for your level (Rule 14).",
+          "Up to 50% of today's exercises can be swapped (pain swaps don't count). Same muscle, same type, allowed for your level.",
           style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
         ),
         const SizedBox(height: 8),
@@ -197,13 +262,8 @@ Future<bool?> showWorkoutSkipSheet(BuildContext context) {
       title: 'Skip this exercise?',
       children: [
         const Text(
-          "If you skip this exercise, more than half of today's workout is skipped. Today won't count as a workout day; you can repeat Day 3 at your next session.",
+          "If you skip this exercise, more than half of today's workout is skipped. Today won't count as a workout day; you can repeat this day at your next session.",
           style: TextStyle(color: AppColors.muted, height: 1.35),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Shown only when this skip makes more than half skipped; other skips need no pop-up (Rule 15).',
-          style: TextStyle(color: AppColors.muted, fontSize: 12),
         ),
         const SizedBox(height: 14),
         PocketPrimaryButton(
@@ -235,8 +295,16 @@ String _nextAfterLog(WorkoutSessionUi ui) {
   return '/app/workout-log';
 }
 
+int _proCount(ActiveSession? session) {
+  var n = 0;
+  for (final id in session?.exerciseIds ?? const <String>[]) {
+    if (_isPro(session?.exercisesById[id])) n += 1;
+  }
+  return n == 0 ? 1 : n;
+}
+
 String _progressLine(ActiveSession? session) {
-  if (session == null) return 'Equipment 1 of 4';
+  if (session == null) return 'Workout';
   final current = session.currentExercise;
   final label = _blockLabel(current);
   final ids = session.exerciseIds.where((id) {
@@ -262,6 +330,25 @@ double _blockProgress(ActiveSession? session) {
   return (n / ids.length).clamp(0, 1);
 }
 
+String _todayFocusSubtitle(WidgetRef ref) {
+  final dash = ref.watch(memberDashboardProvider).value;
+  final days = dash?.planDays ?? const <Map<String, dynamic>>[];
+  final idx = dash?.todayDayIndex ?? 0;
+  Map<String, dynamic>? day;
+  for (final row in days) {
+    final n = row['day_index'] ?? row['day'] ?? row['index'];
+    if (n is num && n.toInt() == idx) {
+      day = row;
+      break;
+    }
+  }
+  day ??= (idx >= 0 && idx < days.length) ? days[idx] : null;
+  final focus = planDayFocus(day, fallback: '');
+  if (dash?.isRestDay == true) return 'Rest day';
+  if (focus.isEmpty) return 'Day ${idx + 1}';
+  return 'Day ${idx + 1} · $focus';
+}
+
 class WorkoutMedicalScreen extends ConsumerWidget {
   const WorkoutMedicalScreen({super.key});
 
@@ -273,16 +360,11 @@ class WorkoutMedicalScreen extends ConsumerWidget {
         : 'You have ${problems.isEmpty ? 'a medical problem' : problems.first} on your profile. Warm up well and stop if you feel unwell.';
     return _SheetScaffold(
       title: "Today's workout",
-      subtitle: 'Legs + Abs',
+      subtitle: _todayFocusSubtitle(ref),
       sheet: CanvasSheetBody(
         title: 'A quick health reminder',
         children: [
           Text(line, style: const TextStyle(color: AppColors.muted, height: 1.35)),
-          const SizedBox(height: 8),
-          const Text(
-            'Shown at the first workout of each week (Rule 7).',
-            style: TextStyle(color: AppColors.muted, fontSize: 12),
-          ),
           const SizedBox(height: 14),
           PocketPrimaryButton(
             label: "I'm ready",
@@ -406,7 +488,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
     if (_isFloorLocked(exercise)) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Floor Work cannot be swapped (Rule 14).')),
+        const SnackBar(content: Text('Floor Work cannot be swapped.')),
       );
       return;
     }
@@ -483,11 +565,8 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
     final id = ui.session!.currentId!;
     final sets = ui.session!.byExerciseId[id]?.sets ?? const <SetLog>[];
     final last = exercise['last'] ?? exercise['last_time'];
-    final muscle = view.muscle ?? 'Quads';
-
-    final muscles = view.title.toLowerCase().contains('leg press')
-        ? 'Quads · Glutes · Adductors'
-        : muscle;
+    final muscle = view.muscle ?? view.block ?? 'Muscles';
+    final muscles = muscle;
     final progress = _blockProgress(ui.session);
 
     return Scaffold(
@@ -512,10 +591,10 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                           fontSize: 13,
                         ),
                         children: [
-                          TextSpan(text: '${_progressLine(ui.session)} · 6 min  '),
-                          const TextSpan(
-                            text: '≈ 0 kcal so far',
-                            style: TextStyle(color: AppColors.orange, fontWeight: FontWeight.w800),
+                          TextSpan(text: '${_progressLine(ui.session)}  '),
+                          TextSpan(
+                            text: '≈ ${_sessionKcal(ui.session)} kcal so far',
+                            style: const TextStyle(color: AppColors.orange, fontWeight: FontWeight.w800),
                           ),
                         ],
                       ),
@@ -554,6 +633,8 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
                 children: [
+                  ExerciseDemoPlayer(view: view, height: 160),
+                  const SizedBox(height: 12),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -625,7 +706,8 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(
-                      _lastTimeLine(view.title, last),
+                      _lastTimeLine(last) ??
+                          'Choose a weight you can lift for 10–12 reps with good form.',
                       style: const TextStyle(color: AppColors.orangeDeep, height: 1.35),
                     ),
                   ),
@@ -677,7 +759,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'At least 1 set, no upper limit. Extra sets use your spare 10% time; fewer sets still count as done (Rules 4, 15, 18).',
+                    'At least 1 set, no upper limit. Extra sets use your spare 10% time; fewer sets still count as done.',
                     style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
                   ),
                   const SizedBox(height: 10),
@@ -875,7 +957,7 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
     if (_isFloorLocked(exercise)) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Floor Work cannot be swapped (Rule 14).')),
+        const SnackBar(content: Text('Floor Work cannot be swapped.')),
       );
       return;
     }
@@ -975,7 +1057,11 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
         '${ref.watch(memberDashboardProvider).value?.profile['experience'] ?? 'intermediate'}';
     final id = ui.session?.currentId;
     final sets = id == null ? const <SetLog>[] : ui.session!.byExerciseId[id]?.sets ?? const [];
-    final holds = _holdSeconds(experience, sets.isEmpty ? 3 : sets.length);
+    final holds = _holdSeconds(
+      experience,
+      sets.isEmpty ? 3 : sets.length,
+      exercise: exercise,
+    );
     final target = holds[_setIndex.clamp(0, holds.length - 1)];
     final side = _setIndex.isEven ? 'Left' : 'Right';
 
@@ -1004,9 +1090,9 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                         ),
                         children: [
                           TextSpan(text: '${_progressLine(ui.session)} · hold  '),
-                          const TextSpan(
-                            text: '≈ 196 kcal so far',
-                            style: TextStyle(
+                          TextSpan(
+                            text: '≈ ${_sessionKcal(ui.session)} kcal so far',
+                            style: const TextStyle(
                               color: AppColors.orange,
                               fontWeight: FontWeight.w800,
                             ),
@@ -1063,9 +1149,9 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                       FavouriteHeart(exercise: exercise),
                     ],
                   ),
-                  const Text(
-                    'Hold · 45 s, 45 s, 60 s · one side per set (Left, Right, Left) · 60 s rest',
-                    style: TextStyle(color: AppColors.muted, height: 1.35),
+                  Text(
+                    'Hold · ${holds.map((s) => '$s s').join(', ')} · one side per set (Left, Right, Left) · ${_restSetSeconds(exercise)} s rest',
+                    style: const TextStyle(color: AppColors.muted, height: 1.35),
                   ),
                   const SizedBox(height: 10),
                   Align(
@@ -1085,18 +1171,23 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.peach,
-                      borderRadius: BorderRadius.circular(14),
+                  if (_lastTimeLine(exercise?['last'] ?? exercise?['last_time']) !=
+                      null)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.peach,
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      child: Text(
+                        _lastTimeLine(exercise?['last'] ?? exercise?['last_time'])!,
+                        style: const TextStyle(
+                          color: AppColors.orangeDeep,
+                          height: 1.35,
+                        ),
+                      ),
                     ),
-                    child: const Text(
-                      'Last time: 3 sets · 45 s, 38 s, 50 s',
-                      style: TextStyle(color: AppColors.orangeDeep, height: 1.35),
-                    ),
-                  ),
                   const SizedBox(height: 16),
                   Center(
                     child: GestureDetector(
@@ -1266,7 +1357,7 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    "Stopped early? Enter the seconds you held; it still counts as done. An added set lasts as long as your level's last set and takes the next side (Rules 3A, 15, 18).",
+                    "Stopped early? Enter the seconds you held; it still counts as done. An added set lasts as long as your level's last set and takes the next side.",
                     style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
                   ),
                 ],
@@ -1338,14 +1429,16 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
 }
 
 class WorkoutSwapScreen extends StatelessWidget {
-  const WorkoutSwapScreen({super.key});
+  const WorkoutSwapScreen({super.key, this.title = 'Exercise'});
+
+  final String title;
 
   @override
   Widget build(BuildContext context) {
     return _SheetScaffold(
-      title: 'Leg Press',
+      title: title,
       sheet: CanvasSheetBody(
-        title: 'Why swap Leg Press?',
+        title: 'Why swap $title?',
         children: [
           PocketChoiceCard(
             title: "I don't like it",
@@ -1366,7 +1459,7 @@ class WorkoutSwapScreen extends StatelessWidget {
             onTap: () => context.pop(),
           ),
           const Text(
-            "Up to 50% of today's exercises can be swapped (pain swaps don't count). Same muscle, same type, allowed for your level (Rule 14).",
+            "Up to 50% of today's exercises can be swapped (pain swaps don't count). Same muscle, same type, allowed for your level.",
             style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
           ),
           const SizedBox(height: 8),
@@ -1378,23 +1471,20 @@ class WorkoutSwapScreen extends StatelessWidget {
 }
 
 class WorkoutSkipScreen extends StatelessWidget {
-  const WorkoutSkipScreen({super.key});
+  const WorkoutSkipScreen({super.key, this.title = 'Exercise'});
+
+  final String title;
 
   @override
   Widget build(BuildContext context) {
     return _SheetScaffold(
-      title: 'Leg Press',
+      title: title,
       sheet: CanvasSheetBody(
         title: 'Skip this exercise?',
         children: [
           const Text(
-            "If you skip this exercise, more than half of today's workout is skipped. Today won't count as a workout day; you can repeat Day 3 at your next session.",
+            "If you skip this exercise, more than half of today's workout is skipped. Today won't count as a workout day; you can repeat this day at your next session.",
             style: TextStyle(color: AppColors.muted, height: 1.35),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Shown only when this skip makes more than half skipped; other skips need no pop-up (Rule 15).',
-            style: TextStyle(color: AppColors.muted, fontSize: 12),
           ),
           const SizedBox(height: 12),
           PocketPrimaryButton(label: 'Skip it', onPressed: () => context.pop()),
@@ -1456,7 +1546,7 @@ class _WorkoutPausedScreenState extends ConsumerState<WorkoutPausedScreen> {
               ),
               const SizedBox(height: 10),
               const Text(
-                'Come back today and you continue from the next unfinished exercise. At the end of the day the session closes, and unfinished exercises count as not done (Rule 16).',
+                'Come back today and you continue from the next unfinished exercise. At the end of the day the session closes, and unfinished exercises count as not done.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.muted, height: 1.4),
               ),
@@ -1568,17 +1658,48 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
                   ),
                 ],
               ),
-              const Text(
-                'Treadmill',
-                style: TextStyle(
-                  color: AppColors.navy,
-                  fontSize: 26,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const Text(
-                'Brisk walk or easy jog, steady pace.',
-                style: TextStyle(color: AppColors.muted),
+              Builder(
+                builder: (context) {
+                  final session = ref.watch(workoutSessionProvider).session;
+                  Map<String, dynamic>? cardio;
+                  for (final id in session?.exerciseIds ?? const <String>[]) {
+                    final ex = session?.exercisesById[id];
+                    if (_isCardio(ex)) {
+                      cardio = ex;
+                      break;
+                    }
+                  }
+                  final view = ExerciseView.fromMap(cardio ?? const {'name': 'Cardio'});
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ExerciseDemoPlayer(view: view, height: 140),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          ExerciseThumb(view: view, size: 52),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              view.title,
+                              style: const TextStyle(
+                                color: AppColors.navy,
+                                fontSize: 26,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Text(
+                        view.detailsLine.isEmpty
+                            ? 'Steady pace for the planned minutes.'
+                            : view.detailsLine,
+                        style: const TextStyle(color: AppColors.muted),
+                      ),
+                    ],
+                  );
+                },
               ),
               const Spacer(),
               Center(
@@ -1647,12 +1768,12 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
                 ],
               ),
               const Text(
-                '1–60 min · used for calories and "Last time" only, never changes the plan (Rules 13, 20)',
+                '1–60 min · used for calories and "Last time" only, never changes the plan',
                 style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
               ),
               const SizedBox(height: 6),
               const Text(
-                'Used another machine or went outside? Change it before you log (Rule 13).',
+                'Used another machine or went outside? Change it before you log.',
                 style: TextStyle(color: AppColors.muted, fontSize: 12),
               ),
               const SizedBox(height: 12),
@@ -1710,7 +1831,7 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
           ExerciseView.fromMap(session!.exercisesById[id]!).title,
     ];
     if (_index >= 1 && _index <= names.length) return names[_index - 1];
-    return 'Quadriceps Stretch';
+    return 'Stretch';
   }
 
   void _run() {
@@ -1758,7 +1879,7 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
                     borderRadius: BorderRadius.circular(99),
                   ),
                   child: Text(
-                    '$_index of 4',
+                    '$_index of ${_proCount(ref.read(workoutSessionProvider).session)}',
                     style: const TextStyle(color: AppColors.orange, fontWeight: FontWeight.w800),
                   ),
                 ),
@@ -1790,17 +1911,27 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
                 style: TextStyle(color: AppColors.muted, height: 1.35),
               ),
               const SizedBox(height: 16),
-              Container(
-                height: 140,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.canvasGrey,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: const Text(
-                  'Stretch demo',
-                  style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w800),
-                ),
+              Builder(
+                builder: (context) {
+                  final session = ref.read(workoutSessionProvider).session;
+                  Map<String, dynamic>? current;
+                  var seen = 0;
+                  for (final id in session?.exerciseIds ?? const <String>[]) {
+                    final ex = session?.exercisesById[id];
+                    if (!_isPro(ex)) continue;
+                    seen += 1;
+                    if (seen == _index) {
+                      current = ex;
+                      break;
+                    }
+                  }
+                  return ExerciseDemoPlayer(
+                    view: ExerciseView.fromMap(
+                      current ?? {'name': _stretchTitle()},
+                    ),
+                    height: 160,
+                  );
+                },
               ),
               const SizedBox(height: 14),
               Row(
@@ -1835,14 +1966,15 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
               ),
               const SizedBox(height: 6),
               const Text(
-                "Stretches for today's muscles help recovery and flexibility (Rule 12).",
+                "Stretches for today's muscles help recovery and flexibility.",
                 style: TextStyle(color: AppColors.muted, fontSize: 12),
               ),
               const Spacer(),
               PocketPrimaryButton(
                 label: 'Next stretch',
                 onPressed: () {
-                  if (_index < 4) {
+                  final total = _proCount(ref.read(workoutSessionProvider).session);
+                  if (_index < total) {
                     setState(() {
                       _index += 1;
                       _phase = 'Left';
@@ -1876,10 +2008,10 @@ class WorkoutSummaryScreen extends ConsumerWidget {
     final completed = strengthIds
         .where((id) => session?.outcomes[id] == ExerciseOutcome.completed)
         .length;
-    final total = strengthIds.isEmpty ? 7 : strengthIds.length;
+    final total = strengthIds.length;
     final kcal = _sessionKcal(session);
-    final sample = completed == 0 || (total > 0 && completed >= total);
-    final burn = sample ? 320 : kcal;
+    final burn = kcal;
+    final minutes = ref.watch(final9PrefsProvider).prefs.sessionMinutes;
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -1911,7 +2043,7 @@ class WorkoutSummaryScreen extends ConsumerWidget {
                     ),
                   ),
                   Text(
-                    'Day 3 · Legs + Abs · ${completed >= total && total > 0 ? total : (completed == 0 ? total : completed)} of $total exercises · 58 min',
+                    '${_todayFocusSubtitle(ref)} · $completed of $total exercises · $minutes min',
                     textAlign: TextAlign.center,
                     style: const TextStyle(color: AppColors.muted),
                   ),
@@ -1946,15 +2078,8 @@ class WorkoutSummaryScreen extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        if (sample) ...const [
-                          _BurnRow(label: 'Equipment', value: '≈ 180 kcal'),
-                          _BurnRow(label: 'Core', value: '≈ 40 kcal'),
-                          _BurnRow(label: 'Rest between exercises', value: '≈ 20 kcal'),
-                          _BurnRow(label: 'Cardio · 15 min', value: '≈ 75 kcal'),
-                          _BurnRow(label: 'Pro Workout · 3 min 10 s', value: '≈ 5 kcal'),
-                        ] else
-                          for (final row in _liveBurnRows(session))
-                            _BurnRow(label: row.$1, value: '≈ ${row.$2} kcal'),
+                        for (final row in _liveBurnRows(session))
+                          _BurnRow(label: row.$1, value: '≈ ${row.$2} kcal'),
                       ],
                     ),
                   ),
@@ -1966,10 +2091,10 @@ class WorkoutSummaryScreen extends ConsumerWidget {
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(color: AppColors.border),
                     ),
-                    child: const Column(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        const Text(
                           'Muscle focus · this workout',
                           style: TextStyle(
                             color: AppColors.navy,
@@ -1977,10 +2102,13 @@ class WorkoutSummaryScreen extends ConsumerWidget {
                             fontSize: 18,
                           ),
                         ),
-                        SizedBox(height: 10),
-                        _MuscleBar(label: 'Legs', value: 0.62, detail: '62% · ≈ 136 kcal'),
-                        _MuscleBar(label: 'Abs', value: 0.30, detail: '30% · ≈ 66 kcal'),
-                        _MuscleBar(label: 'Back', value: 0.08, detail: '8% · ≈ 18 kcal'),
+                        const SizedBox(height: 10),
+                        for (final row in _liveMuscleRows(session))
+                          _MuscleBar(
+                            label: row.$1,
+                            value: row.$2,
+                            detail: '${(row.$2 * 100).round()}% · ≈ ${row.$3} kcal',
+                          ),
                       ],
                     ),
                   ),
@@ -2136,7 +2264,24 @@ class WorkoutWeightScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkoutWeightScreenState extends ConsumerState<WorkoutWeightScreen> {
-  final _weight = TextEditingController(text: '71.5');
+  final _weight = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+      final nested = profile['member'] is Map
+          ? Map<String, dynamic>.from(profile['member'] as Map)
+          : profile['profile'] is Map
+              ? Map<String, dynamic>.from(profile['profile'] as Map)
+              : profile;
+      final w = nested['weight_kg'] ?? profile['weight_kg'];
+      if (w != null && '$w'.trim().isNotEmpty && mounted) {
+        _weight.text = '$w';
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -2148,12 +2293,12 @@ class _WorkoutWeightScreenState extends ConsumerState<WorkoutWeightScreen> {
   Widget build(BuildContext context) {
     return _SheetScaffold(
       title: 'Workout done!',
-      subtitle: 'Day 3 · Legs + Abs',
+      subtitle: _todayFocusSubtitle(ref),
       sheet: CanvasSheetBody(
         title: 'Quick weight check',
         children: [
           const Text(
-            "It's been 10 workouts. Has your weight changed? It keeps your calories accurate (Rule 19).",
+            "It's been 10 workouts. Has your weight changed? It keeps your calories accurate.",
             style: TextStyle(color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 12),
@@ -2213,19 +2358,19 @@ class _WorkoutWeightScreenState extends ConsumerState<WorkoutWeightScreen> {
   }
 }
 
-class WorkoutWelcomeBackScreen extends StatelessWidget {
+class WorkoutWelcomeBackScreen extends ConsumerWidget {
   const WorkoutWelcomeBackScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     return _SheetScaffold(
       title: "Today's workout",
-      subtitle: 'Legs + Abs',
+      subtitle: _todayFocusSubtitle(ref),
       sheet: CanvasSheetBody(
         title: 'Welcome back!',
         children: [
           const Text(
-            "You've been away 14 days. We'll check your health first, then you can ease back in (Rule 10).",
+            "You've been away 10 or more days. We'll check your health first, then you can ease back in.",
             style: TextStyle(color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 12),
@@ -2266,20 +2411,10 @@ class _WorkoutRatingScreenState extends ConsumerState<WorkoutRatingScreen> {
   Widget build(BuildContext context) {
     return _SheetScaffold(
       title: 'Workout done!',
-      subtitle: 'Day 10 · Legs + Abs',
+      subtitle: _todayFocusSubtitle(ref),
       sheet: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
-            'SHOWN BY THE PHONE (APP STORE / GOOGLE PLAY)',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              color: AppColors.muted,
-              fontWeight: FontWeight.w800,
-              fontSize: 11,
-              letterSpacing: 0.3,
-            ),
-          ),
           const SizedBox(height: 12),
           Container(
             width: 64,
@@ -2343,7 +2478,7 @@ class _WorkoutRatingScreenState extends ConsumerState<WorkoutRatingScreen> {
             ),
           ),
           const Text(
-            'Rule 28: after the 10th counted workout day, then every 60 more; max 3 in 365 days; never during a workout or at app start. Pocket can’t change this card or see your stars.',
+            'Pocket asks after your 10th counted workout, then every 60 more. We never see your stars.',
             style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
           ),
         ],
@@ -2359,7 +2494,10 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final extra = GoRouterState.of(context).extra;
     final exercise = extra is Map ? Map<String, dynamic>.from(extra) : null;
-    final title = exercise == null ? 'Leg Press' : ExerciseView.fromMap(exercise).title;
+    final title = exercise == null ? 'Exercise' : ExerciseView.fromMap(exercise).title;
+    final view = exercise == null ? null : ExerciseView.fromMap(exercise);
+    final muscle = view?.muscle ?? view?.block;
+    final howTo = _exerciseHowTo(exercise);
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -2386,52 +2524,13 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
                     style: TextStyle(color: AppColors.muted),
                   ),
                   const SizedBox(height: 12),
-                  Container(
-                    height: 120,
-                    decoration: BoxDecoration(
-                      color: AppColors.navy,
-                      borderRadius: BorderRadius.circular(16),
+                  if (exercise != null)
+                    ExerciseDemoPlayer(view: ExerciseView.fromMap(exercise), height: 160)
+                  else
+                    const Text(
+                      'Open an exercise to see its muscles and demo.',
+                      style: TextStyle(color: AppColors.muted),
                     ),
-                    child: Stack(
-                      children: [
-                        const Align(
-                          alignment: Alignment.topLeft,
-                          child: Padding(
-                            padding: EdgeInsets.all(12),
-                            child: Text(
-                              'Loop · 4 s · muted',
-                              style: TextStyle(
-                                color: AppColors.onOrange,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Center(
-                          child: CustomPaint(
-                            size: const Size(88, 56),
-                            painter: _PressFigurePainter(),
-                          ),
-                        ),
-                        Align(
-                          alignment: Alignment.bottomRight,
-                          child: Padding(
-                            padding: const EdgeInsets.all(10),
-                            child: Container(
-                              width: 28,
-                              height: 28,
-                              decoration: const BoxDecoration(
-                                color: AppColors.card,
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(Icons.pause, size: 16, color: AppColors.navy),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
                   const SizedBox(height: 14),
                   const Text(
                     'How to do it',
@@ -2442,48 +2541,9 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    '1. Sit with your back flat on the pad and feet close together in the middle of the plate.\n2. Release the safety handles.\n3. Lower the plate slowly until your knees are at about 90°.\n4. Push through your heels until your legs are almost straight.',
-                    style: TextStyle(color: AppColors.navy, height: 1.4),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Breathing: breathe in as you lower, breathe out as you push.',
-                    style: TextStyle(color: AppColors.muted, height: 1.35),
-                  ),
-                  const Text.rich(
-                    TextSpan(
-                      style: TextStyle(color: AppColors.muted, height: 1.35),
-                      children: [
-                        TextSpan(
-                          text: 'Common mistakes: ',
-                          style: TextStyle(
-                            color: AppColors.orange,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        TextSpan(
-                          text: 'locking the knees at the top · lifting the hips off the seat.',
-                        ),
-                      ],
-                    ),
-                  ),
-                  const Text.rich(
-                    TextSpan(
-                      style: TextStyle(color: AppColors.muted, height: 1.35),
-                      children: [
-                        TextSpan(
-                          text: 'Safety: ',
-                          style: TextStyle(
-                            color: AppColors.orange,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        TextSpan(
-                          text: 'never lock your knees; put the safety handles back when you finish.',
-                        ),
-                      ],
-                    ),
+                  Text(
+                    howTo,
+                    style: const TextStyle(color: AppColors.navy, height: 1.4),
                   ),
                   const SizedBox(height: 14),
                   Row(
@@ -2494,17 +2554,20 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  _legend(AppColors.legendPrimary, 'Quads', 'Primary · Light Coral · 60%'),
-                  _legend(AppColors.legendSecondary, 'Glutes', 'Secondary 1 · Light Purple · 30%'),
-                  _legend(AppColors.legendTertiary, 'Adductors', 'Secondary 2 · Sky Blue · 10%'),
+                  if (muscle != null && muscle.trim().isNotEmpty)
+                    _legend(
+                      AppColors.legendPrimary,
+                      muscle,
+                      'Primary muscle for this exercise',
+                    ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Tap an area to see its name and share. On the workout summary and Muscle focus page, darker means a bigger share of your sets. Display only; it never changes your plan (Rule 30).',
+                    'Tap an area to see its name and share. On the workout summary and Muscle focus page, darker means a bigger share of your sets. Display only; it never changes your plan.',
                     style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Video from the library\'s "Video (male)" / "Video (female)" columns (3-4 s, muted loop): male for Male and Prefer not to say, female for Female and Other; the other one if missing. The figure is chosen the same way (male or female body shape: same muscles and colours). How to do it from the Sheet tab "Exercise instructions", shown only once checked (Review OK). Missing: that part is hidden. Placeholder figure and video: the final art and clips come from your team (own or licensed).',
+                    'The figure and demo clip follow your profile. If a clip is missing, that part stays hidden.',
                     style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
                   ),
                 ],
@@ -2566,33 +2629,6 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
       ),
     );
   }
-}
-
-class _PressFigurePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final body = Paint()
-      ..color = AppColors.bodyGrey
-      ..strokeWidth = 4
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round;
-    final fill = Paint()..color = AppColors.bodyGrey;
-    canvas.drawCircle(Offset(size.width * 0.28, size.height * 0.42), 7, fill);
-    canvas.drawLine(Offset(size.width * 0.34, size.height * 0.48), Offset(size.width * 0.62, size.height * 0.42), body);
-    canvas.drawLine(Offset(size.width * 0.48, size.height * 0.46), Offset(size.width * 0.42, size.height * 0.78), body);
-    canvas.drawLine(Offset(size.width * 0.58, size.height * 0.44), Offset(size.width * 0.78, size.height * 0.72), body);
-    final plate = Paint()..color = AppColors.orange;
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        Rect.fromLTWH(size.width * 0.78, size.height * 0.18, 10, size.height * 0.64),
-        const Radius.circular(3),
-      ),
-      plate,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 class _BodyFigurePainter extends CustomPainter {

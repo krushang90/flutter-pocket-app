@@ -5,22 +5,17 @@ import '../../../core/navigation/pocket_back.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import 'home_screen.dart';
+import 'member_data_controller.dart';
 
 class MuscleFocusScreen extends ConsumerWidget {
   const MuscleFocusScreen({super.key});
 
-  static const _rows = [
-    ('Legs', '26%', '≈ 160 kcal', 0.26),
-    ('Chest', '20%', '≈ 123 kcal', 0.20),
-    ('Back', '18%', '≈ 111 kcal', 0.18),
-    ('Arms', '14%', '≈ 86 kcal', 0.14),
-    ('Shoulders', '12%', '≈ 74 kcal', 0.12),
-    ('Abs', '10%', '≈ 62 kcal', 0.10),
-  ];
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ui = ref.watch(pocketUiProvider);
+    final stats = ref.watch(memberDashboardProvider).value?.stats ?? const {};
+    final rows = muscleRowsFromStats(stats);
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -49,9 +44,14 @@ class MuscleFocusScreen extends ConsumerWidget {
                               label: item.$2,
                               selected: ui.statsRange == item.$1,
                               maxLines: 2,
-                              onTap: () => ref
-                                  .read(pocketUiProvider.notifier)
-                                  .patch(ui.copyWith(statsRange: item.$1)),
+                              onTap: () async {
+                                await ref
+                                    .read(pocketUiProvider.notifier)
+                                    .patch(ui.copyWith(statsRange: item.$1));
+                                await ref
+                                    .read(memberDashboardProvider.notifier)
+                                    .refresh();
+                              },
                             ),
                           ),
                         ),
@@ -63,49 +63,57 @@ class MuscleFocusScreen extends ConsumerWidget {
                       Expanded(
                         child: _box(
                           'Total burned',
-                          ui.showCalories ? '≈ 1,062 kcal' : '100%',
+                          ui.showCalories ? '≈ ${statsKcal(stats)} kcal' : '100%',
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Expanded(child: _box('Workouts', '4')),
+                      Expanded(child: _box('Workouts', '${statsWorkouts(stats)}')),
                     ],
                   ),
                   const SizedBox(height: 14),
                   if (ui.showMuscleGroups)
-                    for (final row in _rows)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: Row(
-                          children: [
-                            SizedBox(
-                              width: 88,
-                              child: Text(
-                                row.$1,
-                                style: const TextStyle(
-                                  color: AppColors.navy,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ),
-                            Expanded(
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(99),
-                                child: LinearProgressIndicator(
-                                  value: row.$4,
-                                  minHeight: 8,
-                                  color: AppColors.orange,
-                                  backgroundColor: AppColors.border,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              ui.showCalories ? '${row.$2} · ${row.$3}' : row.$2,
-                              style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                            ),
-                          ],
-                        ),
+                    if (rows.isEmpty)
+                      const Text(
+                        'Log a workout to see muscle focus.',
+                        style: TextStyle(color: AppColors.muted),
                       )
+                    else
+                      for (final row in rows)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Row(
+                            children: [
+                              SizedBox(
+                                width: 88,
+                                child: Text(
+                                  row.$1,
+                                  style: const TextStyle(
+                                    color: AppColors.navy,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(99),
+                                  child: LinearProgressIndicator(
+                                    value: row.$2.clamp(0, 1),
+                                    minHeight: 8,
+                                    color: AppColors.orange,
+                                    backgroundColor: AppColors.border,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                ui.showCalories
+                                    ? '${(row.$2 * 100).round()}% · ≈ ${row.$3} kcal'
+                                    : '${(row.$2 * 100).round()}%',
+                                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        )
                   else
                     const Text(
                       'Calories burned',
@@ -116,11 +124,11 @@ class MuscleFocusScreen extends ConsumerWidget {
                       ),
                     ),
                   const SizedBox(height: 8),
-                  const Text('Cardio    60 min · ≈ 410 kcal', style: TextStyle(color: AppColors.navy)),
+                  Text(statsCardioLine(stats), style: const TextStyle(color: AppColors.navy)),
                   const SizedBox(height: 4),
-                  const Text(
-                    'Pro Workout    12 min 20 s · ≈ 36 kcal',
-                    style: TextStyle(color: AppColors.navy),
+                  Text(
+                    statsProLine(stats),
+                    style: const TextStyle(color: AppColors.navy),
                   ),
                   const SizedBox(height: 6),
                   const Text(

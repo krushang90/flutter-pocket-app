@@ -93,7 +93,7 @@ class AuthRepository {
         final user = _userFromOtpPayload(signup, fallbackPhone: normalized);
         if (token.isEmpty || user == null) {
           throw ApiFailure(
-            'Signup succeeded but token/user missing. Ask for backend help.',
+            'Could not finish signing in. Try again.',
             endpoint: ApiEndpoints.memberSignup,
           );
         }

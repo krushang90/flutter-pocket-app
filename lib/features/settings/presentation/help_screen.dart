@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/navigation/pocket_back.dart';
+import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../catalog/data/catalog_providers.dart';
@@ -57,8 +58,8 @@ class HelpScreen extends ConsumerWidget {
                     else
                       Text(
                         helpAsync.hasError
-                            ? helpAsync.error.toString()
-                            : 'No help topics from the API yet.',
+                            ? memberFacingError(helpAsync.error)
+                            : 'No help topics yet. Try again.',
                         style: const TextStyle(
                           color: AppColors.muted,
                           height: 1.35,
@@ -106,7 +107,7 @@ class HelpScreen extends ConsumerWidget {
             const Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
               child: Text(
-                "Buttons only: pick a topic, then a question. Can't find it? Tap My Voice to write to us (Rule 29).",
+                "Buttons only: pick a topic, then a question. Can't find it? Tap My Voice to write to us.",
                 style: TextStyle(color: AppColors.muted, height: 1.35),
               ),
             ),
@@ -175,7 +176,7 @@ class _HelpAnswerScreenState extends ConsumerState<HelpAnswerScreen> {
                   else if (topic == null || questions.isEmpty) ...[
                     Text(
                       helpAsync.hasError
-                          ? helpAsync.error.toString()
+                          ? memberFacingError(helpAsync.error)
                           : 'No answers for this topic yet.',
                       style: const TextStyle(
                         color: AppColors.muted,
@@ -312,7 +313,7 @@ class _HelpAnswerScreenState extends ConsumerState<HelpAnswerScreen> {
             const Padding(
               padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
               child: Text(
-                'Questions and answers come from GET /catalog/help. Yes → ask something else; No → My Voice.',
+                'Yes to ask something else. No to write to us.',
                 style: TextStyle(color: AppColors.muted, height: 1.35),
               ),
             ),
@@ -342,10 +343,10 @@ class _HelpAnswerScreenState extends ConsumerState<HelpAnswerScreen> {
 
 String _firstName(Map<String, dynamic>? profile) {
   if (profile == null) return 'there';
-  final nested = profile['profile'] ?? profile['member'];
+  final nested = profile['member'] ?? profile['profile'];
   final map = nested is Map ? nested : profile;
   final full =
-      '${map['full_name'] ?? map['display_name'] ?? map['name'] ?? ''}'.trim();
+      '${map['display_name'] ?? map['full_name'] ?? map['name'] ?? ''}'.trim();
   if (full.isEmpty) return 'there';
   return full.split(RegExp(r'\s+')).first;
 }

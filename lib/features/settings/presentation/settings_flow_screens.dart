@@ -4,15 +4,17 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/navigation/pocket_back.dart';
+import '../../../core/profile/member_profile.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
-import '../../auth/data/mock_auth.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
+import '../../workout/domain/exercise_view.dart';
+import '../../workout/presentation/exercise_thumb.dart';
 import '../../workout/presentation/favourite_actions.dart';
 import 'settings_screen.dart';
 
@@ -95,10 +97,8 @@ class _NameEditScreenState extends ConsumerState<NameEditScreen> {
   void initState() {
     super.initState();
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
-    _name = TextEditingController(text: '${nested['full_name'] ?? nested['name'] ?? ''}');
+    final nested = memberProfileMap(profile);
+    _name = TextEditingController(text: '${nested['display_name'] ?? nested['full_name'] ?? nested['name'] ?? ''}');
   }
 
   @override
@@ -168,9 +168,7 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
 
   Map<String, dynamic> _nested() {
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    return profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
+    return memberProfileMap(profile);
   }
 
   @override
@@ -287,17 +285,33 @@ class _ChangeMobileScreenState extends ConsumerState<ChangeMobileScreen> {
       title: 'Change mobile',
       action: PocketPrimaryButton(
         label: 'Verify and save',
-        onPressed: () {
+        onPressed: () async {
+          final phone = _phone.text.replaceAll(RegExp(r'\D'), '');
           if (!_sent) {
-            if (_phone.text.replaceAll(RegExp(r'\D'), '').length != 10) {
+            if (phone.length != 10) {
               showPocketNotice(context, 'Enter a 10-digit mobile number.');
               return;
             }
-            setState(() => _sent = true);
+            try {
+              await ref
+                  .read(pocketMemberRepositoryProvider)
+                  .memberApi
+                  .requestPhoneChange(phone);
+              if (mounted) setState(() => _sent = true);
+            } catch (e) {
+              if (mounted) showPocketNotice(context, '$e');
+            }
             return;
           }
-          if (_code == MockAuth.otp || _code.length == 6) {
-            context.pop();
+          try {
+            await ref.read(pocketMemberRepositoryProvider).memberApi.verifyPhoneChange(
+                  phone: phone,
+                  code: _code,
+                );
+            await ref.read(memberDashboardProvider.notifier).refresh();
+            if (context.mounted) context.pop();
+          } catch (e) {
+            if (mounted) showPocketNotice(context, '$e');
           }
         },
       ),
@@ -334,18 +348,16 @@ class EmailEditScreen extends ConsumerStatefulWidget {
 class _EmailEditScreenState extends ConsumerState<EmailEditScreen> {
   late final TextEditingController _email;
   var _busy = false;
+  var _sent = false;
+  var _code = '';
 
   @override
   void initState() {
     super.initState();
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
+    final nested = memberProfileMap(profile);
     final email = '${nested['email'] ?? ''}'.trim();
-    _email = TextEditingController(
-      text: email.isEmpty ? 'rahul@example.com' : email,
-    );
+    _email = TextEditingController(text: email);
   }
 
   @override
@@ -359,16 +371,28 @@ class _EmailEditScreenState extends ConsumerState<EmailEditScreen> {
     return _SettingsScaffold(
       title: 'Email',
       action: PocketPrimaryButton(
-        label: 'Send verification',
+        label: _sent ? 'Verify and save' : 'Send verification',
         busy: _busy,
         onPressed: () async {
           setState(() => _busy = true);
           try {
-            await ref.read(pocketMemberRepositoryProvider).updateProfile({
-              'email': _email.text.trim(),
-            });
-            await ref.read(memberDashboardProvider.notifier).refresh();
-          } on ApiFailure catch (_) {
+            final email = _email.text.trim();
+            if (!_sent) {
+              await ref
+                  .read(pocketMemberRepositoryProvider)
+                  .memberApi
+                  .requestEmailChange(email);
+              if (mounted) setState(() => _sent = true);
+            } else {
+              await ref.read(pocketMemberRepositoryProvider).memberApi.verifyEmailChange(
+                    email: email,
+                    code: _code,
+                  );
+              await ref.read(memberDashboardProvider.notifier).refresh();
+              if (context.mounted) context.pop();
+            }
+          } on ApiFailure catch (e) {
+            if (mounted) showPocketNotice(context, e.message);
           } finally {
             if (mounted) setState(() => _busy = false);
           }
@@ -403,7 +427,7 @@ class _EmailEditScreenState extends ConsumerState<EmailEditScreen> {
           const PocketFieldLabel('Email (optional)'),
           PocketTextField(
             controller: _email,
-            hint: 'rahul@example.com',
+            hint: 'you@email.com',
             keyboardType: TextInputType.emailAddress,
           ),
           const SizedBox(height: 8),
@@ -411,6 +435,10 @@ class _EmailEditScreenState extends ConsumerState<EmailEditScreen> {
             "We'll send a code or link. The new email is saved only once it's verified; until then your old one stays.",
             style: TextStyle(color: AppColors.muted, height: 1.35),
           ),
+          if (_sent) ...[
+            const SizedBox(height: 16),
+            PocketOtpBoxes(onChanged: (value) => setState(() => _code = value)),
+          ],
         ],
       ),
     );
@@ -432,9 +460,7 @@ class _DobEditScreenState extends ConsumerState<DobEditScreen> {
   void initState() {
     super.initState();
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
+    final nested = memberProfileMap(profile);
     final raw = '${nested['date_of_birth'] ?? nested['dob'] ?? ''}';
     _dob = TextEditingController(text: raw.isEmpty ? '' : formatDobDisplay(raw));
   }
@@ -505,7 +531,7 @@ class _DobEditScreenState extends ConsumerState<DobEditScreen> {
               borderRadius: BorderRadius.circular(14),
             ),
             child: const Text(
-              'If the new date makes you under 18, a parent or guardian must agree before your next workout. Until then, workouts can\'t start (Rule 26).',
+              'If the new date makes you under 18, a parent or guardian must agree before your next workout. Until then, workouts can\'t start.',
               style: TextStyle(color: AppColors.muted, height: 1.35),
             ),
           ),
@@ -529,9 +555,7 @@ class _GenderEditScreenState extends ConsumerState<GenderEditScreen> {
   void initState() {
     super.initState();
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
+    final nested = memberProfileMap(profile);
     _gender = '${nested['gender'] ?? 'male'}'.toLowerCase();
   }
 
@@ -572,7 +596,7 @@ class _GenderEditScreenState extends ConsumerState<GenderEditScreen> {
               borderRadius: BorderRadius.circular(14),
             ),
             child: const Text(
-              'Chooses your exercise videos and body figure: male for Male and Prefer not to say, female for Female and Other. It never changes your plan, exercises or calories (Rules 26, 30).',
+              'Chooses your exercise videos and body figure: male for Male and Prefer not to say, female for Female and Other. It never changes your plan, exercises or calories.',
               style: TextStyle(color: AppColors.muted, height: 1.35),
             ),
           ),
@@ -600,11 +624,9 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
   void initState() {
     super.initState();
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
-    _height = TextEditingController(text: _plainBody(nested['height_cm'], '170'));
-    _weight = TextEditingController(text: _plainBody(nested['weight_kg'], '72'));
+    final nested = memberProfileMap(profile);
+    _height = TextEditingController(text: _plainBody(nested['height_cm'], ''));
+    _weight = TextEditingController(text: _plainBody(nested['weight_kg'], ''));
     _weightUnit = ref.read(final9PrefsProvider).prefs.weightUnit;
   }
 
@@ -765,6 +787,11 @@ class FavouritesScreen extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (ui.favourites.isEmpty)
+            const Text(
+              'No favourites yet. Tap the heart on an exercise to save it here.',
+              style: TextStyle(color: AppColors.muted, height: 1.35),
+            ),
           for (final name in ui.favourites) ...[
             Container(
               margin: const EdgeInsets.only(bottom: 10),
@@ -776,6 +803,20 @@ class FavouritesScreen extends ConsumerWidget {
               ),
               child: Row(
                 children: [
+                  ExerciseThumb(
+                    view: ExerciseView.fromMap({
+                      'name': name,
+                      'muscle': ui.favouriteDetails[name]?.muscle ?? '',
+                      'image_url': ui.favouriteDetails[name]?.imageUrl ?? '',
+                      'block': ui.favouriteDetails[name]?.type == 'Core'
+                          ? 'core'
+                          : ui.favouriteDetails[name]?.type == 'Pro Workout'
+                              ? 'pro'
+                              : 'equipment',
+                    }),
+                    size: 52,
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       name,
@@ -818,26 +859,95 @@ class DontShowAgainScreen extends ConsumerStatefulWidget {
 
 class _DontShowAgainScreenState extends ConsumerState<DontShowAgainScreen> {
   String? _openFor;
+  List<Map<String, dynamic>> _rows = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final res = await ref.read(pocketMemberRepositoryProvider).memberApi.fetchDontShow();
+      final items = res['items'] ?? res['dont_show'];
+      if (items is List && mounted) {
+        setState(() {
+          _rows = [
+            for (final item in items)
+              if (item is Map) Map<String, dynamic>.from(item),
+          ];
+        });
+        final prefs = ref.read(final9PrefsProvider).prefs;
+        await ref.read(final9PrefsProvider.notifier).patch(
+              prefs.copyWith(
+                dontShowAgainIds: [
+                  for (final row in _rows) '${row['exercise_id'] ?? row['name'] ?? ''}',
+                ].where((id) => id.isNotEmpty).toList(),
+              ),
+              markDirty: false,
+            );
+        return;
+      }
+    } catch (_) {}
+    final ids = ref.read(final9PrefsProvider).prefs.dontShowAgainIds;
+    if (!mounted) return;
+    setState(() {
+      _rows = [
+        for (final id in ids) {'exercise_id': id, 'name': id},
+      ];
+    });
+  }
+
+  Future<void> _showAgain(Map<String, dynamic> row) async {
+    final id = '${row['exercise_id'] ?? row['name'] ?? ''}';
+    final remaining = [
+      for (final item in _rows)
+        if ('${item['exercise_id'] ?? item['name']}' != id) item,
+    ];
+    try {
+      await ref.read(pocketMemberRepositoryProvider).memberApi.putDontShow([
+        for (final item in remaining)
+          if ('${item['exercise_id'] ?? ''}'.trim().isNotEmpty)
+            '${item['exercise_id']}'.trim(),
+      ]);
+    } catch (_) {}
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    await ref.read(final9PrefsProvider.notifier).patch(
+          prefs.copyWith(
+            dontShowAgainIds: [
+              for (final item in remaining)
+                '${item['exercise_id'] ?? item['name'] ?? ''}',
+            ].where((v) => v.isNotEmpty).toList(),
+          ),
+          markDirty: false,
+        );
+    if (mounted) {
+      setState(() {
+        _rows = remaining;
+        _openFor = null;
+      });
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final ids = ref.watch(final9PrefsProvider).prefs.dontShowAgainIds;
-    final rows = ids.isEmpty
-        ? const [
-            ('Burpee', 'Swapped 3 Dec'),
-            ('Hanging Leg Raise', 'Swapped 28 Nov'),
-          ]
-        : [for (final id in ids) (id, 'Swapped')];
+    final rows = _rows;
     return _SettingsScaffold(
       title: "Don't show again",
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Exercises you swapped with "I don\'t like it". Tap Show again to bring one back (Rule 14).',
+            'Exercises you swapped with "I don\'t like it". Tap Show again to bring one back.',
             style: TextStyle(color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 12),
+          if (rows.isEmpty)
+            const Text(
+              'No exercises on this list.',
+              style: TextStyle(color: AppColors.muted),
+            ),
           for (final row in rows) ...[
             Container(
               margin: const EdgeInsets.only(bottom: 10),
@@ -849,23 +959,33 @@ class _DontShowAgainScreenState extends ConsumerState<DontShowAgainScreen> {
               ),
               child: Row(
                 children: [
+                  ExerciseThumb(
+                    view: ExerciseView.fromMap({
+                      ...row,
+                      'name': row['name'] ?? row['exercise_id'],
+                    }),
+                    size: 52,
+                  ),
+                  const SizedBox(width: 10),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          row.$1,
+                          '${row['name'] ?? row['exercise_id'] ?? ''}',
                           style: const TextStyle(
                             color: AppColors.navy,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        Text(row.$2, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                        const Text('Swapped', style: TextStyle(color: AppColors.muted, fontSize: 12)),
                       ],
                     ),
                   ),
                   OutlinedButton(
-                    onPressed: () => setState(() => _openFor = row.$1),
+                    onPressed: () => setState(
+                      () => _openFor = '${row['exercise_id'] ?? row['name']}',
+                    ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.orange,
                       side: const BorderSide(color: AppColors.orange),
@@ -882,7 +1002,7 @@ class _DontShowAgainScreenState extends ConsumerState<DontShowAgainScreen> {
                 ],
               ),
             ),
-            if (_openFor == row.$1)
+            if (_openFor == '${row['exercise_id'] ?? row['name']}')
               Container(
                 width: double.infinity,
                 margin: const EdgeInsets.only(bottom: 12),
@@ -912,19 +1032,7 @@ class _DontShowAgainScreenState extends ConsumerState<DontShowAgainScreen> {
                         Expanded(
                           child: PocketPrimaryButton(
                             label: 'Now',
-                            onPressed: () async {
-                              final prefs = ref.read(final9PrefsProvider).prefs;
-                              await ref.read(final9PrefsProvider.notifier).patch(
-                                    prefs.copyWith(
-                                      dontShowAgainIds: [
-                                        for (final item in prefs.dontShowAgainIds)
-                                          if (item != row.$1) item,
-                                      ],
-                                    ),
-                                    markDirty: false,
-                                  );
-                              if (mounted) setState(() => _openFor = null);
-                            },
+                            onPressed: () => _showAgain(row),
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -950,21 +1058,13 @@ class WorkoutRemindersScreen extends ConsumerWidget {
   const WorkoutRemindersScreen({super.key});
 
   static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  static const _sample = {
-    'Mon': 'Usual',
-    'Tue': 'Usual',
-    'Wed': 'Usual',
-    'Thu': 'Usual',
-    'Fri': 'Usual',
-    'Sat': '8:00 AM',
-    'Sun': 'Off',
-  };
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final prefs = ref.watch(final9PrefsProvider).prefs;
     final ui = ref.watch(pocketUiProvider);
-    final times = ui.weekdayTimes.isEmpty ? _sample : ui.weekdayTimes;
+    final times = ui.weekdayTimes.isEmpty
+        ? {for (final day in _days) day: day == 'Sun' ? 'Off' : 'Usual'}
+        : ui.weekdayTimes;
     final split = times.values.any((value) => value != 'Usual');
     return _SettingsScaffold(
       title: 'Workout reminders',
@@ -1015,7 +1115,10 @@ class WorkoutRemindersScreen extends ConsumerWidget {
             onChanged: (v) => ref.read(pocketUiProvider.notifier).patch(
                   ui.copyWith(
                     weekdayTimes: v
-                        ? Map<String, String>.from(_sample)
+                        ? {
+                            for (final day in _days)
+                              day: day == 'Sun' ? 'Off' : 'Usual',
+                          }
                         : {for (final day in _days) day: 'Usual'},
                   ),
                 ),
@@ -1186,7 +1289,7 @@ class _SafetyWarningScreenState extends ConsumerState<SafetyWarningScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            "Can't be turned off while a medical problem is ticked (Rule 7).",
+            "Can't be turned off while a medical problem is ticked.",
             style: TextStyle(color: AppColors.muted, fontSize: 12),
           ),
           const SizedBox(height: 12),
@@ -1218,17 +1321,26 @@ class _SafetyWarningScreenState extends ConsumerState<SafetyWarningScreen> {
   }
 }
 
-class LegalScreen extends StatelessWidget {
+class LegalScreen extends ConsumerWidget {
   const LegalScreen({super.key, required this.kind});
 
   final String kind;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final title = kind == 'consent' ? 'Platform consent' : 'Terms and privacy';
+    final content = ref.watch(memberDashboardProvider).value?.content ?? const {};
     final body = kind == 'consent'
-        ? 'Pocket is a fitness platform that gives general workout plans. It is not medical advice.'
-        : 'Pocket is a workout planner. It does not replace a doctor, physiotherapist or a qualified fitness professional.';
+        ? contentCopy(
+            content,
+            'legal.consent',
+            'Pocket is a fitness platform that gives general workout plans. It is not medical advice.',
+          )
+        : contentCopy(
+            content,
+            'legal.terms',
+            'Pocket is a workout planner. It does not replace a doctor, physiotherapist or a qualified fitness professional.',
+          );
     return _SettingsScaffold(
       title: title,
       child: Text(body, style: const TextStyle(color: AppColors.navy, height: 1.45)),

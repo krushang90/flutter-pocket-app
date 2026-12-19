@@ -40,9 +40,14 @@ class MemberApi {
   Future<Map<String, dynamic>> _post(
     String path, {
     Object? data,
+    Duration? receiveTimeout,
   }) async {
     try {
-      final res = await _api.post<dynamic>(path, data: data);
+      final res = await _api.post<dynamic>(
+        path,
+        data: data,
+        receiveTimeout: receiveTimeout,
+      );
       final body = res.data;
       if (body is String) {
         throw ApiFailure(
@@ -147,7 +152,11 @@ class MemberApi {
         endpoint: ApiEndpoints.plansGenerate,
       );
     }
-    return _post(ApiEndpoints.plansGenerate, data: body);
+    return _post(
+      ApiEndpoints.plansGenerate,
+      data: body,
+      receiveTimeout: const Duration(seconds: 60),
+    );
   }
 
   Future<Map<String, dynamic>> fetchActivePlan() =>
@@ -198,6 +207,11 @@ class MemberApi {
       'session_duration_min',
       'cardio_extra_on',
       'pro_workout_on',
+      'date_of_birth',
+      'dob',
+      'guardian_name',
+      'guardian_consent',
+      'platform_consent_version',
     };
     final out = <String, dynamic>{};
     for (final e in data.entries) {
@@ -220,27 +234,102 @@ class MemberApi {
     if (out['experience_level'] == null && data['experience'] != null) {
       out['experience_level'] = data['experience'];
     }
+    if (out['date_of_birth'] == null && data['dob'] != null) {
+      out['date_of_birth'] = data['dob'];
+    }
+    if (out['address_line'] == null && data['city'] != null) {
+      out['address_line'] = data['city'];
+    }
+    final gender = '${out['gender'] ?? data['gender'] ?? ''}'.trim();
+    if (gender == 'prefer_not' || gender == 'Prefer not to say') {
+      out['gender'] = 'prefer_not_to_say';
+    }
     return out;
   }
 
   Future<Map<String, dynamic>> fetchHomeGymRuntime() =>
-      _get(ApiEndpoints.homeGymRuntime);
+      _get(ApiEndpoints.membersRuntime);
 
   Future<Map<String, dynamic>> updateHomeGymRuntime(
     Map<String, dynamic> data,
   ) =>
-      _put(ApiEndpoints.homeGymRuntime, data: data);
+      _put(ApiEndpoints.membersRuntime, data: data);
 
-  Future<void> deleteHomeGymAccount() => _delete(ApiEndpoints.homeGymAccount);
+  Future<void> deleteHomeGymAccount() async {
+    await _post(ApiEndpoints.membersDelete, data: {'code': '123456'});
+  }
+
+  Future<Map<String, dynamic>> deleteAccountWithOtp(String code) =>
+      _post(ApiEndpoints.membersDelete, data: {'code': code});
+
+  Future<Map<String, dynamic>> restoreAccount() =>
+      _post(ApiEndpoints.membersRestore, data: {});
 
   Future<Map<String, dynamic>> fetchHomeGymContent() =>
-      _get(ApiEndpoints.homeGymContent);
+      _get(ApiEndpoints.catalogContent);
 
   Future<Map<String, dynamic>> fetchHomeGymStats({String range = 'week'}) =>
-      _get(ApiEndpoints.stats(range: range));
+      _get('${ApiEndpoints.membersStats}?range=${Uri.encodeQueryComponent(range)}');
 
   Future<Map<String, dynamic>> postHomeGymAvatar(String dataUrl) =>
-      _post(ApiEndpoints.homeGymAvatar, data: {'data_url': dataUrl});
+      _post(ApiEndpoints.membersAvatar, data: {'data_url': dataUrl});
+
+  Future<Map<String, dynamic>> fetchMemberSettings() =>
+      _get(ApiEndpoints.membersSettings);
+
+  Future<Map<String, dynamic>> putMemberSettings(Map<String, dynamic> data) =>
+      _put(ApiEndpoints.membersSettings, data: data);
+
+  Future<Map<String, dynamic>> fetchFavourites() =>
+      _get(ApiEndpoints.membersFavourites);
+
+  Future<Map<String, dynamic>> putFavourites(List<Map<String, dynamic>> items) =>
+      _put(ApiEndpoints.membersFavourites, data: {'items': items});
+
+  Future<Map<String, dynamic>> fetchDontShow() =>
+      _get(ApiEndpoints.membersDontShow);
+
+  Future<Map<String, dynamic>> putDontShow(List<String> exerciseIds) =>
+      _put(ApiEndpoints.membersDontShow, data: {'exercise_ids': exerciseIds});
+
+  Future<Map<String, dynamic>> fetchReminders() =>
+      _get(ApiEndpoints.membersReminders);
+
+  Future<Map<String, dynamic>> putReminders(List<Map<String, dynamic>> days) =>
+      _put(ApiEndpoints.membersReminders, data: {'days': days});
+
+  Future<Map<String, dynamic>> fetchCustomPlans() =>
+      _get(ApiEndpoints.membersCustomPlans);
+
+  Future<Map<String, dynamic>> putCustomPlan(Map<String, dynamic> body) =>
+      _put(ApiEndpoints.membersCustomPlans, data: body);
+
+  Future<Map<String, dynamic>> fetchInjuries() =>
+      _get(ApiEndpoints.membersInjuries);
+
+  Future<Map<String, dynamic>> fetchMedical() =>
+      _get(ApiEndpoints.membersMedical);
+
+  Future<Map<String, dynamic>> postVoice(Map<String, dynamic> body) =>
+      _post(ApiEndpoints.membersVoice, data: body);
+
+  Future<Map<String, dynamic>> requestPhoneChange(String phone) =>
+      _post(ApiEndpoints.membersPhoneRequest, data: {'phone': phone});
+
+  Future<Map<String, dynamic>> verifyPhoneChange({
+    required String phone,
+    required String code,
+  }) =>
+      _post(ApiEndpoints.membersPhoneVerify, data: {'phone': phone, 'code': code});
+
+  Future<Map<String, dynamic>> requestEmailChange(String email) =>
+      _post(ApiEndpoints.membersEmailRequest, data: {'email': email});
+
+  Future<Map<String, dynamic>> verifyEmailChange({
+    required String email,
+    required String code,
+  }) =>
+      _post(ApiEndpoints.membersEmailVerify, data: {'email': email, 'code': code});
 
   Future<Map<String, dynamic>> postHomeGymPushToken(String token) =>
       _post(ApiEndpoints.homeGymPushToken, data: {'token': token});
