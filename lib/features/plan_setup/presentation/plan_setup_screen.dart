@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +8,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../home/data/plan_generate_payload.dart';
+import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
@@ -283,10 +287,31 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                 );
               },
             ),
-            _LinkRow(
-              title: 'Your Custom plans',
-              value: '2 saved ›',
-              onTap: () => context.push('/app/custom-plans'),
+            FutureBuilder<int>(
+              future: () async {
+                final raw = (await SharedPreferences.getInstance())
+                    .getString('pocket_custom_plans');
+                if (raw == null || raw.isEmpty) return 0;
+                try {
+                  final decoded = jsonDecode(raw);
+                  if (decoded is! List) return 0;
+                  var n = 0;
+                  for (final item in decoded.whereType<Map>()) {
+                    if (item['custom_days'] is List) n++;
+                  }
+                  return n;
+                } catch (_) {
+                  return 0;
+                }
+              }(),
+              builder: (context, snap) {
+                final n = snap.data ?? 0;
+                return _LinkRow(
+                  title: 'Your Custom plans',
+                  value: n == 0 ? 'Design ›' : '$n saved ›',
+                  onTap: () => context.push('/app/custom-plans'),
+                );
+              },
             ),
             const SizedBox(height: 8),
             _LinkRow(
@@ -539,6 +564,90 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   }
 
   Future<void> _save(BuildContext context) async {
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    final saved = await SharedPreferences.getInstance();
+    final equipmentIds =
+        saved.getStringList('pocket_saved_equipment') ?? const <String>[];
+
+    // Gym/home need at least one piece of gear (Nest Rule 23 / fb59157).
+    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+    final nested = profile['profile'] is Map
+        ? Map<String, dynamic>.from(profile['profile'] as Map)
+        : profile;
+    final place =
+        '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}'
+            .trim();
+    final nestPlace =
+        place == 'home' || place == 'none' || place == 'gym' ? place : 'gym';
+    if (nestPlace != 'none' && equipmentIds.isEmpty) {
+      if (!context.mounted) return;
+      final goEquip = await showCanvasSheet<bool>(
+        context: context,
+        child: CanvasSheetBody(
+          title: 'Select equipment first',
+          children: [
+            const Text(
+              'Select at least one piece of equipment for your training place before generating a plan.',
+              style: TextStyle(color: AppColors.muted, height: 1.35),
+            ),
+            const SizedBox(height: 14),
+            PocketPrimaryButton(
+              label: 'My Equipment',
+              onPressed: () => Navigator.pop(context, true),
+            ),
+            const SizedBox(height: 8),
+            PocketGhostButton(
+              label: 'Cancel',
+              onPressed: () => Navigator.pop(context, false),
+            ),
+          ],
+        ),
+      );
+      if (goEquip == true && context.mounted) {
+        context.push('/app/equipment');
+      }
+      return;
+    }
+
+    if (prefs.planType == 'custom') {
+      final custom =
+          await ref.read(pocketMemberRepositoryProvider).loadActiveCustomPlan();
+      if (!customPlanIsDesigned(custom)) {
+        if (!context.mounted) return;
+        final goDesign = await showCanvasSheet<bool>(
+          context: context,
+          child: CanvasSheetBody(
+            title: 'Design your Custom Plan',
+            children: [
+              const Text(
+                'Custom Plan needs 3–7 workout days with muscle picks before generate.',
+                style: TextStyle(color: AppColors.muted, height: 1.35),
+              ),
+              const SizedBox(height: 14),
+              PocketPrimaryButton(
+                label: 'Custom Setup',
+                onPressed: () => Navigator.pop(context, true),
+              ),
+              const SizedBox(height: 8),
+              PocketGhostButton(
+                label: 'Cancel',
+                onPressed: () => Navigator.pop(context, false),
+              ),
+            ],
+          ),
+        );
+        if (goDesign == true && context.mounted) {
+          context.push('/app/custom-setup');
+        }
+        return;
+      }
+      if (!customPlanIsGenerateReady(custom)) {
+        if (context.mounted) context.push('/app/replace-consent');
+        return;
+      }
+    }
+
+    if (!context.mounted) return;
     final save = await showCanvasSheet<bool>(
       context: context,
       child: CanvasSheetBody(

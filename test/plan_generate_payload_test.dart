@@ -26,10 +26,12 @@ void main() {
     expect(body['duration_min'], 40);
     expect(body['cardio_extra_on'], isTrue);
     expect(body['pro_workout_on'], isFalse);
-    expect(body['experience'], 'intermediate');
+    // Nest GeneratePlanDto is whitelist-only — no experience/favourites.
+    expect(body.containsKey('experience'), isFalse);
+    expect(body.containsKey('favourites'), isFalse);
   });
 
-  test('buildPlanGeneratePayload sends the local favourites list', () {
+  test('buildPlanGeneratePayload does not send favourites (forbidNonWhitelisted)', () {
     final body = buildPlanGeneratePayload(
       profile: {'goal': 'fat_loss'},
       runtime: {
@@ -40,7 +42,8 @@ void main() {
       favourites: const ['Push-ups'],
     );
 
-    expect(body['favourites'], ['Push-ups']);
+    expect(body.containsKey('favourites'), isFalse);
+    expect(body['goal'], 'fat_loss');
   });
 
   test('buildPlanGeneratePayload uses profile defaults without prefs', () {
@@ -73,8 +76,48 @@ void main() {
     );
 
     expect(body['goal'], 'fat_loss');
-    expect(body['experience'], 'advanced');
+    expect(body.containsKey('experience'), isFalse);
     expect(body['duration_min'], 35);
+  });
+
+  test('custom plan fields only when plan_type is custom', () {
+    final body = buildPlanGeneratePayload(
+      prefs: const Final9Prefs(
+        goal: 'Stay Fit',
+        planType: 'custom',
+        sessionMinutes: 45,
+      ),
+      customPlan: {
+        'custom_area': 'full_body',
+        'custom_consent': true,
+        'custom_days': [
+          {
+            'day_no': 1,
+            'muscle_codes': ['chest'],
+            'session_kind': 'core_equip',
+          },
+          {
+            'day_no': 2,
+            'muscle_codes': ['legs'],
+            'session_kind': 'core_equip',
+          },
+          {
+            'day_no': 3,
+            'muscle_codes': ['back'],
+            'session_kind': 'core_equip',
+          },
+        ],
+      },
+    );
+
+    expect(body['plan_type'], 'custom');
+    expect(body['custom_consent'], isTrue);
+    expect(body['custom_days'], isA<List>());
+    expect((body['custom_days'] as List).length, 3);
+    expect(customPlanIsGenerateReady({
+      'custom_consent': true,
+      'custom_days': body['custom_days'],
+    }), isTrue);
   });
 
   test('buildPlanVerifyPayload never empty and prefers plan id', () {

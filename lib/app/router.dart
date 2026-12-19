@@ -186,7 +186,12 @@ GoRouter createAppRouter(Ref ref) {
       ),
       GoRoute(
         path: '/app/custom-setup',
-        builder: (context, state) => const CustomSetupScreen(),
+        builder: (context, state) {
+          final name = state.uri.queryParameters['name'] ??
+              (state.extra is String ? state.extra as String : null);
+          final blank = state.uri.queryParameters['blank'] == '1';
+          return CustomSetupScreen(planName: name, startBlank: blank);
+        },
       ),
       GoRoute(
         path: '/app/replace-consent',

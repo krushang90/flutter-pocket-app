@@ -89,6 +89,17 @@ String coerceNestPlanType(String raw) {
   }
 }
 
+/// Muscle labels shown in Custom Setup picker (Rule 24).
+const kCustomMuscleLabels = <String>[
+  'Chest',
+  'Back',
+  'Shoulders',
+  'Legs',
+  'Abs',
+  'Biceps',
+  'Triceps',
+];
+
 /// Map Custom Setup UI labels → Nest muscle_codes.
 String muscleLabelToCode(String label) {
   switch (label.trim().toLowerCase()) {
@@ -115,6 +126,61 @@ String muscleLabelToCode(String label) {
     default:
       return label.trim().toLowerCase().replaceAll(' ', '_');
   }
+}
+
+String muscleCodeToLabel(String code) {
+  switch (code.trim().toLowerCase()) {
+    case 'chest':
+      return 'Chest';
+    case 'back':
+      return 'Back';
+    case 'shoulders':
+      return 'Shoulders';
+    case 'legs':
+      return 'Legs';
+    case 'abs':
+      return 'Abs';
+    case 'arms':
+      return 'Biceps';
+    default:
+      if (code.isEmpty) return 'Abs';
+      return '${code[0].toUpperCase()}${code.substring(1)}';
+  }
+}
+
+/// True when a local custom plan can be sent to Nest generate (Rule 24).
+bool customPlanIsGenerateReady(Map<String, dynamic>? plan) {
+  if (plan == null) return false;
+  if (plan['custom_consent'] != true) return false;
+  final days = plan['custom_days'];
+  if (days is! List || days.length < 3 || days.length > 7) return false;
+  for (final day in days) {
+    if (day is! Map) return false;
+    final codes = day['muscle_codes'];
+    if (codes is! List || codes.isEmpty) return false;
+  }
+  return true;
+}
+
+/// Whether the plan has Nest-shaped days (designed), consent may still be false.
+bool customPlanIsDesigned(Map<String, dynamic>? plan) {
+  if (plan == null) return false;
+  final days = plan['custom_days'];
+  if (days is! List || days.length < 3 || days.length > 7) return false;
+  for (final day in days) {
+    if (day is! Map) return false;
+    final codes = day['muscle_codes'];
+    if (codes is! List || codes.isEmpty) return false;
+  }
+  return true;
+}
+
+int customPlanDayCount(Map<String, dynamic>? plan, {int fallback = 5}) {
+  final days = plan?['custom_days'];
+  if (days is List && days.isNotEmpty) return days.length;
+  final named = plan?['days'];
+  if (named is int && named >= 3 && named <= 7) return named;
+  return fallback;
 }
 
 /// Soft verify payload for legacy `/home-gym/plans/verify` (optional).

@@ -6,10 +6,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
+import '../../../core/network/catalog_api.dart';
 import '../../../core/network/member_api.dart';
 import '../../../core/network/session_api.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../auth/data/mock_auth.dart';
+import '../../catalog/data/catalog_repository.dart';
+import '../../equipment/data/home_equipment_catalog.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../plan_setup/data/home_profile_options.dart';
 import 'demo_member_data.dart';
@@ -20,6 +23,7 @@ final pocketMemberRepositoryProvider = Provider<PocketMemberRepository>((ref) {
     api: ref.watch(apiClientProvider),
     memberApi: ref.watch(memberApiProvider),
     sessionApi: ref.watch(sessionApiProvider),
+    catalogApi: ref.watch(catalogApiProvider),
   );
 });
 
@@ -28,11 +32,17 @@ class PocketMemberRepository {
     required this.api,
     required this.memberApi,
     required this.sessionApi,
+    required this.catalogApi,
   });
 
   final ApiClient api;
   final MemberApi memberApi;
   final SessionApi sessionApi;
+  final CatalogApi catalogApi;
+
+  static final _uuidRe = RegExp(
+    r'^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$',
+  );
 
   Future<bool> _isDemoSession() async {
     final token = await api.tokenStore.readToken();
@@ -249,11 +259,49 @@ class PocketMemberRepository {
     }
 
     if (equipmentItemIds != null && nestPlace != 'none') {
+      final uuids = await resolveNestEquipmentIds(equipmentItemIds);
+      if (uuids.isEmpty) {
+        throw ApiFailure(
+          'Select at least one piece of equipment for your training place before generating a plan.',
+          endpoint: '/members/me/equipment',
+          statusCode: 400,
+        );
+      }
       await memberApi.replaceMembersEquipment(
         place: nestPlace,
-        equipmentItemIds: equipmentItemIds.toSet().toList(),
+        equipmentItemIds: uuids,
       );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList('pocket_saved_equipment', uuids);
     }
+  }
+
+  /// Map local catalog slugs (e.g. benches_bars_rack__flat_bench) to Nest UUIDs.
+  Future<List<String>> resolveNestEquipmentIds(Iterable<String> ids) async {
+    await _ensureEquipmentCatalogLoaded();
+    final out = <String>{};
+    for (final raw in ids) {
+      final id = raw.trim();
+      if (id.isEmpty) continue;
+      if (_uuidRe.hasMatch(id)) {
+        out.add(id);
+        continue;
+      }
+      final legacy = resolveCatalogItemId(id);
+      final mapped = EquipmentCatalogRegistry.apiIdForLegacy(legacy) ??
+          findCatalogItem(legacy)?.id ??
+          findCatalogItem(id)?.id;
+      if (mapped != null && _uuidRe.hasMatch(mapped)) {
+        out.add(mapped);
+      }
+    }
+    return out.toList();
+  }
+
+  Future<void> _ensureEquipmentCatalogLoaded() async {
+    if (EquipmentCatalogRegistry.activeCategories.isNotEmpty) return;
+    final rows = await catalogApi.fetchEquipment();
+    equipmentCategoriesFromApiRows(rows);
   }
 
   Future<String> _resolveTrainingPlace() async {
@@ -304,7 +352,8 @@ class PocketMemberRepository {
     );
   }
 
-  /// Latest saved custom plan from Custom Setup (Rule 24).
+  /// Active / latest designed custom plan from Custom Setup (Rule 24).
+  /// Ignores canvas stubs that lack Nest-shaped `custom_days`.
   Future<Map<String, dynamic>?> _loadActiveCustomPlan() async {
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -312,16 +361,24 @@ class PocketMemberRepository {
       if (raw == null || raw.isEmpty) return null;
       final decoded = jsonDecode(raw);
       if (decoded is! List || decoded.isEmpty) return null;
+      Map<String, dynamic>? active;
       Map<String, dynamic>? latest;
       for (final item in decoded.whereType<Map>()) {
         final map = Map<String, dynamic>.from(item);
-        if (map['custom_days'] is List) latest = map;
+        final days = map['custom_days'];
+        if (days is! List || days.isEmpty) continue;
+        latest = map;
+        if (map['active'] == true) active = map;
       }
-      return latest;
+      return active ?? latest;
     } catch (_) {
       return null;
     }
   }
+
+  /// Public read for Plan Setup / ready-screen gates.
+  Future<Map<String, dynamic>?> loadActiveCustomPlan() =>
+      _loadActiveCustomPlan();
 
   Future<Map<String, dynamic>> verifyPlan(Map<String, dynamic> body) async {
     if (await _isDemoSession()) return {'ok': true, 'demo': true};
@@ -385,9 +442,17 @@ class PocketMemberRepository {
       if (nestPlace != 'gym' && nestPlace != 'home' && nestPlace != 'none') {
         nestPlace = await _resolveTrainingPlace();
       }
+      final uuids = await resolveNestEquipmentIds(ids);
+      if (uuids.isEmpty) {
+        throw ApiFailure(
+          'Select at least one piece of equipment for your training place before generating a plan.',
+          endpoint: '/members/me/equipment',
+          statusCode: 400,
+        );
+      }
       await memberApi.replaceMembersEquipment(
         place: nestPlace,
-        equipmentItemIds: ids.toSet().toList(),
+        equipmentItemIds: uuids,
       );
       return;
     }

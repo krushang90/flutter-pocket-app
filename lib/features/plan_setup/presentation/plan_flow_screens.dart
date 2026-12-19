@@ -1155,16 +1155,19 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
     _load();
   }
 
+  bool _isDesigned(Map<String, dynamic> plan) => customPlanIsDesigned(plan);
+
   Future<void> _load() async {
-    final raw = (await SharedPreferences.getInstance()).getString('pocket_custom_plans');
+    final raw =
+        (await SharedPreferences.getInstance()).getString('pocket_custom_plans');
     if (!mounted) return;
-    const canvas = [
-      {'name': 'Full Body', 'days': 4, 'saved': '5 Dec', 'designed': true},
-      {'name': 'Upper Body', 'designed': false},
-      {'name': 'Lower Body', 'days': 3, 'saved': '8 Dec', 'designed': true},
+    const stubs = [
+      {'name': 'Full Body', 'designed': false, 'custom_area': 'full_body'},
+      {'name': 'Upper Body', 'designed': false, 'custom_area': 'upper_body'},
+      {'name': 'Lower Body', 'designed': false, 'custom_area': 'lower_body'},
     ];
-    if (raw == null) {
-      setState(() => _plans = canvas);
+    if (raw == null || raw.isEmpty) {
+      setState(() => _plans = stubs.map(Map<String, dynamic>.from).toList());
       return;
     }
     final decoded = jsonDecode(raw);
@@ -1173,27 +1176,46 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
             for (final item in decoded)
               item is Map
                   ? Map<String, dynamic>.from(item)
-                  : {'name': '$item', 'days': 4},
+                  : {'name': '$item', 'designed': false},
           ]
         : <Map<String, dynamic>>[];
     final names = {for (final plan in loaded) '${plan['name']}'};
     setState(() {
       _plans = [
         ...loaded,
-        for (final plan in canvas)
-          if (!names.contains(plan['name'])) plan,
+        for (final stub in stubs)
+          if (!names.contains(stub['name'])) Map<String, dynamic>.from(stub),
       ];
     });
   }
 
   Future<void> _persist() async {
+    // Persist only real / stub maps; generate ignores stubs without custom_days.
     await (await SharedPreferences.getInstance())
         .setString('pocket_custom_plans', jsonEncode(_plans));
   }
 
+  Future<void> _markActive(int index) async {
+    final next = <Map<String, dynamic>>[
+      for (var i = 0; i < _plans.length; i++)
+        {
+          ..._plans[i],
+          'active': i == index,
+          if (i == index && customPlanIsDesigned(_plans[i]))
+            'custom_consent': true,
+        },
+    ];
+    setState(() => _plans = next);
+    await _persist();
+    await ref.read(final9PrefsProvider.notifier).patch(
+          ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
+        );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final using = ref.watch(final9PrefsProvider).prefs.planType == 'custom';
+    final usingCustom =
+        ref.watch(final9PrefsProvider).prefs.planType == 'custom';
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -1219,7 +1241,11 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
                       decoration: BoxDecoration(
                         color: AppColors.card,
                         borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(
+                          color: _plans[i]['active'] == true
+                              ? AppColors.orange
+                              : AppColors.border,
+                        ),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1237,11 +1263,11 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
                                 ),
                               ),
                               Text(
-                                _plans[i]['designed'] == false
+                                !_isDesigned(_plans[i])
                                     ? 'not designed yet'
-                                    : '${_plans[i]['days'] ?? 4} days · saved ${_plans[i]['saved'] ?? '5 Dec'}',
+                                    : '${customPlanDayCount(_plans[i], fallback: 4)} days · saved ${_plans[i]['saved'] ?? '—'}',
                                 style: TextStyle(
-                                  color: _plans[i]['designed'] == false
+                                  color: !_isDesigned(_plans[i])
                                       ? AppColors.muted
                                       : AppColors.orange,
                                   fontWeight: FontWeight.w700,
@@ -1250,44 +1276,61 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
                             ],
                           ),
                           const SizedBox(height: 10),
-                          if (_plans[i]['designed'] == false)
+                          if (!_isDesigned(_plans[i]))
                             PocketGhostButton(
                               label: 'Design',
-                              onPressed: () => context.push('/app/custom-setup'),
+                              onPressed: () => context.push(
+                                '/app/custom-setup?name=${Uri.encodeComponent('${_plans[i]['name']}')}',
+                              ),
                             )
                           else
                             Row(
                               children: [
-                                for (final action in const ['Use', 'Edit', 'New', 'Delete'])
+                                for (final action in const [
+                                  'Use',
+                                  'Edit',
+                                  'New',
+                                  'Delete',
+                                ])
                                   Expanded(
                                     child: Padding(
                                       padding: const EdgeInsets.only(right: 6),
                                       child: OutlinedButton(
-                                        onPressed: action == 'Delete' && using && i == 0
+                                        onPressed: action == 'Delete' &&
+                                                usingCustom &&
+                                                _plans[i]['active'] == true
                                             ? null
                                             : () async {
+                                                final name =
+                                                    '${_plans[i]['name']}';
                                                 if (action == 'Use') {
-                                                  await ref
-                                                      .read(final9PrefsProvider.notifier)
-                                                      .patch(
-                                                        ref
-                                                            .read(final9PrefsProvider)
-                                                            .prefs
-                                                            .copyWith(planType: 'custom'),
-                                                      );
+                                                  await _markActive(i);
                                                 } else if (action == 'Delete') {
-                                                  setState(() => _plans = [..._plans]..removeAt(i));
+                                                  setState(
+                                                    () => _plans = [..._plans]
+                                                      ..removeAt(i),
+                                                  );
                                                   await _persist();
+                                                } else if (action == 'Edit') {
+                                                  context.push(
+                                                    '/app/custom-setup?name=${Uri.encodeComponent(name)}',
+                                                  );
                                                 } else {
-                                                  context.push('/app/custom-setup');
+                                                  context.push(
+                                                    '/app/custom-setup?name=${Uri.encodeComponent(name)}&blank=1',
+                                                  );
                                                 }
                                               },
                                         style: OutlinedButton.styleFrom(
                                           foregroundColor: action == 'Delete'
                                               ? AppColors.danger
                                               : AppColors.navy,
-                                          side: const BorderSide(color: AppColors.border),
-                                          padding: const EdgeInsets.symmetric(vertical: 12),
+                                          side: const BorderSide(
+                                            color: AppColors.border,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            vertical: 12,
+                                          ),
                                         ),
                                         child: Text(
                                           action,
@@ -1324,20 +1367,173 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
 }
 
 class CustomSetupScreen extends ConsumerStatefulWidget {
-  const CustomSetupScreen({super.key});
+  const CustomSetupScreen({
+    super.key,
+    this.planName,
+    this.startBlank = false,
+  });
+
+  final String? planName;
+  final bool startBlank;
 
   @override
   ConsumerState<CustomSetupScreen> createState() => _CustomSetupScreenState();
 }
 
 class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
+  late String _planName;
   int _days = 4;
-  final _picks = <int, Set<String>>{
-    1: {'Chest', 'Triceps'},
-    2: {'Legs'},
-    3: {'Back', 'Biceps'},
-    4: {'Shoulders', 'Abs'},
-  };
+  final _picks = <int, Set<String>>{};
+  var _loaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final rawName = (widget.planName ?? '').trim();
+    _planName = rawName.isEmpty ? 'Full Body' : rawName;
+    if (widget.startBlank) {
+      _days = 4;
+      _picks
+        ..clear()
+        ..addAll({
+          1: <String>{},
+          2: <String>{},
+          3: <String>{},
+          4: <String>{},
+        });
+      _loaded = true;
+    } else {
+      _picks.addAll({
+        1: {'Chest', 'Triceps'},
+        2: {'Legs'},
+        3: {'Back', 'Biceps'},
+        4: {'Shoulders', 'Abs'},
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) => _hydrateFromStore());
+    }
+  }
+
+  Future<void> _hydrateFromStore() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString('pocket_custom_plans');
+    if (raw == null || raw.isEmpty) {
+      if (mounted) setState(() => _loaded = true);
+      return;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        if (mounted) setState(() => _loaded = true);
+        return;
+      }
+      Map<String, dynamic>? match;
+      for (final item in decoded.whereType<Map>()) {
+        final map = Map<String, dynamic>.from(item);
+        if ('${map['name']}' == _planName && map['custom_days'] is List) {
+          match = map;
+        }
+      }
+      if (match == null) {
+        if (mounted) setState(() => _loaded = true);
+        return;
+      }
+      final days = match['custom_days'] as List;
+      final nextPicks = <int, Set<String>>{};
+      final storedPicks = match['picks'];
+      if (storedPicks is Map) {
+        for (final entry in storedPicks.entries) {
+          final dayNo = int.tryParse('${entry.key}') ?? 0;
+          final labels = entry.value;
+          if (dayNo >= 1 && labels is List) {
+            nextPicks[dayNo] = {
+              for (final label in labels) '$label',
+            };
+          }
+        }
+      }
+      if (nextPicks.isEmpty) {
+        for (final day in days.whereType<Map>()) {
+          final dayNo = (day['day_no'] as num?)?.toInt() ?? 0;
+          final codes = day['muscle_codes'];
+          if (dayNo < 1 || codes is! List) continue;
+          nextPicks[dayNo] = {
+            for (final code in codes) muscleCodeToLabel('$code'),
+          };
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        _days = customPlanDayCount(match, fallback: nextPicks.length.clamp(3, 7));
+        _picks
+          ..clear()
+          ..addAll(nextPicks);
+        for (var d = 1; d <= _days; d++) {
+          _picks.putIfAbsent(d, () => <String>{});
+        }
+        _loaded = true;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loaded = true);
+    }
+  }
+
+  Set<String> _adjacentCodes(int day) {
+    final codes = <String>{};
+    for (final neighbor in [day - 1, day + 1]) {
+      for (final label in _picks[neighbor] ?? const <String>{}) {
+        codes.add(muscleLabelToCode(label));
+      }
+    }
+    return codes;
+  }
+
+  Future<void> _openMusclePicker(int day, int maxPicks) async {
+    final current = _picks[day] ?? <String>{};
+    if (current.length >= maxPicks) return;
+    final blocked = _adjacentCodes(day);
+    final choice = await showCanvasSheet<String>(
+      context: context,
+      child: CanvasSheetBody(
+        title: 'Add muscle · Day $day',
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final label in kCustomMuscleLabels)
+                Builder(
+                  builder: (context) {
+                    final code = muscleLabelToCode(label);
+                    final taken = current.contains(label);
+                    final clash = blocked.contains(code) && !taken;
+                    final disabled = taken || clash;
+                    return Opacity(
+                      opacity: disabled ? 0.4 : 1,
+                      child: PocketPill(
+                        label: label,
+                        selected: taken,
+                        onTap: disabled
+                            ? () {}
+                            : () => Navigator.pop(context, label),
+                      ),
+                    );
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          const Text(
+            'Greyed-out muscles clash with the day before or after.',
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    setState(() {
+      _picks.putIfAbsent(day, () => <String>{}).add(choice);
+    });
+  }
 
   Future<void> _save() async {
     for (var day = 1; day <= _days; day++) {
@@ -1350,14 +1546,20 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
       final decoded = jsonDecode(raw);
       if (decoded is List) {
         for (final item in decoded) {
-          list.add(item is Map ? Map<String, dynamic>.from(item) : {'name': '$item'});
+          list.add(
+            item is Map
+                ? Map<String, dynamic>.from(item)
+                : {'name': '$item'},
+          );
         }
       }
     }
-    list.removeWhere((item) => item['name'] == 'Full Body');
+    list.removeWhere((item) => item['name'] == _planName);
     final customDays = <Map<String, dynamic>>[];
+    final picksJson = <String, List<String>>{};
     for (var day = 1; day <= _days; day++) {
       final labels = _picks[day] ?? const <String>{};
+      picksJson['$day'] = labels.toList();
       customDays.add({
         'day_no': day,
         'muscle_codes': [
@@ -1366,13 +1568,25 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
         'session_kind': 'core_equip',
       });
     }
+    final now = DateTime.now();
+    final savedLabel = '${now.day} ${_monthShort(now.month)}';
+    final area = _planName.toLowerCase().contains('upper')
+        ? 'upper_body'
+        : _planName.toLowerCase().contains('lower')
+            ? 'lower_body'
+            : 'full_body';
+    for (final item in list) {
+      item['active'] = false;
+    }
     list.add({
-      'name': 'Full Body',
+      'name': _planName,
       'days': _days,
-      'saved': '5 Dec',
+      'saved': savedLabel,
       'designed': true,
+      'active': true,
       'areas': [for (final set in _picks.values) ...set],
-      'custom_area': 'full_body',
+      'picks': picksJson,
+      'custom_area': area,
       'custom_days': customDays,
       'custom_consent': false,
     });
@@ -1381,125 +1595,155 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
     context.push('/app/replace-consent');
   }
 
+  String _monthShort(int month) {
+    const names = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    return names[(month - 1).clamp(0, 11)];
+  }
+
   @override
   Widget build(BuildContext context) {
+    final maxPicks = ref.watch(final9PrefsProvider).prefs.goal.toLowerCase().contains('fat')
+        ? 2
+        : 3;
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
         child: Column(
           children: [
             PocketNavHeader(
-              title: 'Full Body · Custom',
+              title: '$_planName · Custom',
               onBack: () => pocketBack(context, fallback: '/app/custom-plans'),
             ),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-                children: [
-                  const Text(
-                    'DAYS A WEEK',
-                    style: TextStyle(
-                      color: AppColors.muted,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      for (final day in const [3, 4, 5, 6, 7])
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: PocketPill(
-                              label: '$day',
-                              selected: _days == day,
-                              onTap: () => setState(() => _days = day),
+              child: !_loaded
+                  ? const Center(
+                      child: CircularProgressIndicator(color: AppColors.orange),
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                      children: [
+                        const Text(
+                          'DAYS A WEEK',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            for (final day in const [3, 4, 5, 6, 7])
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: PocketPill(
+                                    label: '$day',
+                                    selected: _days == day,
+                                    onTap: () => setState(() {
+                                      _days = day;
+                                      for (var d = 1; d <= _days; d++) {
+                                        _picks.putIfAbsent(d, () => <String>{});
+                                      }
+                                      _picks.removeWhere(
+                                        (key, _) => key > _days,
+                                      );
+                                    }),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        for (var day = 1; day <= _days; day++) ...[
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Day $day',
+                                      style: const TextStyle(
+                                        color: AppColors.navy,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    '${(_picks[day] ?? {}).length} of $maxPicks picks',
+                                    style: const TextStyle(
+                                      color: AppColors.muted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final muscle
+                                      in _picks[day] ?? const <String>{})
+                                    PocketPill(
+                                      label: '$muscle ×',
+                                      selected: true,
+                                      onTap: () => setState(
+                                        () => _picks[day]?.remove(muscle),
+                                      ),
+                                    ),
+                                  if ((_picks[day] ?? const <String>{})
+                                          .length <
+                                      maxPicks)
+                                    PocketPill(
+                                      label: '+ Add',
+                                      selected: false,
+                                      accent: true,
+                                      onTap: () =>
+                                          _openMusclePicker(day, maxPicks),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                            ],
+                          ),
+                        ],
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.canvasGrey,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: const Text(
+                            'Week: every main muscle at least once · no muscle on two days in a row',
+                            style: TextStyle(
+                              color: AppColors.muted,
+                              height: 1.35,
                             ),
                           ),
                         ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  for (var day = 1; day <= _days; day++) ...[
-                    Builder(
-                      builder: (context) {
-                        final maxPicks = ref
-                                .watch(final9PrefsProvider)
-                                .prefs
-                                .goal
-                                .toLowerCase()
-                                .contains('fat')
-                            ? 2
-                            : 3;
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'Day $day',
-                                    style: const TextStyle(
-                                      color: AppColors.navy,
-                                      fontWeight: FontWeight.w800,
-                                    ),
-                                  ),
-                                ),
-                                Text(
-                                  '${(_picks[day] ?? {}).length} of $maxPicks picks',
-                                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                for (final muscle in _picks[day] ?? const <String>{})
-                                  PocketPill(
-                                    label: '$muscle ×',
-                                    selected: true,
-                                    onTap: () =>
-                                        setState(() => _picks[day]?.remove(muscle)),
-                                  ),
-                                if ((_picks[day] ?? const <String>{}).length < maxPicks)
-                                  PocketPill(
-                                    label: '+ Add',
-                                    selected: false,
-                                    accent: true,
-                                    onTap: () => setState(() {
-                                      _picks.putIfAbsent(day, () => <String>{}).add('Abs');
-                                    }),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
-                          ],
-                        );
-                      },
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Greyed-out muscles would clash with the day before or after. The app never picks for you.',
+                          style: TextStyle(color: AppColors.muted, height: 1.35),
+                        ),
+                      ],
                     ),
-                  ],
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.canvasGrey,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Text(
-                      'Week: every main muscle at least once · no muscle on two days in a row',
-                      style: TextStyle(color: AppColors.muted, height: 1.35),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Greyed-out muscles would clash with the day before or after. The app never picks for you.',
-                    style: TextStyle(color: AppColors.muted, height: 1.35),
-                  ),
-                ],
-              ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -1525,6 +1769,7 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
   var _agree = true;
 
   Future<void> _acceptAndGenerate() async {
+    if (!_agree) return;
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('pocket_custom_plans');
     if (raw != null && raw.isNotEmpty) {
@@ -1534,10 +1779,24 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
           final list = <Map<String, dynamic>>[];
           for (final item in decoded.whereType<Map>()) {
             final map = Map<String, dynamic>.from(item);
-            if (map['name'] == 'Full Body' || map['custom_days'] is List) {
+            if (map['active'] == true || map['custom_days'] is List) {
               map['custom_consent'] = true;
+              if (map['active'] == true) {
+                map['designed'] = true;
+              }
             }
             list.add(map);
+          }
+          // Prefer the last designed plan as active if none flagged.
+          final hasActive = list.any((m) => m['active'] == true);
+          if (!hasActive) {
+            for (var i = list.length - 1; i >= 0; i--) {
+              if (list[i]['custom_days'] is List) {
+                list[i]['active'] = true;
+                list[i]['custom_consent'] = true;
+                break;
+              }
+            }
           }
           await prefs.setString('pocket_custom_plans', jsonEncode(list));
         }
@@ -1556,7 +1815,7 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
       backgroundColor: AppColors.bg,
       body: Stack(
         children: [
-          const IgnorePointer(child: CustomSetupScreen()),
+          const IgnorePointer(child: CustomSetupScreen(planName: 'Full Body')),
           const ColoredBox(color: AppColors.overlay, child: SizedBox.expand()),
           SafeArea(
             child: Column(
@@ -1881,17 +2140,52 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
       final saved = await SharedPreferences.getInstance();
       final equipmentIds =
           saved.getStringList('pocket_saved_equipment') ?? const <String>[];
+
+      final place = await _resolvePlaceForGate(repo);
+      if (place != 'none' && equipmentIds.isEmpty) {
+        throw ApiFailure(
+          'Select at least one piece of equipment for your training place before generating a plan.',
+          endpoint: '/plans/generate',
+          statusCode: 400,
+        );
+      }
+
+      if (prefs.planType == 'custom') {
+        final custom = await repo.loadActiveCustomPlan();
+        if (!customPlanIsDesigned(custom)) {
+          if (mounted) {
+            setState(() {
+              _busy = false;
+              _error =
+                  'Custom Plan needs 3–7 workout days with muscle picks. Open Custom Setup first.';
+            });
+            context.go('/app/custom-setup');
+          }
+          return;
+        }
+        if (!customPlanIsGenerateReady(custom)) {
+          if (mounted) {
+            setState(() => _busy = false);
+            context.go('/app/replace-consent');
+          }
+          return;
+        }
+      }
+
       await repo.syncPlanPrefsToNest(
         prefs: prefs,
-        equipmentItemIds: equipmentIds.isEmpty ? null : equipmentIds,
+        equipmentItemIds: place == 'none' ? null : equipmentIds,
       );
       final body = await repo.buildGeneratePayloadFromServer(prefs: prefs);
       await repo.generateAndVerifyPlan(body);
       await ref.read(memberDashboardProvider.notifier).refresh();
       final dash = ref.read(memberDashboardProvider).value;
-      if (dash?.hasActivePlan != true || (dash?.exercises.isEmpty ?? true)) {
+      // Rest days have an active plan with zero exercises — that is success.
+      final hasPlan = dash?.hasActivePlan == true ||
+          (dash?.planDays.isNotEmpty ?? false);
+      if (!hasPlan) {
         throw StateError(
-          'Plan generate returned but Workout still has no exercises. Check login (live JWT) and try again.',
+          'Plan generate returned but no active plan was found. Check login (live JWT) and try again.',
         );
       }
       if (mounted) setState(() => _ok = true);
@@ -1900,6 +2194,19 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
       if (mounted) setState(() => _error = msg);
     }
     if (mounted) setState(() => _busy = false);
+  }
+
+  Future<String> _resolvePlaceForGate(PocketMemberRepository repo) async {
+    try {
+      final profile = await repo.fetchProfile();
+      final nested = profile['member'] ?? profile['profile'] ?? profile;
+      if (nested is Map) {
+        final p =
+            '${nested['training_place'] ?? nested['train_place'] ?? ''}'.trim();
+        if (p == 'gym' || p == 'home' || p == 'none') return p;
+      }
+    } catch (_) {}
+    return 'gym';
   }
 
   @override
@@ -1962,19 +2269,41 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
                     ),
                     const SizedBox(height: 12),
                     Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        decoration: BoxDecoration(
-                          color: AppColors.peach,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Text(
-                          '${goalLabelFromApi(prefs.goal)} · ${prefs.planType == 'upper_body' ? 'Upper Body' : prefs.planType == 'lower_body' ? 'Lower Body' : prefs.planType == 'custom' ? 'Custom' : 'Full Body'} · 5 days · ${prefs.sessionMinutes} min',
-                          style: const TextStyle(
-                            color: AppColors.orange,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
+                      child: FutureBuilder<Map<String, dynamic>?>(
+                        future: prefs.planType == 'custom'
+                            ? ref
+                                .read(pocketMemberRepositoryProvider)
+                                .loadActiveCustomPlan()
+                            : Future<Map<String, dynamic>?>.value(null),
+                        builder: (context, snap) {
+                          final days = prefs.planType == 'custom'
+                              ? customPlanDayCount(snap.data)
+                              : 5;
+                          final typeLabel = prefs.planType == 'upper_body'
+                              ? 'Upper Body'
+                              : prefs.planType == 'lower_body'
+                                  ? 'Lower Body'
+                                  : prefs.planType == 'custom'
+                                      ? 'Custom'
+                                      : 'Full Body';
+                          return Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: AppColors.peach,
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              '${goalLabelFromApi(prefs.goal)} · $typeLabel · $days days · ${prefs.sessionMinutes} min',
+                              style: const TextStyle(
+                                color: AppColors.orange,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ),
                     const Spacer(),
