@@ -122,11 +122,19 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
     final sessionMap = todaySession['session'] is Map
         ? Map<String, dynamic>.from(todaySession['session'] as Map)
         : null;
+    final restLocked = hasPlan && isRest && today['can_start'] != true;
+    final sessionDate = '${sessionMap?['calendar_date'] ?? ''}';
+    final todayDate = '${today['calendar_date'] ?? ''}';
+    final sessionIsToday = sessionMap != null &&
+        (sessionDate.isEmpty ||
+            todayDate.isEmpty ||
+            sessionDate.startsWith(todayDate) ||
+            todayDate.startsWith(sessionDate));
     var exercises = <Map<String, dynamic>>[];
-    if (sessionMap != null) {
+    if (!restLocked && sessionMap != null && sessionIsToday) {
       exercises = extractExercises(todaySession, dayIndex: dayIndex);
     }
-    if (exercises.isEmpty && today['exercises'] is List) {
+    if (!restLocked && exercises.isEmpty && today['exercises'] is List) {
       exercises = [
         for (final raw in today['exercises'] as List)
           if (raw is Map) Map<String, dynamic>.from(raw),
@@ -135,8 +143,9 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
     if (exercises.isEmpty && !isRest) {
       exercises = extractExercises(plans, dayIndex: dayIndex);
     }
-    final canStart = today['can_start'] == true ||
-        (hasPlan && !isRest && exercises.isNotEmpty);
+    final canStart = !restLocked &&
+        (today['can_start'] == true ||
+            (hasPlan && !isRest && exercises.isNotEmpty));
     return MemberDashboard(
       stats: stats,
       runtime: runtime,

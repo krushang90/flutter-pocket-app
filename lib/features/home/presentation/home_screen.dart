@@ -350,14 +350,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         : null;
     final dayName = planDayFocus(day, fallback: data?.isRestDay == true ? 'Rest day' : 'Today');
     final exercises = data?.exercises ?? const <Map<String, dynamic>>[];
+    final hasPlan = data?.hasActivePlan == true;
+    final isRest = data?.isRestDay == true;
+    final restLocked = isRest && data?.canStartWorkout != true;
     final strength = [
-      for (final raw in exercises)
-        if (!_extraBlock(raw)) raw,
+      if (!restLocked)
+        for (final raw in exercises)
+          if (!_extraBlock(raw)) raw,
     ];
     final name = memberFirstName(data?.profile);
     final level = memberLevelLabel(data?.profile);
-    final hasPlan = data?.hasActivePlan == true;
-    final isRest = data?.isRestDay == true;
     final planLabel = prefs.planType == 'custom' ? 'Custom' : 'Guided';
 
     return Scaffold(

@@ -1,7 +1,7 @@
 # CHANGELOG
 
 ## 2026-12-19 — Final 12 generate and session copy
-- **What:** Workout rest-day text shows once; plan generate batches day inserts and confirms the active plan; session screens use live kcal and Nest last-time logs.
+- **What:** Workout rest-day text shows once; plan generate batches day inserts and confirms the active plan; session screens use live kcal and Nest last-time logs. Rest days ignore leftover session exercises so Start stays off unless a Rule 9 shift is active.
 - **Why:** Screenshots showed duplicated rest copy and a stuck Building your plan screen; Final 12 requires last-time and kcal from real logs.
 - **Risk:** medium — generate still depends on beige + Supabase; last-time is empty until the member has logged that exercise before.
 

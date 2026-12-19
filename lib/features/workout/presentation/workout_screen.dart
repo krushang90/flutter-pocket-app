@@ -260,7 +260,8 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
     final hasPlan = dashboard?.hasActivePlan == true;
     final isRest = dashboard?.isRestDay == true ||
         (hasPlan && planDayIsRest(day) && visible.isEmpty);
-    final empty = exercises == null || visible.isEmpty;
+    final restLocked = isRest && dashboard?.canStartWorkout != true;
+    final empty = restLocked || exercises == null || visible.isEmpty;
     final strengthCount = visible.where((raw) {
           final cat = '${raw['category'] ?? raw['block'] ?? ''}'.toLowerCase();
           final title = ExerciseView.fromMap(raw).title.toLowerCase();

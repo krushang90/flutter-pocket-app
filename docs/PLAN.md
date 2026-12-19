@@ -46,7 +46,7 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
 
 ## This run (2026-12-19) — Final 12 generate / rest-day / dynamic session
-- [x] Workout rest copy once; plan generate batches Nest inserts and confirms `GET /plans/active`.
+- [x] Workout rest copy once; rest days ignore leftover session exercises; plan generate batches Nest inserts and confirms `GET /plans/active`.
 - [x] Session log/hold use live kcal and Nest `last_time`; no hardcoded last-set or kcal figures.
 - [x] Live generate + emulator check, split APK, git push.
 
