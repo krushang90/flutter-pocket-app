@@ -15,6 +15,7 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 | S03–S18 | `/signup` (steps in `SignupStepId`) | `PATCH /members/me`, catalogs | equipment `image_url` only on equipment step | `legal.consent`; see signup step table below |
 | first plan | `/signup/plan` | `POST /plans/generate`, `GET /plans/active` | `workout_plans` | plan ready days from live plan |
 | H01 | `/app/home` | `GET /sessions/today` + `/plans/active` + `/members/me/stats` | today `day_index` 1=Mon | `home.tip`, `rest.*`, `welcome.*` |
+| H01b | `/app/week-plan` | `GET /plans/active` (via dashboard) | all `planDays` | CTA **View full week ›** on H01 |
 | H02 | `/app/muscle-focus` | `GET /members/me/progress` | `muscle_focus_daily` | — |
 | H03 | `/app/calendar-focus` | `GET /sessions/week` | week dots | — |
 | H04 | `/app/day-detail` | plan day + session history | exercise `figure_url` / `image_url` (not equipment stills) | `rest.body` on rest days |
@@ -170,6 +171,7 @@ OTP `9999999999` / `123456`. API script `Pocketgym-app/scripts/pdf-emulator-matr
 - [x] Flutter: `HealthSafetyScreen` — `mounted` guards, dashboard refresh + `hydrateHealthFromNest` before pop
 - [x] [`Pocketgym-app/docs/PDF_RULE_AUDIT.md`](../Pocketgym-app/docs/PDF_RULE_AUDIT.md) Rules 1–30 + script commands
 - [x] Beige **22/22** QA; backend-only equipment thumbs; split APK size analyzed
+- [x] Home **H01b** `/app/week-plan`; custom plan local draft + dirty back sheet; QA shot [`docs/qa/plan-setup/emulator-launch-0.1.8.png`](qa/plan-setup/emulator-launch-0.1.8.png)
 
 ## This run (2026-12-18) — Plan Setup sync + equipment list images
 - [x] Nest: `PUT /members/me/injuries` + `/medical`; persist generate prefs; empty gym/home gear → 400

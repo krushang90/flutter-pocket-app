@@ -12,24 +12,48 @@ import '../data/pocket_member_repository.dart';
 import 'member_data_controller.dart';
 
 class DayDetailScreen extends ConsumerWidget {
-  const DayDetailScreen({super.key, required this.dayIndex});
+  const DayDetailScreen({
+    super.key,
+    this.dayIndex = 0,
+    this.planListIndex,
+  });
 
+  /// Calendar day-of-month when opened from calendar grid.
   final int dayIndex;
+
+  /// Index into active `planDays` when opened from week plan list.
+  final int? planListIndex;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final now = DateTime.now();
-    final dayNumber = dayIndex <= 0 ? now.day : dayIndex;
-    final title = '$dayNumber ${_month(now.month)}';
     final dashboard = ref.watch(memberDashboardProvider);
     final data = dashboard.value;
     final days = data?.planDays ?? const <Map<String, dynamic>>[];
+    var planIdx = -1;
+    if (planListIndex != null &&
+        planListIndex! >= 0 &&
+        planListIndex! < days.length) {
+      planIdx = planListIndex!;
+    }
+    final dayNumber = planListIndex != null
+        ? (days[planIdx]['day_index'] is num
+            ? (days[planIdx]['day_index'] as num).toInt()
+            : planIdx + 1)
+        : (dayIndex <= 0 ? now.day : dayIndex);
+    final title = planListIndex != null
+        ? 'Day $dayNumber'
+        : '$dayNumber ${_month(now.month)}';
     final weekday = DateTime(now.year, now.month, dayNumber).weekday;
-    var planIdx = days.indexWhere(
-      (d) => (d['day_index'] is num ? (d['day_index'] as num).toInt() : 0) == weekday,
-    );
     if (planIdx < 0) {
-      planIdx = days.isEmpty ? 0 : (weekday - 1).clamp(0, days.length - 1);
+      planIdx = days.indexWhere(
+        (d) =>
+            (d['day_index'] is num ? (d['day_index'] as num).toInt() : 0) ==
+            weekday,
+      );
+      if (planIdx < 0) {
+        planIdx = days.isEmpty ? 0 : (weekday - 1).clamp(0, days.length - 1);
+      }
     }
     final day = days.isEmpty ? null : days[planIdx.clamp(0, days.length - 1)];
     final exercises = day == null
@@ -55,7 +79,12 @@ class DayDetailScreen extends ConsumerWidget {
           children: [
             PocketNavHeader(
               title: title,
-              onBack: () => pocketBack(context, fallback: '/app/calendar-focus'),
+              onBack: () => pocketBack(
+                    context,
+                    fallback: planListIndex != null
+                        ? '/app/week-plan'
+                        : '/app/calendar-focus',
+                  ),
             ),
             Expanded(
               child: AsyncBody(

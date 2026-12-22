@@ -11,6 +11,8 @@ import '../features/home/presentation/calendar_focus_screen.dart';
 import '../features/home/presentation/day_detail_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/home/presentation/muscle_focus_screen.dart';
+import '../features/home/presentation/week_plan_screen.dart';
+import '../features/home/presentation/week_plan_screen.dart';
 import '../features/onboarding/presentation/plan_ready_screen.dart';
 import '../features/onboarding/presentation/signup_flow_screen.dart';
 import '../features/plan_setup/presentation/plan_flow_screens.dart';
@@ -128,9 +130,20 @@ GoRouter createAppRouter(Ref ref) {
         builder: (context, state) => const CalendarFocusScreen(),
       ),
       GoRoute(
+        path: '/app/week-plan',
+        builder: (context, state) => const WeekPlanScreen(),
+      ),
+      GoRoute(
         path: '/app/day-detail',
         builder: (context, state) {
           final extra = state.extra;
+          if (extra is Map) {
+            final map = Map<String, dynamic>.from(extra);
+            final planList = map['planListIndex'];
+            if (planList is int) {
+              return DayDetailScreen(planListIndex: planList);
+            }
+          }
           final index = extra is int ? extra : int.tryParse('$extra') ?? 0;
           return DayDetailScreen(dayIndex: index);
         },

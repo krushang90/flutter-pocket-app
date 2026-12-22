@@ -628,6 +628,23 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ? _goWorkoutTab
                             : null,
                       ),
+                      if (hasPlan) ...[
+                        const SizedBox(height: 10),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton(
+                            onPressed: () => context.push('/app/week-plan'),
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.onNavy,
+                              padding: EdgeInsets.zero,
+                            ),
+                            child: const Text(
+                              'View full week ›',
+                              style: TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),

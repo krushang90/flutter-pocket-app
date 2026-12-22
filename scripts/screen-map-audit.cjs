@@ -26,6 +26,7 @@ const REQUIRED = [
   '/app/my-voice-sent',
   '/app/muscle-focus',
   '/app/calendar-focus',
+  '/app/week-plan',
   '/app/day-detail',
   '/app/workout-medical',
   '/app/workout-log',

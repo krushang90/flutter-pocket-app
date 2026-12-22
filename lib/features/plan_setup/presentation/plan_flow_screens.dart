@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -17,6 +15,7 @@ import '../../home/data/plan_generate_payload.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../workout/data/session_store.dart';
+import '../data/custom_plan_draft_store.dart';
 import '../data/final9_prefs_store.dart';
 import '../data/home_profile_options.dart';
 import '../data/medical_copy.dart';
@@ -1589,7 +1588,9 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
   late String _planName;
   int _days = 4;
   final _picks = <int, Set<String>>{};
+  final _draftStore = CustomPlanDraftStore();
   var _loaded = false;
+  String _baselineSnapshot = '';
 
   @override
   void initState() {
@@ -1662,11 +1663,36 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
         _picks.putIfAbsent(d, () => <String>{});
       }
       _picks.removeWhere((key, _) => key > _days);
-      if (widget.startBlank) _loaded = true;
+      if (widget.startBlank) {
+        _loaded = true;
+        _captureBaseline();
+      }
     });
   }
 
   Future<void> _hydrateFromStore() async {
+    if (!widget.startBlank) {
+      final area = CustomPlanDraftStore.areaFromPlanName(_planName);
+      final draft = await _draftStore.load(area);
+      if (draft != null && '${draft['name']}' == _planName) {
+        final picks = CustomPlanDraftStore.picksFromDraft(draft);
+        final draftDays = (draft['days'] as num?)?.toInt() ?? picks.length;
+        if (mounted) {
+          setState(() {
+            _days = _clampDays(draftDays);
+            _picks
+              ..clear()
+              ..addAll(picks);
+            for (var d = 1; d <= _days; d++) {
+              _picks.putIfAbsent(d, () => <String>{});
+            }
+            _loaded = true;
+          });
+          _captureBaseline();
+        }
+        return;
+      }
+    }
     List<dynamic> decoded = const [];
     try {
       final res = await ref.read(pocketMemberRepositoryProvider).memberApi.fetchCustomPlans();
@@ -1726,6 +1752,72 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
       });
     } catch (_) {
       if (mounted) setState(() => _loaded = true);
+    }
+  }
+
+
+  void _captureBaseline() {
+    _baselineSnapshot =
+        CustomPlanDraftStore.snapshot(days: _days, picks: _picks);
+  }
+
+  bool get _isDirty =>
+      CustomPlanDraftStore.snapshot(days: _days, picks: _picks) !=
+      _baselineSnapshot;
+
+  Future<void> _persistDraft() async {
+    await _draftStore.save(
+      area: CustomPlanDraftStore.areaFromPlanName(_planName),
+      planName: _planName,
+      days: _days,
+      picks: _picks,
+    );
+  }
+
+  Future<void> _onBackAttempt() async {
+    if (!_isDirty) {
+      if (!mounted) return;
+      pocketBack(context, fallback: '/app/custom-plans');
+      return;
+    }
+    final choice = await showCanvasSheet<String>(
+      context: context,
+      child: CanvasSheetBody(
+        title: 'Save your Custom plan?',
+        children: [
+          const Text(
+            'Muscle picks are saved on this phone until you tap Save plan. Save to the server, discard, or keep editing.',
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          PocketPrimaryButton(
+            label: 'Save plan',
+            onPressed: () => Navigator.pop(context, 'save'),
+          ),
+          const SizedBox(height: 8),
+          PocketGhostButton(
+            label: 'Discard changes',
+            onPressed: () => Navigator.pop(context, 'discard'),
+          ),
+          const SizedBox(height: 8),
+          PocketGhostButton(
+            label: 'Keep editing',
+            onPressed: () => Navigator.pop(context, 'keep'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || choice == null || choice == 'keep') return;
+    if (choice == 'save') {
+      await _save();
+      return;
+    }
+    if (choice == 'discard') {
+      await _draftStore.clear(
+        CustomPlanDraftStore.areaFromPlanName(_planName),
+      );
+      if (!mounted) return;
+      pocketBack(context, fallback: '/app/custom-plans');
     }
   }
 
@@ -1805,6 +1897,7 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
     setState(() {
       _picks.putIfAbsent(day, () => <String>{}).add(choice);
     });
+    await _persistDraft();
   }
 
   Future<void> _save() async {
@@ -1862,6 +1955,8 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
         );
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt('pocket_days_per_week', _days);
+    await _draftStore.clear(area);
+    _captureBaseline();
     if (!mounted) return;
     context.push(
       hadDesigned ? '/app/replace-consent' : '/app/replace-consent?fresh=1',
@@ -1891,14 +1986,20 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
     final maxPicks = ref.watch(final9PrefsProvider).prefs.goal.toLowerCase().contains('fat')
         ? 2
         : 3;
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        await _onBackAttempt();
+      },
+      child: Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
         child: Column(
           children: [
             PocketNavHeader(
               title: '$_planName · Custom',
-              onBack: () => pocketBack(context, fallback: '/app/custom-plans'),
+              onBack: () => _onBackAttempt(),
             ),
             Expanded(
               child: !_loaded
@@ -1926,15 +2027,21 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
                                   child: PocketPill(
                                     label: '$day',
                                     selected: _days == day,
-                                    onTap: () => setState(() {
-                                      _days = day;
-                                      for (var d = 1; d <= _days; d++) {
-                                        _picks.putIfAbsent(d, () => <String>{});
-                                      }
-                                      _picks.removeWhere(
-                                        (key, _) => key > _days,
-                                      );
-                                    }),
+                                    onTap: () {
+                                      setState(() {
+                                        _days = day;
+                                        for (var d = 1; d <= _days; d++) {
+                                          _picks.putIfAbsent(
+                                            d,
+                                            () => <String>{},
+                                          );
+                                        }
+                                        _picks.removeWhere(
+                                          (key, _) => key > _days,
+                                        );
+                                      });
+                                      _persistDraft();
+                                    },
                                   ),
                                 ),
                               ),
@@ -1975,9 +2082,12 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
                                     PocketPill(
                                       label: '$muscle ×',
                                       selected: true,
-                                      onTap: () => setState(
-                                        () => _picks[day]?.remove(muscle),
-                                      ),
+                                      onTap: () {
+                                        setState(
+                                          () => _picks[day]?.remove(muscle),
+                                        );
+                                        _persistDraft();
+                                      },
                                     ),
                                   if ((_picks[day] ?? const <String>{})
                                           .length <
@@ -2026,6 +2136,7 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 }
