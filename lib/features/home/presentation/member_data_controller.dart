@@ -413,6 +413,8 @@ String planGenerateMemberError(
     key = 'plan.error.fat_loss_full_body';
   } else if (lower.contains('injury') || lower.contains('leave out')) {
     key = 'plan.error.injury_pool';
+  } else if (lower.contains('consent tick') || lower.contains('custom plan requires')) {
+    return 'Custom Plan needs your consent. Open Plan Setup → your Custom plan → tick Replace consent, then generate again.';
   }
   if (key != null) {
     final mapped = contentCopy(content, key, '');

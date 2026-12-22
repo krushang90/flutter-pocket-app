@@ -26,13 +26,13 @@ flutter build apk --release --target-platform android-arm64
 mkdir dist 2>nul
 copy build\app\outputs\flutter-apk\app-release.apk dist\pocket-member-beige-<version>-arm64.apk
 ```
-Current handoff name example: `dist/pocket-member-beige-0.1.9-arm64.apk`
+Current handoff name example: `dist/pocket-member-beige-0.1.10-arm64.apk` (rebuild after Nest `main` deploy + custom-plan fixes)
 
 ## Release branch (GitHub)
 
 - **`main`** is the release branch for APK handoff.
 - Develop on a feature branch (e.g. `cursor/pocket-new-apk-b275`), open a PR to **`main`**, merge, then build the APK from **`main`**.
-- After merging Nest `Pocketgym-app` to `main`, confirm Vercel beige Production SHA matches, run `node scripts/plan-e2e-custom-app-flow.cjs` on beige, then build the APK from this branch (see `Pocketgym-app/docs/DEPLOY_BEIGE.md`).
+- After merging Nest `Pocketgym-app` to `main`, confirm Vercel beige Production SHA matches, run `plan-e2e-custom-app-flow.cjs` and `plan-e2e-custom-upper-5-fat-loss.cjs` on beige, then build the APK from this branch (see `Pocketgym-app/docs/DEPLOY_BEIGE.md`).
 
 ## Add / remove a module
 1. Create `lib/features/<name>/` with data/domain/presentation + `*_module` wiring

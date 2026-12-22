@@ -47,11 +47,22 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       ref.read(memberDashboardProvider.notifier).refresh();
       ref.read(equipmentListProvider.notifier).refresh();
     });
-    SharedPreferences.getInstance().then((prefs) {
+    SharedPreferences.getInstance().then((prefs) async {
       if (!mounted) return;
-      setState(() {
-        _days = prefs.getInt('pocket_days_per_week') ?? 5;
-      });
+      var days = prefs.getInt('pocket_days_per_week') ?? 5;
+      final planType = ref.read(final9PrefsProvider).prefs.planType;
+      if (planType == 'custom') {
+        try {
+          final custom = await ref
+              .read(pocketMemberRepositoryProvider)
+              .loadActiveCustomPlan();
+          if (custom != null) {
+            days = customPlanDayCount(custom, fallback: days);
+          }
+        } catch (_) {}
+      }
+      if (!mounted) return;
+      setState(() => _days = days);
     });
   }
 

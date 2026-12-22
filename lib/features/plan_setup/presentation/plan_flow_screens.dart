@@ -16,6 +16,7 @@ import '../../equipment/presentation/equipment_category_list.dart';
 import '../../home/data/plan_generate_payload.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
+import '../../workout/data/session_store.dart';
 import '../data/final9_prefs_store.dart';
 import '../data/home_profile_options.dart';
 import '../data/medical_copy.dart';
@@ -1300,38 +1301,62 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
     setState(() => _plans = stubs.map(Map<String, dynamic>.from).toList());
   }
 
-  Future<void> _persist() async {}
+  String _customPlanArea(Map<String, dynamic> plan) {
+    final area = '${plan['custom_area'] ?? plan['area'] ?? ''}'.trim();
+    if (area.isNotEmpty) return area;
+    final name = '${plan['name']}'.toLowerCase();
+    if (name.contains('upper')) return 'upper_body';
+    if (name.contains('lower')) return 'lower_body';
+    return 'full_body';
+  }
 
   Future<void> _markActive(int index) async {
     try {
-      final next = <Map<String, dynamic>>[
-        for (var i = 0; i < _plans.length; i++)
-          {
-            ..._plans[i],
-            'active': i == index,
-            if (i == index && customPlanIsDesigned(_plans[i]))
-              'custom_consent': _plans[i]['custom_consent'] == true,
-          },
-      ];
-      setState(() => _plans = next);
-      await _persist();
-      if (customPlanIsDesigned(next[index])) {
-        await ref
-            .read(pocketMemberRepositoryProvider)
-            .saveCustomConsent(next[index]);
-      }
+      final plan = normalizeCustomPlanMap(
+        Map<String, dynamic>.from(_plans[index]),
+      );
+      if (!customPlanIsDesigned(plan)) return;
+
+      final repo = ref.read(pocketMemberRepositoryProvider);
+      final days = plan['custom_days'];
+      if (days is! List || days.length < 3) return;
+      final hasConsent =
+          plan['custom_consent'] == true || plan['consent'] == true;
+      final area = _customPlanArea(plan);
+
+      await repo.memberApi.putCustomPlan({
+        'area': area,
+        'days_per_week': days.length,
+        'name': '${plan['name'] ?? 'Full Body'}',
+        'active': true,
+        'consent': hasConsent,
+        'custom_days': days,
+      });
+
+      await _load();
+
+      final refreshed = normalizeCustomPlanMap(
+        Map<String, dynamic>.from(
+          _plans.firstWhere(
+            (p) => _customPlanArea(Map<String, dynamic>.from(p)) == area,
+            orElse: () => plan,
+          ),
+        ),
+      );
+
+      final dayCount = customPlanDayCount(refreshed);
       await ref.read(final9PrefsProvider.notifier).patch(
             ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
           );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt('pocket_days_per_week', dayCount);
+
       if (!mounted) return;
-      if (customPlanIsDesigned(next[index]) &&
-          next[index]['custom_consent'] != true) {
+      if (!customPlanIsGenerateReady(refreshed)) {
         context.push('/app/replace-consent');
         return;
       }
-      if (customPlanIsGenerateReady(next[index])) {
-        context.push('/app/plan-ready-new');
-      }
+      context.push('/app/plan-ready-new');
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1455,11 +1480,40 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
                                                 if (action == 'Use') {
                                                   await _markActive(i);
                                                 } else if (action == 'Delete') {
-                                                  setState(
-                                                    () => _plans = [..._plans]
-                                                      ..removeAt(i),
-                                                  );
-                                                  await _persist();
+                                                  if (!_isDesigned(_plans[i])) {
+                                                    if (!mounted) return;
+                                                    setState(
+                                                      () => _plans = [
+                                                        ..._plans
+                                                      ]..removeAt(i),
+                                                    );
+                                                    return;
+                                                  }
+                                                  try {
+                                                    final area = _customPlanArea(
+                                                      Map<String, dynamic>.from(
+                                                        _plans[i],
+                                                      ),
+                                                    );
+                                                    await ref
+                                                        .read(
+                                                          pocketMemberRepositoryProvider,
+                                                        )
+                                                        .memberApi
+                                                        .deleteCustomPlan(area);
+                                                    await _load();
+                                                  } catch (e) {
+                                                    if (!mounted) return;
+                                                    ScaffoldMessenger.of(
+                                                      context,
+                                                    ).showSnackBar(
+                                                      SnackBar(
+                                                        content: Text(
+                                                          memberFacingError(e),
+                                                        ),
+                                                      ),
+                                                    );
+                                                  }
                                                 } else if (action == 'Edit') {
                                                   context.push(
                                                     '/app/custom-setup?name=${Uri.encodeComponent(name)}',
@@ -2482,6 +2536,12 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
     try {
       final prefs = ref.read(final9PrefsProvider).prefs;
       final repo = ref.read(pocketMemberRepositoryProvider);
+      var beforePlanId = '';
+      try {
+        final prior = await repo.memberApi.fetchActivePlan();
+        beforePlanId =
+            '${extractPlanMap(prior)?['id'] ?? prior['plan_id'] ?? ''}'.trim();
+      } catch (_) {}
       // Sync goal/duration/place/injuries/equipment before Nest generate.
       final saved = await SharedPreferences.getInstance();
       final equipmentIds =
@@ -2600,6 +2660,12 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
         throw StateError(
           'Plan generate returned but no active plan was found. Check login (live JWT) and try again.',
         );
+      }
+      final afterPlanId = '${dash?.activePlan['id'] ?? ''}'.trim();
+      if (afterPlanId.isNotEmpty &&
+          (beforePlanId.isEmpty || afterPlanId != beforePlanId)) {
+        await ref.read(workoutSessionStoreProvider).clear();
+        await ref.read(memberDashboardProvider.notifier).refresh();
       }
       if (mounted) setState(() => _ok = true);
     } catch (e) {

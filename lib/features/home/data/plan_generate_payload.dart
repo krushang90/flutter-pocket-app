@@ -63,7 +63,9 @@ Map<String, dynamic> buildPlanGeneratePayload({
     if (days is List && days.isNotEmpty) {
       body['custom_days'] = days;
     }
-    final area = '${customPlan['custom_area'] ?? 'full_body'}'.trim();
+    final area =
+        '${customPlan['custom_area'] ?? customPlan['area'] ?? 'full_body'}'
+            .trim();
     if (area.isNotEmpty) body['custom_area'] = area;
     body['custom_consent'] =
         customPlan['custom_consent'] == true || customPlan['consent'] == true;

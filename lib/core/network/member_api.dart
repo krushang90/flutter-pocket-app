@@ -341,6 +341,9 @@ class MemberApi {
   Future<Map<String, dynamic>> putCustomPlan(Map<String, dynamic> body) =>
       _put(ApiEndpoints.membersCustomPlans, data: body);
 
+  Future<void> deleteCustomPlan(String area) =>
+      _delete(ApiEndpoints.membersCustomPlanArea(area));
+
   Future<Map<String, dynamic>> fetchInjuries() =>
       _get(ApiEndpoints.membersInjuries);
 
