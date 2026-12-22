@@ -118,3 +118,54 @@ String? _assetFromSlug(String slug) {
   final aliased = _slugAliases[slug] ?? slug;
   return 'assets/equipment/$aliased.webp';
 }
+
+/// True for demo placeholder figures — prefer bundled equipment stills.
+bool isPlaceholderExerciseImageUrl(String? url) {
+  final u = url?.trim() ?? '';
+  if (u.isEmpty) return false;
+  return u.contains('placehold.co');
+}
+
+/// Exercise title → equipment webp (e.g. "AB Machine", "Cable … Pec Deck").
+String? equipmentAssetForExerciseName(String name) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) return null;
+
+  final catalog = findCatalogItemByName(trimmed);
+  if (catalog != null) return equipmentAssetPathFor(catalog);
+
+  final slug = _slugFromName(trimmed);
+  final direct = _assetFromSlug(slug);
+  if (direct != null) return direct;
+
+  final lower = trimmed.toLowerCase();
+  for (final entry in _slugAliases.entries) {
+    final phrase = entry.key.replaceAll('-', ' ');
+    if (lower.contains(phrase)) {
+      return _assetFromSlug(entry.value);
+    }
+  }
+
+  var bestLen = 0;
+  String? bestPath;
+  for (final entry in _slugAliases.entries) {
+    final fileSlug = entry.value;
+    final phrase = fileSlug.replaceAll('-', ' ');
+    if (phrase.length <= bestLen) continue;
+    if (lower.contains(phrase)) {
+      bestLen = phrase.length;
+      bestPath = _assetFromSlug(fileSlug);
+    }
+  }
+  if (bestPath != null) return bestPath;
+
+  final words = lower.replaceAll(RegExp(r'[^a-z0-9]+'), ' ').split(' ');
+  for (var len = words.length; len >= 1; len--) {
+    for (var i = 0; i <= words.length - len; i++) {
+      final chunk = words.sublist(i, i + len).join('-');
+      final p = _assetFromSlug(chunk);
+      if (p != null) return p;
+    }
+  }
+  return null;
+}

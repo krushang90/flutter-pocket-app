@@ -1,5 +1,4 @@
 import '../../equipment/data/equipment_image_resolve.dart';
-import '../../equipment/data/home_equipment_catalog.dart';
 
 /// Typed view over API exercise maps — keeps UI off raw key strings.
 class ExerciseView {
@@ -53,12 +52,13 @@ class ExerciseView {
             reps: reps,
           );
     final kcal = exercise['kcal'] ?? exercise['calories'] ?? exercise['cal'];
-    final image = _firstUrl(exercise, const [
+    var image = _firstUrl(exercise, const [
       'image_url',
       'poster_url',
       'thumbnail',
       'image',
     ]);
+    if (isPlaceholderExerciseImageUrl(image)) image = null;
     final demo = _firstUrl(exercise, const [
       'demo_url',
       'video_url',
@@ -135,10 +135,8 @@ class ExerciseView {
   /// Bundled webp is offline fallback only; Nest `image_url` wins in the thumb.
   static String? _localAssetFor(String title, String? networkUrl) {
     if (networkUrl != null && networkUrl.isNotEmpty) return null;
-    final legacy = findCatalogItemByName(title);
-    if (legacy != null) {
-      return equipmentAssetPathFor(legacy);
-    }
+    final fromName = equipmentAssetForExerciseName(title);
+    if (fromName != null) return fromName;
     return cardioAssetForId('cardio__${title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}', name: title);
   }
 }
