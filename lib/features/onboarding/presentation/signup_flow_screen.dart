@@ -458,7 +458,7 @@ class _StepBody extends ConsumerWidget {
             const SizedBox(height: 16),
             PocketChoiceCard(
               title: 'At a Gym',
-              subtitle: 'Gym equipment pre-ticked for you',
+              subtitle: 'Tick the machines you use at your gym',
               selected: draft.trainPlace == 'gym',
               onTap: () =>
                   ref.read(signupControllerProvider.notifier).applyPlace('gym'),
@@ -1525,7 +1525,7 @@ class _EquipmentBody extends ConsumerWidget {
         const SizedBox(height: 8),
         Text(
           gym
-              ? "At a Gym: the usual gym set is ticked. Untick anything your gym doesn't have."
+              ? 'At a Gym: tick each machine you use. Your plan only uses exercises for ticked equipment.'
               : 'Home with equipment: common home items first, nothing ticked. Anything else is under Add more.',
           style: const TextStyle(color: AppColors.muted, height: 1.35),
         ),
@@ -1760,7 +1760,7 @@ class _CardioBody extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         const Text(
-          'At a Gym the usual gym machines are pre-ticked; otherwise nothing is ticked. Walk and interval run outside are always included.',
+          'At a Gym you tick each machine yourself. Outdoor walk / interval run cardio can be included; strength plans use only ticked machines.',
           style: TextStyle(color: AppColors.muted, height: 1.35),
         ),
         const SizedBox(height: 14),

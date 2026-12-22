@@ -1,7 +1,7 @@
 name: pocket_app
 description: Pocket member app — Flutter frontend (API-first). Scratch convert from RN.
 publish_to: "none"
-version: 0.1.8+9
+version: 0.1.9+10
 
 environment:
   sdk: ^3.14.3

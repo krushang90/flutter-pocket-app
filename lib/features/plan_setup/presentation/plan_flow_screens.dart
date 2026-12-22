@@ -171,11 +171,9 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
             EquipmentCategorySection(title: title, items: items),
           ],
           selectedIds: _selected,
-          isLocked: (id) =>
-              _place == 'gym' && gymFixedItemIds.contains(id),
-          lockedLabel: (_) => 'Locked at a gym',
+          isLocked: (_) => false,
+          lockedLabel: (_) => '',
           onToggle: (id) => setState(() {
-            if (_place == 'gym' && gymFixedItemIds.contains(id)) return;
             if (_selected.contains(id)) {
               _selected.remove(id);
             } else {
@@ -271,8 +269,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     if (saved.isEmpty) {
       setState(() {
         _selected
-          ..clear()
-          ..addAll(_place == 'gym' ? _gymDefaultIds() : const <String>[]);
+          ..clear();
         _original
           ..clear()
           ..addAll(_selected);
@@ -306,7 +303,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
           ),
           const SizedBox(height: 8),
           const Text(
-            'Use saved list opens your old ticks (Equipment, Accessories, Cardio) to check and save. Start fresh opens the default gym set again. Either way nothing is saved until you tap Save changes, and leaving lets you discard.',
+            'Use saved list opens your saved ticks. Start fresh clears all ticks so you pick machines yourself. Nothing is saved until you tap Save changes.',
             style: TextStyle(color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 14),
@@ -331,10 +328,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     setState(() {
       _selected
         ..clear()
-        ..addAll(use == true ? saved : gymFixedItemIds);
-      if (use != true && _place == 'gym') {
-        _selected.addAll(_gymDefaultIds());
-      }
+        ..addAll(use == true ? saved : const <String>[]);
     });
   }
 
@@ -354,10 +348,6 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   bool _strengthNone(Set<String> ids) => ids
       .where((id) => !_isCardioId(id) && !_isAccessoryId(id))
       .isEmpty;
-
-  List<String> _gymDefaultIds() {
-    return [...gymUsualEquipmentIds(), ...gymUsualCardioIds];
-  }
 
   bool get _dirty =>
       _place != _originalPlace ||
@@ -655,10 +645,8 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                                     _selected
                                       ..clear()
                                       ..addAll(
-                                        next == 'gym'
-                                            ? (_originalPlace == 'gym' && _original.isNotEmpty
-                                                ? _original
-                                                : _gymDefaultIds())
+                                        next == _originalPlace && _original.isNotEmpty
+                                            ? _original
                                             : const <String>[],
                                       );
                                   });
