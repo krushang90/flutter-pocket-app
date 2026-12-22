@@ -28,6 +28,12 @@ copy build\app\outputs\flutter-apk\app-release.apk dist\pocket-member-beige-<ver
 ```
 Current handoff name example: `dist/pocket-member-beige-0.1.9-arm64.apk`
 
+## Release branch (GitHub)
+
+- **`main`** is the release branch for APK handoff.
+- Develop on a feature branch (e.g. `cursor/pocket-new-apk-b275`), open a PR to **`main`**, merge, then build the APK from **`main`**.
+- After merging Nest `Pocketgym-app` to `main`, confirm Vercel beige Production SHA matches before pointing new APKs at the API (see `Pocketgym-app/docs/DEPLOY_BEIGE.md`).
+
 ## Add / remove a module
 1. Create `lib/features/<name>/` with data/domain/presentation + `*_module` wiring
 2. Toggle `lib/app/module_flags.dart`
