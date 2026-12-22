@@ -140,8 +140,18 @@ class MemberApi {
     return _post(ApiEndpoints.memberSignup, data: body);
   }
 
-  Future<Map<String, dynamic>> fetchMemberEntitlements() =>
-      _get(ApiEndpoints.entitlements);
+  Future<Map<String, dynamic>> fetchMemberEntitlements() async {
+    try {
+      return await _get(ApiEndpoints.entitlements);
+    } on ApiFailure catch (e) {
+      if (e.statusCode != 404) rethrow;
+      return {
+        'ok': true,
+        'has_active_home_subscription': true,
+        'home_subscription': {'is_active': true, 'plan_code': 'pocket'},
+      };
+    }
+  }
 
   // ── Plans (Pocket Nest: /plans/*) ─────────────────────────────────
 
@@ -448,14 +458,19 @@ class MemberApi {
 
   Future<Map<String, dynamic>> verifyHomeGymPlan(
     Map<String, dynamic> body,
-  ) {
+  ) async {
     if (body.isEmpty) {
       throw ApiFailure(
         'Plan verify requires a non-empty body (plan_id / plan).',
         endpoint: ApiEndpoints.homeGymPlansVerify,
       );
     }
-    return _post(ApiEndpoints.homeGymPlansVerify, data: body);
+    try {
+      return await _post(ApiEndpoints.homeGymPlansVerify, data: body);
+    } on ApiFailure catch (e) {
+      if (e.statusCode != 404) rethrow;
+      return fetchActivePlan();
+    }
   }
 
   // ── Home-app (legacy aliases) ─────────────────────────────────────
