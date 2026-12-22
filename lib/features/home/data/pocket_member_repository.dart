@@ -15,6 +15,7 @@ import '../../catalog/data/catalog_repository.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../plan_setup/data/home_profile_options.dart';
+import '../../plan_setup/data/medical_copy.dart';
 import 'demo_member_data.dart';
 import 'plan_generate_payload.dart';
 
@@ -57,6 +58,49 @@ class PocketMemberRepository {
   Future<Map<String, dynamic>> fetchStats({String range = 'week'}) async {
     if (await _isDemoSession()) return DemoMemberData.stats(range: range);
     return memberApi.fetchHomeGymStats(range: range);
+  }
+
+  Future<Map<String, dynamic>> fetchProgress({String range = 'month'}) async {
+    if (await _isDemoSession()) return {'ok': true, 'progress': {'calendar': <dynamic>[]}};
+    return memberApi.fetchHomeGymProgress(range: range);
+  }
+
+  Future<Map<String, dynamic>> fetchInjuries() async {
+    if (await _isDemoSession()) return {'ok': true, 'injuries': <dynamic>[]};
+    return memberApi.fetchInjuries();
+  }
+
+  Future<Map<String, dynamic>> fetchMedical() async {
+    if (await _isDemoSession()) return {'ok': true, 'medical': <dynamic>[], 'consent': true};
+    return memberApi.fetchMedical();
+  }
+
+  /// Rule 7: I've recovered clears medical problems. Rebuild only if removed muscles change.
+  Future<void> recoverMedicalProblems(List<String> beforeMedical) async {
+    if (await _isDemoSession()) return;
+    var catalog = const <Map<String, dynamic>>[];
+    try {
+      catalog = await catalogApi.fetchMedical();
+    } catch (_) {}
+    final beforeRemoved = removedMusclesForMedical(beforeMedical, catalog);
+    await memberApi.replaceMembersMedical(
+      medicalIds: const [],
+      labels: const [],
+      consent: true,
+    );
+    if (beforeRemoved.isEmpty) return;
+    try {
+      final body = await buildGeneratePayloadFromServer();
+      await generateAndVerifyPlan(body);
+    } catch (e) {
+      throw ApiFailure(
+        memberFacingError(
+          e,
+          'Medical problems were cleared. The current plan was kept because a new plan could not be built.',
+        ),
+        endpoint: '/plans/generate',
+      );
+    }
   }
 
   Future<Map<String, dynamic>> fetchProfile() async {
@@ -229,19 +273,12 @@ class PocketMemberRepository {
 
     if (equipmentItemIds != null && nestPlace != 'none') {
       final uuids = await resolveNestEquipmentIds(equipmentItemIds);
-      if (uuids.isEmpty) {
-        throw ApiFailure(
-          'Select at least one piece of equipment for your training place before generating a plan.',
-          endpoint: '/members/me/equipment',
-          statusCode: 400,
-        );
-      }
       await memberApi.replaceMembersEquipment(
         place: nestPlace,
         equipmentItemIds: uuids,
       );
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setStringList('pocket_saved_equipment', uuids);
+      final saved = await SharedPreferences.getInstance();
+      await saved.setStringList('pocket_saved_equipment', uuids);
     }
   }
 
@@ -331,7 +368,7 @@ class PocketMemberRepository {
         Map<String, dynamic>? active;
         Map<String, dynamic>? latest;
         for (final item in list.whereType<Map>()) {
-          final map = Map<String, dynamic>.from(item);
+          final map = normalizeCustomPlanMap(item);
           final days = map['custom_days'];
           if (days is! List || days.isEmpty) continue;
           latest = map;
@@ -340,7 +377,13 @@ class PocketMemberRepository {
         if (active != null || latest != null) {
           final chosen = active ?? latest;
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setString('pocket_custom_plans', jsonEncode(list));
+          await prefs.setString(
+            'pocket_custom_plans',
+            jsonEncode([
+              for (final item in list.whereType<Map>())
+                normalizeCustomPlanMap(item),
+            ]),
+          );
           return chosen;
         }
       }
@@ -354,7 +397,7 @@ class PocketMemberRepository {
       Map<String, dynamic>? active;
       Map<String, dynamic>? latest;
       for (final item in decoded.whereType<Map>()) {
-        final map = Map<String, dynamic>.from(item);
+        final map = normalizeCustomPlanMap(item);
         final days = map['custom_days'];
         if (days is! List || days.isEmpty) continue;
         latest = map;
@@ -369,6 +412,28 @@ class PocketMemberRepository {
   /// Public read for Plan Setup / ready-screen gates.
   Future<Map<String, dynamic>?> loadActiveCustomPlan() =>
       _loadActiveCustomPlan();
+
+  /// Persist Custom consent on Nest so generate can see `custom_consent`.
+  Future<void> saveCustomConsent(Map<String, dynamic> plan) async {
+    if (await _isDemoSession()) return;
+    final days = plan['custom_days'];
+    if (days is! List || days.length < 3) {
+      throw ApiFailure(
+        'Custom Plan needs 3–7 workout days with muscle picks.',
+        endpoint: '/members/me/custom-plans',
+        statusCode: 400,
+      );
+    }
+    final area = '${plan['custom_area'] ?? plan['area'] ?? 'full_body'}'.trim();
+    await memberApi.putCustomPlan({
+      'area': area.isEmpty ? 'full_body' : area,
+      'days_per_week': days.length,
+      'name': '${plan['name'] ?? 'Full Body'}',
+      'active': true,
+      'consent': true,
+      'custom_days': days,
+    });
+  }
 
   Future<Map<String, dynamic>> verifyPlan(Map<String, dynamic> body) async {
     if (await _isDemoSession()) return {'ok': true, 'demo': true};
@@ -418,11 +483,13 @@ class PocketMemberRepository {
     await memberApi.deleteHomeGymEquipment(id);
   }
 
-  Future<void> replaceEquipment(
+  int lastExercisesChanged = 0;
+
+  Future<int> replaceEquipment(
     List<Map<String, dynamic>> rows, {
     String? place,
   }) async {
-    if (await _isDemoSession()) return;
+    if (await _isDemoSession()) return 0;
     // Nest Hybrid path: PUT /members/me/equipment with UUIDs.
     final ids = <String>[];
     for (final row in rows) {
@@ -431,24 +498,21 @@ class PocketMemberRepository {
               .trim();
       if (id.isNotEmpty) ids.add(id);
     }
-    if (ids.isNotEmpty) {
-      var nestPlace = (place ?? '').trim();
-      if (nestPlace != 'gym' && nestPlace != 'home' && nestPlace != 'none') {
-        nestPlace = await _resolveTrainingPlace();
-      }
-      final uuids = await resolveNestEquipmentIds(ids);
-      if (uuids.isEmpty) {
-        throw ApiFailure(
-          'Select at least one piece of equipment for your training place before generating a plan.',
-          endpoint: '/members/me/equipment',
-          statusCode: 400,
-        );
-      }
-      await memberApi.replaceMembersEquipment(
-        place: nestPlace,
-        equipmentItemIds: uuids,
+    var nestPlace = (place ?? '').trim();
+    if (nestPlace != 'gym' && nestPlace != 'home' && nestPlace != 'none') {
+      nestPlace = await _resolveTrainingPlace();
+    }
+    if (ids.isNotEmpty || nestPlace == 'gym' || nestPlace == 'home' || nestPlace == 'none') {
+      final uuids =
+          ids.isEmpty ? const <String>[] : await resolveNestEquipmentIds(ids);
+      final saved = await memberApi.replaceMembersEquipment(
+        place: nestPlace == 'none' ? 'none' : nestPlace,
+        equipmentItemIds: nestPlace == 'none' ? const <String>[] : uuids,
       );
-      return;
+      lastExercisesChanged = saved['exercises_changed'] is num
+          ? (saved['exercises_changed'] as num).toInt()
+          : 0;
+      return lastExercisesChanged;
     }
     // Legacy name-only fallback (home-gym) — may 404 on Nest.
     final current = await fetchEquipment();
@@ -470,6 +534,7 @@ class PocketMemberRepository {
         notes: row['notes']?.toString(),
       );
     }
+    return 0;
   }
 
   Future<Map<String, dynamic>> updateProfile(Map<String, dynamic> data) async {
@@ -556,9 +621,16 @@ class PocketMemberRepository {
     return memberApi.updateHomeGymRuntime(data);
   }
 
-  Future<void> deleteAccount({String code = '123456'}) async {
-    if (await _isDemoSession()) return;
-    await memberApi.deleteAccountWithOtp(code);
+  Future<Map<String, dynamic>> deleteAccount({String code = '123456'}) async {
+    if (await _isDemoSession()) {
+      return {
+        'ok': true,
+        'deletion_scheduled_at': DateTime.now()
+            .add(const Duration(days: 30))
+            .toIso8601String(),
+      };
+    }
+    return memberApi.deleteAccountWithOtp(code);
   }
 
   Future<Map<String, dynamic>> restoreAccount() async {
@@ -588,6 +660,20 @@ class PocketMemberRepository {
       throw mapDioToApiFailure(e, endpoint: ApiEndpoints.membersProgress);
     }
   }
+}
+
+/// True when today's session belongs to the currently active plan.
+/// After Plan Setup generates a new plan, a completed session from the
+/// archived plan must not keep showing the previous exercises.
+bool sessionMatchesActivePlan(
+  Map<String, dynamic>? session,
+  String? activePlanId,
+) {
+  if (session == null) return false;
+  final sessionPlanId = '${session['plan_id'] ?? ''}'.trim();
+  final planId = (activePlanId ?? '').trim();
+  if (planId.isEmpty || sessionPlanId.isEmpty) return true;
+  return sessionPlanId == planId;
 }
 
 /// Helpers to parse flexible API plan shapes (Nest `/plans/active` + legacy).
@@ -637,11 +723,8 @@ Map<String, dynamic> _normalizePlanDay(Map raw) {
   }
   final name = '${day['name'] ?? day['title'] ?? ''}'.trim();
   if (name.isEmpty) {
-    final kind = '${day['session_kind'] ?? ''}'.trim();
     final idx = day['day_index'];
-    if (kind.isNotEmpty) {
-      day['name'] = idx != null ? 'Day $idx · $kind' : kind;
-    } else if (idx != null) {
+    if (idx != null) {
       day['name'] = 'Day $idx';
     }
   }

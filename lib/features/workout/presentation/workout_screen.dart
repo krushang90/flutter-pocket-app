@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/async_body.dart';
@@ -10,6 +11,7 @@ import '../../../core/widgets/pocket_canvas.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
+import '../../plan_setup/data/medical_copy.dart';
 import '../domain/exercise_view.dart';
 import 'exercise_thumb.dart';
 import 'workout_session_controller.dart';
@@ -25,12 +27,19 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       ref.read(workoutSessionProvider.notifier).bootstrap();
+      try {
+        await ref.read(memberDashboardProvider.notifier).refresh();
+      } catch (_) {}
     });
   }
 
   Future<void> _start(List<Map<String, dynamic>> exercises) async {
+    try {
+      await ref.read(memberDashboardProvider.notifier).refresh();
+    } catch (_) {}
+    if (!mounted) return;
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
     final nested = profile['member'] is Map
         ? Map<String, dynamic>.from(profile['member'] as Map)
@@ -103,22 +112,28 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
     final last = lastIso == null ? null : DateTime.tryParse(lastIso);
     final days = last == null ? 0 : DateTime.now().difference(last).inDays;
     var medicalShown = false;
+    final today = ref.read(memberDashboardProvider).value?.today ?? {};
+    final weeklyDue = today['weekly_medical_due'] == true;
+    final startPrefs = ref.read(final9PrefsProvider).prefs;
     if (days >= 10 && mounted) {
-      final returnPrefs = ref.read(final9PrefsProvider).prefs;
-      if (returnPrefs.safetyWarningEnabled && returnPrefs.medicalProblems.isNotEmpty) {
-        final ready = await _medicalSheet(returnPrefs.medicalProblems);
-        medicalShown = true;
-        await prefsStore.setString(
-          'final9_last_medical_iso',
-          DateTime.now().toIso8601String(),
-        );
-        if (!mounted) return;
-        if (ready == false) {
-          context.push('/app/health-safety');
-          return;
-        }
-        if (ready != true) return;
+      await context.push('/app/health-safety');
+      if (!mounted) return;
+      await ref.read(memberDashboardProvider.notifier).refresh();
+    }
+    if (!mounted) return;
+    if ((weeklyDue || (days >= 10 && startPrefs.medicalProblems.isNotEmpty)) &&
+        startPrefs.medicalProblems.isNotEmpty &&
+        mounted) {
+      final ready = await _medicalSheet(startPrefs.medicalProblems);
+      medicalShown = true;
+      if (!mounted) return;
+      if (ready == false) {
+        await _stampMedicalReminder();
+        await _recoverMedical();
+        return;
       }
+      if (ready != true) return;
+      await _stampMedicalReminder();
     }
     if (days >= 10 && mounted) {
       final choice = await showCanvasSheet<String>(
@@ -197,39 +212,79 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
     }
 
     final holdPrefs = ref.read(final9PrefsProvider).prefs;
-    if (holdPrefs.medicalProblems.isNotEmpty && !holdPrefs.medicalConsent) {
+    if (today['medical_hold'] == true ||
+        (holdPrefs.medicalProblems.isNotEmpty && !holdPrefs.medicalConsent)) {
       if (!mounted) return;
-      context.push('/app/health-safety');
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Please check with your doctor before exercising.'),
+        ),
+      );
       return;
     }
 
-    await ref.read(workoutSessionProvider.notifier).startWorkout(exercises);
-    if (!mounted) return;
-    final prefs = ref.read(final9PrefsProvider).prefs;
-    final lastMed = prefsStore.getString('final9_last_medical_iso');
-    final lastMedDate = lastMed == null ? null : DateTime.tryParse(lastMed);
-    final weekStart =
-        DateTime.now().subtract(Duration(days: DateTime.now().weekday - 1));
-    final firstThisWeek = lastMedDate == null ||
-        lastMedDate.isBefore(DateTime(weekStart.year, weekStart.month, weekStart.day));
-    final needsMedical = prefs.safetyWarningEnabled &&
-        firstThisWeek &&
-        prefs.medicalProblems.isNotEmpty;
-    if (needsMedical && !medicalShown && mounted) {
-      final ready = await _medicalSheet(prefs.medicalProblems);
-      await prefsStore.setString(
-        'final9_last_medical_iso',
-        DateTime.now().toIso8601String(),
-      );
+    if (!medicalShown &&
+        holdPrefs.medicalProblems.isNotEmpty &&
+        weeklyDue &&
+        mounted) {
+      final ready = await _medicalSheet(holdPrefs.medicalProblems);
       if (!mounted) return;
       if (ready == false) {
-        context.push('/app/health-safety');
+        await _stampMedicalReminder();
+        await _recoverMedical();
         return;
       }
       if (ready != true) return;
+      await _stampMedicalReminder();
+    }
+
+    try {
+      await ref.read(workoutSessionProvider.notifier).startWorkout(exercises);
+    } catch (e) {
+      if (!mounted) return;
+      final message = memberFacingError(
+        e,
+        'Could not start this workout. Try again.',
+      );
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+      if (message.toLowerCase().contains('medical') ||
+          message.toLowerCase().contains('doctor')) {
+        context.push('/app/health-safety');
+      }
+      return;
     }
     if (!mounted) return;
     context.push('/app/workout-log');
+  }
+
+  Future<void> _stampMedicalReminder() async {
+    final now = DateTime.now();
+    final iso =
+        '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+    await ref.read(pocketMemberRepositoryProvider).updateRuntime({
+      'last_medical_reminder_on': iso,
+    });
+  }
+
+  Future<void> _recoverMedical() async {
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    try {
+      await ref
+          .read(pocketMemberRepositoryProvider)
+          .recoverMedicalProblems(prefs.medicalProblems);
+      await ref.read(final9PrefsProvider.notifier).patch(
+            prefs.copyWith(medicalProblems: const [], medicalConsent: true),
+          );
+      await ref.read(memberDashboardProvider.notifier).refresh();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(memberFacingError(e))),
+        );
+      }
+      return;
+    }
+    if (mounted) context.push('/app/health-safety');
   }
 
   @override
@@ -261,7 +316,8 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
     final isRest = dashboard?.isRestDay == true ||
         (hasPlan && planDayIsRest(day) && visible.isEmpty);
     final restLocked = isRest && dashboard?.canStartWorkout != true;
-    final empty = restLocked || exercises == null || visible.isEmpty;
+    final hold = dashboard?.today['medical_hold'] == true;
+    final empty = restLocked || hold || exercises == null || visible.isEmpty;
     final strengthCount = visible.where((raw) {
           final cat = '${raw['category'] ?? raw['block'] ?? ''}'.toLowerCase();
           final title = ExerciseView.fromMap(raw).title.toLowerCase();
@@ -280,20 +336,24 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
         '${placeMap['training_place'] ?? placeMap['train_place'] ?? placeMap['trainPlace'] ?? 'gym'}';
     final groups = _groups(visible, place: place);
 
-    final emptyTitle = !hasPlan
-        ? 'No active plan'
-        : isRest
-            ? 'Rest day'
-            : 'No exercises today';
-    final emptySubtitle = !hasPlan
-        ? 'Generate a plan in Plan Setup, then come back to start your workout.'
-        : isRest
-            ? contentCopy(
-                dashboard?.content ?? const {},
-                'rest.body',
-                'Today is a rest day in your plan. Come back on a workout day.',
-              )
-            : 'Your plan has no exercises for this day. Open Plan Setup to regenerate.';
+    final emptyTitle = hold
+        ? 'Check with your doctor first'
+        : !hasPlan
+            ? 'No active plan'
+            : isRest
+                ? 'Rest day'
+                : 'No exercises today';
+    final emptySubtitle = hold
+        ? 'Please check with your doctor before exercising.'
+        : !hasPlan
+            ? 'Generate a plan in Plan Setup, then come back to start your workout.'
+            : isRest
+                ? contentCopy(
+                    dashboard?.content ?? const {},
+                    'rest.body',
+                    'Today is a rest day in your plan. Come back on a workout day.',
+                  )
+                : 'Your plan has no exercises for this day. Open Plan Setup to regenerate.';
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -346,9 +406,28 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
               Text(
                 empty
                     ? emptySubtitle
-                    : '${prefs.sessionMinutes} min · $strengthCount exercises · + 15 min cardio · + 4 stretches (3 min 10 s)',
+                    : () {
+                        final proCount = visible.where((raw) {
+                          final block =
+                              '${raw['block'] ?? raw['category'] ?? ''}'
+                                  .toLowerCase();
+                          return block.contains('pro');
+                        }).length;
+                        final cardio = prefs.cardioEnabled ? ' · + 15 min cardio' : '';
+                        final pro = prefs.proWorkoutEnabled
+                            ? ' · + $proCount stretches'
+                            : '';
+                        return '${prefs.sessionMinutes} min · $strengthCount exercises$cardio$pro';
+                      }(),
                 style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
+              if ('${dashboard?.activePlan['message'] ?? ''}'.trim().isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '${dashboard!.activePlan['message']}'.trim(),
+                  style: const TextStyle(color: AppColors.muted, height: 1.35),
+                ),
+              ],
               const SizedBox(height: 14),
               if (empty && !hasPlan)
                 PocketPrimaryButton(
@@ -461,12 +540,12 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
           ),
           const SizedBox(height: 14),
           PocketPrimaryButton(
-            label: "I'm ready",
+            label: 'OK',
             onPressed: () => Navigator.pop(context, true),
           ),
           const SizedBox(height: 8),
           PocketGhostButton(
-            label: 'Update my health info',
+            label: "I've recovered, remove it",
             onPressed: () => Navigator.pop(context, false),
           ),
         ],
@@ -517,13 +596,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
   }
 }
 
-String _medicalLine(List<String> problems) {
-  if (problems.any((p) => p.toLowerCase().contains('asthma'))) {
-    return 'You have Asthma on your profile. Keep your inhaler close, warm up well and stop if you feel breathless.';
-  }
-  final name = problems.isEmpty ? 'a medical problem' : problems.first;
-  return 'You have $name on your profile. Warm up well and stop if you feel unwell.';
-}
+String _medicalLine(List<String> problems) => medicalReminderLine(problems);
 
 List<(String, List<Map<String, dynamic>>)> _groups(
   List<Map<String, dynamic>> exercises, {

@@ -253,7 +253,28 @@ class MemberApi {
   Future<Map<String, dynamic>> updateHomeGymRuntime(
     Map<String, dynamic> data,
   ) =>
-      _put(ApiEndpoints.membersRuntime, data: data);
+      _put(ApiEndpoints.membersRuntime, data: _nestRuntimePatch(data));
+
+  /// Nest UpdateRuntimeDto whitelist (forbidNonWhitelisted).
+  Map<String, dynamic> _nestRuntimePatch(Map<String, dynamic> data) {
+    const keys = <String>{
+      'plan_workout_days_done',
+      'workout_days_done',
+      'shifts_used',
+      'unfinished_this_week',
+      'mostly_unfinished_streak',
+      'weight_check_counter',
+      'shifted_day_index',
+      'last_medical_reminder_on',
+      'last_check_in_on',
+    };
+    final out = <String, dynamic>{};
+    for (final e in data.entries) {
+      if (!keys.contains(e.key)) continue;
+      if (e.value != null) out[e.key] = e.value;
+    }
+    return out;
+  }
 
   Future<void> deleteHomeGymAccount() async {
     await _post(ApiEndpoints.membersDelete, data: {'code': '123456'});
@@ -270,6 +291,9 @@ class MemberApi {
 
   Future<Map<String, dynamic>> fetchHomeGymStats({String range = 'week'}) =>
       _get('${ApiEndpoints.membersStats}?range=${Uri.encodeQueryComponent(range)}');
+
+  Future<Map<String, dynamic>> fetchHomeGymProgress({String range = 'month'}) =>
+      _get('${ApiEndpoints.membersProgress}?range=${Uri.encodeQueryComponent(range)}');
 
   Future<Map<String, dynamic>> postHomeGymAvatar(String dataUrl) =>
       _post(ApiEndpoints.membersAvatar, data: {'data_url': dataUrl});
@@ -291,6 +315,9 @@ class MemberApi {
 
   Future<Map<String, dynamic>> putDontShow(List<String> exerciseIds) =>
       _put(ApiEndpoints.membersDontShow, data: {'exercise_ids': exerciseIds});
+
+  Future<Map<String, dynamic>> showAgainNow(String exerciseId) =>
+      _post(ApiEndpoints.membersDontShowNow, data: {'exercise_id': exerciseId});
 
   Future<Map<String, dynamic>> fetchReminders() =>
       _get(ApiEndpoints.membersReminders);

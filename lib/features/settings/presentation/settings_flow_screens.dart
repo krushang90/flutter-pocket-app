@@ -269,7 +269,7 @@ class ChangeMobileScreen extends ConsumerStatefulWidget {
 }
 
 class _ChangeMobileScreenState extends ConsumerState<ChangeMobileScreen> {
-  final _phone = TextEditingController(text: '98765 11111');
+  final _phone = TextEditingController();
   var _code = '';
   var _sent = false;
 
@@ -901,17 +901,26 @@ class _DontShowAgainScreenState extends ConsumerState<DontShowAgainScreen> {
 
   Future<void> _showAgain(Map<String, dynamic> row) async {
     final id = '${row['exercise_id'] ?? row['name'] ?? ''}';
+    var laterReason = '';
+    try {
+      final res = await ref
+          .read(pocketMemberRepositoryProvider)
+          .memberApi
+          .showAgainNow(id);
+      if (res['restored'] != true) {
+        laterReason = '${res['reason'] ?? 'Later is used.'}';
+      }
+      await ref.read(memberDashboardProvider.notifier).refresh();
+    } catch (_) {
+      laterReason = 'Could not put it back now, so Later is used.';
+    }
     final remaining = [
       for (final item in _rows)
         if ('${item['exercise_id'] ?? item['name']}' != id) item,
     ];
-    try {
-      await ref.read(pocketMemberRepositoryProvider).memberApi.putDontShow([
-        for (final item in remaining)
-          if ('${item['exercise_id'] ?? ''}'.trim().isNotEmpty)
-            '${item['exercise_id']}'.trim(),
-      ]);
-    } catch (_) {}
+    if (laterReason.isNotEmpty && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(laterReason)));
+    }
     final prefs = ref.read(final9PrefsProvider).prefs;
     await ref.read(final9PrefsProvider.notifier).patch(
           prefs.copyWith(
@@ -1334,7 +1343,7 @@ class LegalScreen extends ConsumerWidget {
         ? contentCopy(
             content,
             'legal.consent',
-            'Pocket is a fitness platform that gives general workout plans. It is not medical advice.',
+            'Before you start Pocket is a fitness platform that gives general workout plans. It is not medical advice. Please check with your doctor, physiotherapist or a qualified fitness professional before starting any workout or plan. Exercise within your limits and stop if you feel pain, dizziness or unwell. You use the workouts and plans at your own risk. Pocket is not responsible for any injury or health problem that results from using them. Your health answers (injuries and medical conditions) are used only to build a safe plan for you. Authorised Pocket staff can see them only to help you or fix a problem, and every view is recorded.',
           )
         : contentCopy(
             content,

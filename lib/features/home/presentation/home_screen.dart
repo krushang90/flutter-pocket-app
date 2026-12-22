@@ -10,6 +10,7 @@ import '../../../core/widgets/async_body.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_logo.dart';
 import '../data/pocket_member_repository.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../plan_setup/data/home_profile_options.dart';
 import '../../workout/domain/exercise_view.dart';
@@ -85,8 +86,88 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final days = last == null ? 0 : DateTime.now().difference(last).inDays;
     if (!mounted) return;
 
+    try {
+      await ref.read(memberDashboardProvider.future);
+    } catch (_) {}
+    if (!mounted) return;
+    final dash = ref.read(memberDashboardProvider).value;
+    final nested = memberProfileMap(dash?.profile ?? {});
+    final content = dash?.content ?? const <String, String>{};
+    final currentVersion = (content['legal.consent.version'] ?? '').trim();
+    final storedVersion = '${nested['platform_consent_version'] ?? ''}'.trim();
+    if (currentVersion.isNotEmpty && storedVersion != currentVersion) {
+      final ok = await context.push<bool>('/app/new-consent');
+      if (ok != true) {
+        _sheetsChecked = false;
+        return;
+      }
+    }
+    if ('${nested['deletion_scheduled_at'] ?? ''}'.trim().isNotEmpty) {
+      if (!mounted) return;
+      final restore = await showCanvasSheet<bool>(
+        context: context,
+        child: CanvasSheetBody(
+          title: 'Restore my account',
+          children: [
+            Text(
+              'Your account is paused until ${nested['deletion_scheduled_at']}. Tap Restore my account to keep it, or Keep deletion to stay logged out.',
+              style: const TextStyle(color: AppColors.muted, height: 1.35),
+            ),
+            const SizedBox(height: 14),
+            PocketPrimaryButton(
+              label: 'Restore my account',
+              onPressed: () => Navigator.pop(context, true),
+            ),
+            const SizedBox(height: 8),
+            PocketGhostButton(
+              label: 'Keep deletion',
+              onPressed: () => Navigator.pop(context, false),
+            ),
+          ],
+        ),
+      );
+      if (restore == true) {
+        try {
+          await ref.read(pocketMemberRepositoryProvider).restoreAccount();
+          await ref.read(memberDashboardProvider.notifier).refresh();
+          if (!mounted) return;
+          await showCanvasSheet<void>(
+            context: context,
+            child: CanvasSheetBody(
+              title: 'Welcome back',
+              children: [
+                const Text(
+                  'Your account is restored. Your plan and history are still here.',
+                  style: TextStyle(color: AppColors.muted, height: 1.35),
+                ),
+                const SizedBox(height: 14),
+                PocketPrimaryButton(
+                  label: 'Continue',
+                  onPressed: () => Navigator.pop(context),
+                ),
+              ],
+            ),
+          );
+        } catch (_) {}
+      } else if (restore == false) {
+        await ref.read(authControllerProvider.notifier).signOut();
+        if (mounted) context.go('/login');
+        return;
+      }
+    }
+
     var ui = ref.read(pocketUiProvider);
+    final missed = dash?.today['missed_day_index'];
+    if (ui.pendingRepeatDay == null &&
+        missed is num &&
+        dash?.today['can_shift'] == true) {
+      await ref.read(pocketUiProvider.notifier).patch(
+            ui.copyWith(pendingRepeatDay: missed.toInt()),
+          );
+      ui = ref.read(pocketUiProvider);
+    }
     if (ui.pendingRepeatDay != null) {
+      if (!mounted) return;
       final dayIndex = ui.pendingRepeatDay!;
       final repeat = await showCanvasSheet<bool>(
         context: context,
@@ -118,8 +199,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 shift: repeat == true,
               );
           final apiShifts = miss['shifts_used'];
-          if (apiShifts is num) shiftsUsed = apiShifts.toInt();
-          else if (repeat == true) shiftsUsed = ui.weekShiftsUsed + 1;
+          if (apiShifts is num) {
+            shiftsUsed = apiShifts.toInt();
+          } else if (repeat == true) {
+            shiftsUsed = ui.weekShiftsUsed + 1;
+          }
         } catch (_) {
           if (repeat == true) shiftsUsed = ui.weekShiftsUsed + 1;
         }
@@ -134,7 +218,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
 
     if (!mounted) return;
-    if (days >= 10) await _returnFlow(days);
+    if (days >= 10) {
+      await context.push('/app/health-safety');
+      if (!mounted) return;
+      await ref.read(memberDashboardProvider.notifier).refresh();
+      if (!mounted) return;
+      await _returnFlow(days);
+    }
     if (!mounted) return;
     if (ui.unfinishedRecent >= 2) await _rule17();
   }
@@ -360,7 +450,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ];
     final name = memberFirstName(data?.profile);
     final level = memberLevelLabel(data?.profile);
-    final planLabel = prefs.planType == 'custom' ? 'Custom' : 'Guided';
+    final nestKind = '${data?.activePlan['plan_kind'] ?? ''}'.trim().toLowerCase();
+    final planLabel = nestKind == 'custom' ||
+            (nestKind.isEmpty && prefs.planType == 'custom')
+        ? 'Custom'
+        : 'Guided';
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -501,6 +595,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 : '${prefs.sessionMinutes} min · ${strength.length} exercises · + 15 min cardio · + Pro Workout',
                         style: const TextStyle(color: AppColors.whiteMuted, height: 1.3),
                       ),
+                      if ('${data?.activePlan['message'] ?? ''}'.trim().isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          '${data!.activePlan['message']}'.trim(),
+                          style: const TextStyle(color: AppColors.whiteMuted, height: 1.3),
+                        ),
+                      ],
                       if (strength.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         Row(
@@ -517,8 +618,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ],
                       const SizedBox(height: 14),
                       PocketPrimaryButton(
-                        label: strength.isEmpty ? 'Open workout' : 'Start workout',
-                        onPressed: _goWorkoutTab,
+                        label: data?.today['medical_hold'] == true
+                            ? 'Check with your doctor first'
+                            : (strength.isEmpty ? 'Open workout' : 'Start workout'),
+                        onPressed: data?.canStartWorkout == true ||
+                                (data?.isRestDay == true &&
+                                    data?.today['medical_hold'] != true)
+                            ? _goWorkoutTab
+                            : null,
                       ),
                     ],
                   ),
@@ -557,7 +664,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   )
                 else
                   _CalendarCard(
-                    weekDays: data?.weekDays ?? const [],
+                    weekDays: (data?.calendarDays.isNotEmpty == true)
+                        ? data!.calendarDays
+                        : (data?.weekDays ?? const []),
                     stats: data?.stats ?? const {},
                     onOpen: () => context.push('/app/calendar-focus'),
                     onDay: (day) => context.push('/app/day-detail', extra: day),
@@ -1020,7 +1129,9 @@ class _CalendarCard extends StatelessWidget {
                     if ('${row['date']}' == iso) hit = row;
                   }
                   final status = hit == null
-                      ? canvasDayStatus(DateTime(now.year, now.month, day), today: now)
+                      ? (DateTime(now.year, now.month, day).isAfter(DateTime(now.year, now.month, now.day))
+                          ? CanvasDayStatus.upcoming
+                          : CanvasDayStatus.upcoming)
                       : canvasDayStatusFromApi('${hit['status']}');
                   return GestureDetector(
                     onTap: () => onDay(day),
@@ -1061,3 +1172,114 @@ String _month(int month) {
 }
 
 String goalChipLabel(String goal) => goalLabelFromApi(goal);
+
+class NewConsentScreen extends ConsumerStatefulWidget {
+  const NewConsentScreen({super.key});
+
+  @override
+  ConsumerState<NewConsentScreen> createState() => _NewConsentScreenState();
+}
+
+class _NewConsentScreenState extends ConsumerState<NewConsentScreen> {
+  var _agreed = false;
+  var _busy = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final dash = ref.watch(memberDashboardProvider).value;
+    final content = dash?.content ?? const <String, String>{};
+    final version = (content['legal.consent.version'] ?? '').trim();
+    final body = contentCopy(
+      content,
+      'legal.consent',
+      'Before you start Pocket is a fitness platform that gives general workout plans. It is not medical advice. Please check with your doctor, physiotherapist or a qualified fitness professional before starting any workout or plan. Exercise within your limits and stop if you feel pain, dizziness or unwell. You use the workouts and plans at your own risk. Pocket is not responsible for any injury or health problem that results from using them. Your health answers (injuries and medical conditions) are used only to build a safe plan for you. Authorised Pocket staff can see them only to help you or fix a problem, and every view is recorded.',
+    );
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+          children: [
+            const Text(
+              'Before you continue',
+              style: TextStyle(
+                color: AppColors.navy,
+                fontSize: 26,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(body, style: const TextStyle(color: AppColors.muted, height: 1.4)),
+            const SizedBox(height: 16),
+            PocketCheckRow(
+              label: 'I have read and agree to the above.',
+              value: _agreed,
+              onChanged: (v) => setState(() => _agreed = v),
+            ),
+            const SizedBox(height: 16),
+            PocketPrimaryButton(
+              label: 'Continue',
+              busy: _busy,
+              onPressed: !_agreed || _busy
+                  ? null
+                  : () async {
+                      setState(() => _busy = true);
+                      try {
+                        await ref.read(pocketMemberRepositoryProvider).updateProfile({
+                          'platform_consent_version': version,
+                        });
+                        await ref.read(memberDashboardProvider.notifier).refresh();
+                        if (context.mounted) context.pop(true);
+                      } catch (_) {
+                        if (mounted) setState(() => _busy = false);
+                      }
+                    },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class DeletionRequestedScreen extends StatelessWidget {
+  const DeletionRequestedScreen({super.key, required this.deletionDate});
+
+  final String deletionDate;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = deletionDate.trim().isEmpty ? '30 days from today' : deletionDate;
+    return Scaffold(
+      backgroundColor: AppColors.bg,
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 32, 20, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Deletion requested',
+                style: TextStyle(
+                  color: AppColors.navy,
+                  fontSize: 26,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Your account is paused until $label. Log in during that time and tap Restore my account to keep it.',
+                style: const TextStyle(color: AppColors.muted, height: 1.4),
+              ),
+              const Spacer(),
+              PocketPrimaryButton(
+                label: 'Back to login',
+                onPressed: () => context.go('/login'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

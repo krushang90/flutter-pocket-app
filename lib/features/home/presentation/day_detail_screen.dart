@@ -8,6 +8,7 @@ import '../../../core/widgets/async_body.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../workout/domain/exercise_view.dart';
 import '../../workout/presentation/exercise_thumb.dart';
+import '../data/pocket_member_repository.dart';
 import 'member_data_controller.dart';
 
 class DayDetailScreen extends ConsumerWidget {
@@ -23,9 +24,13 @@ class DayDetailScreen extends ConsumerWidget {
     final dashboard = ref.watch(memberDashboardProvider);
     final data = dashboard.value;
     final days = data?.planDays ?? const <Map<String, dynamic>>[];
-    final planIdx = days.isEmpty
-        ? 0
-        : ((dayIndex <= 0 ? now.weekday - 1 : dayIndex - 1) % days.length);
+    final weekday = DateTime(now.year, now.month, dayNumber).weekday;
+    var planIdx = days.indexWhere(
+      (d) => (d['day_index'] is num ? (d['day_index'] as num).toInt() : 0) == weekday,
+    );
+    if (planIdx < 0) {
+      planIdx = days.isEmpty ? 0 : (weekday - 1).clamp(0, days.length - 1);
+    }
     final day = days.isEmpty ? null : days[planIdx.clamp(0, days.length - 1)];
     final exercises = day == null
         ? const <Map<String, dynamic>>[]
@@ -35,7 +40,13 @@ class DayDetailScreen extends ConsumerWidget {
                 : const []))
               if (raw is Map) Map<String, dynamic>.from(raw),
           ];
-    final focus = planDayFocus(day, fallback: 'No plan day');
+    final isRest = planDayIsRest(day);
+    final focus = planDayFocus(day, fallback: isRest ? 'Rest day' : 'No plan day');
+    final restBody = contentCopy(
+      data?.content ?? const {},
+      'rest.body',
+      'Today is a rest day in your plan. Come back on a workout day, or shift a missed workout here (up to 2 a week).',
+    );
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -55,7 +66,21 @@ class DayDetailScreen extends ConsumerWidget {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                   children: [
-                    if (exercises.isEmpty) ...[
+                    if (isRest) ...[
+                      Text(
+                        'Day ${day?['day_index'] ?? weekday} · Rest day',
+                        style: const TextStyle(
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 20,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        restBody,
+                        style: const TextStyle(color: AppColors.muted, height: 1.35),
+                      ),
+                    ] else if (exercises.isEmpty) ...[
                       const Text(
                         'No workout logged for this day yet.',
                         style: TextStyle(
@@ -65,13 +90,15 @@ class DayDetailScreen extends ConsumerWidget {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      const Text(
-                        'When you have an active plan, exercises for that day show here.',
-                        style: TextStyle(color: AppColors.muted, height: 1.35),
+                      Text(
+                        data?.hasActivePlan == true
+                            ? 'Your plan has no exercises for this day. Open Plan Setup to regenerate.'
+                            : 'When you have an active plan, exercises for that day show here.',
+                        style: const TextStyle(color: AppColors.muted, height: 1.35),
                       ),
                     ] else ...[
                       Text(
-                        'Day ${planIdx + 1} · $focus',
+                        'Day ${day?['day_index'] ?? weekday} · $focus',
                         style: const TextStyle(
                           color: AppColors.navy,
                           fontWeight: FontWeight.w800,
@@ -81,6 +108,28 @@ class DayDetailScreen extends ConsumerWidget {
                       Text(
                         '${exercises.length} exercises',
                         style: const TextStyle(color: AppColors.muted),
+                      ),
+                      Builder(
+                        builder: (context) {
+                          final now = DateTime.now();
+                          final iso =
+                              '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${dayNumber.toString().padLeft(2, '0')}';
+                          Map<String, dynamic>? hit;
+                          for (final row in data?.calendarDays ?? const <Map<String, dynamic>>[]) {
+                            if ('${row['date']}' == iso) hit = row;
+                          }
+                          final done = hit?['done'] ?? 0;
+                          final skipped = hit?['skipped'] ?? 0;
+                          final minutes = hit?['minutes'] ?? 0;
+                          final kcal = hit?['kcal'] ?? 0;
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Text(
+                              'Done $done · Skipped $skipped · $minutes min · ≈ $kcal kcal',
+                              style: const TextStyle(color: AppColors.muted),
+                            ),
+                          );
+                        },
                       ),
                       const SizedBox(height: 12),
                       Container(

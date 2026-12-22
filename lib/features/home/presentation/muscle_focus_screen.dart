@@ -5,6 +5,7 @@ import '../../../core/navigation/pocket_back.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../catalog/data/catalog_providers.dart';
 import 'home_screen.dart';
 import 'member_data_controller.dart';
 
@@ -71,6 +72,26 @@ class MuscleFocusScreen extends ConsumerWidget {
                     ],
                   ),
                   const SizedBox(height: 14),
+                  Builder(
+                    builder: (context) {
+                      final regions =
+                          ref.watch(bodyMapCatalogProvider).value ?? const [];
+                      if (regions.isEmpty) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: Text(
+                          regions
+                              .map((row) => '${row['name'] ?? ''}'.trim())
+                              .where((name) => name.isNotEmpty)
+                              .join(' · '),
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            height: 1.35,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                   if (ui.showMuscleGroups)
                     if (rows.isEmpty)
                       const Text(

@@ -1,8 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:in_app_review/in_app_review.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
@@ -136,7 +137,9 @@ class SettingsScreen extends ConsumerWidget {
                 _Row(
                   title: 'Show safety warning during workouts',
                   value: prefs.safetyWarningEnabled || prefs.medicalProblems.isNotEmpty ? 'On ›' : 'Off ›',
-                  subtitle: 'Locked on while a medical problem is ticked',
+                  subtitle: prefs.medicalProblems.isNotEmpty
+                      ? 'Locked on while a medical problem is ticked'
+                      : null,
                   onTap: () => context.push('/app/safety-off'),
                 ),
                 _Row(
@@ -173,10 +176,7 @@ class SettingsScreen extends ConsumerWidget {
                             .toIso8601String(),
                       ),
                     );
-                final uri = Uri.parse('https://play.google.com/store');
-                if (await canLaunchUrl(uri)) {
-                  await launchUrl(uri, mode: LaunchMode.externalApplication);
-                }
+                await InAppReview.instance.openStoreListing();
               },
             ),
                 _Row(
@@ -221,18 +221,66 @@ class SettingsScreen extends ConsumerWidget {
                   ),
                 );
                 if (ok != true) return;
+                final phone =
+                    '${nested['phone'] ?? nested['mobile'] ?? ref.read(authControllerProvider).phone ?? ''}';
                 try {
-                  await ref.read(pocketMemberRepositoryProvider).deleteAccount();
+                  await ref
+                      .read(pocketMemberRepositoryProvider)
+                      .memberApi
+                      .requestMemberOtp(phone.replaceAll(RegExp(r'\D'), ''));
+                } catch (_) {}
+                final otp = TextEditingController();
+                final confirmed = await showCanvasSheet<bool>(
+                  context: context,
+                  child: CanvasSheetBody(
+                    title: 'Confirm with OTP',
+                    children: [
+                      const Text(
+                        'Enter the OTP sent to your mobile to delete this account.',
+                        style: TextStyle(color: AppColors.muted, height: 1.35),
+                      ),
+                      const SizedBox(height: 12),
+                      PocketTextField(
+                        controller: otp,
+                        keyboardType: TextInputType.number,
+                        hint: '123456',
+                      ),
+                      const SizedBox(height: 14),
+                      PocketPrimaryButton(
+                        label: 'Delete account',
+                        onPressed: () => Navigator.pop(context, true),
+                      ),
+                    ],
+                  ),
+                );
+                if (confirmed != true) {
+                  otp.dispose();
+                  return;
+                }
+                String deletionDate = '';
+                try {
+                  final deleted = await ref
+                      .read(pocketMemberRepositoryProvider)
+                      .deleteAccount(code: otp.text.trim());
+                  deletionDate = '${deleted['deletion_scheduled_at'] ?? ''}';
+                  otp.dispose();
                 } catch (e) {
+                  otp.dispose();
                   if (context.mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('$e')),
+                      SnackBar(
+                        content: Text(
+                          memberFacingError(e, 'Could not delete this account.'),
+                        ),
+                      ),
                     );
                   }
                   return;
                 }
                 await ref.read(authControllerProvider.notifier).signOut();
-                if (context.mounted) context.go('/login');
+                if (context.mounted) {
+                  context.go('/deletion-requested', extra: deletionDate);
+                }
                   },
                 ),
               ],

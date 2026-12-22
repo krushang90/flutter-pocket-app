@@ -608,6 +608,29 @@ String canvasGroupTitle(String categoryId) {
   };
 }
 
+/// True when the list includes a gym machine or free weight.
+bool equipmentListHasStrength(Iterable<String> ids) {
+  for (final raw in ids) {
+    final id = raw.trim();
+    if (id.isEmpty) continue;
+    final item = findCatalogItem(id) ?? findCatalogItem(resolveCatalogItemId(id));
+    if (item != null) {
+      if (item.categoryId != 'cardio' && item.categoryId != 'accessories') {
+        return true;
+      }
+      continue;
+    }
+    final lower = id.toLowerCase();
+    if (lower.startsWith('cardio') ||
+        lower.contains('accessor') ||
+        lower.startsWith('accessories')) {
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
+
 List<CatalogItem> catalogItemsByIds(Iterable<String> ids) {
   final out = <CatalogItem>[];
   for (final id in ids) {

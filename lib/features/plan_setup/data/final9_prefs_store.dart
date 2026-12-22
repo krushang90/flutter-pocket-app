@@ -7,6 +7,7 @@ import '../../../core/network/api_client.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../workout/domain/exercise_timer.dart';
 import 'home_profile_options.dart';
+import 'medical_copy.dart';
 
 class Final9Prefs {
   const Final9Prefs({
@@ -291,6 +292,80 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
 
   Future<void> clearHiddenExercises() async {
     await patch(state.prefs.copyWith(dontShowAgainIds: const []));
+  }
+
+  /// Keep Plan Setup chips and Home badge on the live Nest plan.
+  Future<void> hydratePlanFromNest(Map<String, dynamic>? plan) async {
+    if (plan == null || plan.isEmpty) return;
+    if (state.dirty) return;
+    final kind = '${plan['plan_kind'] ?? ''}'.trim().toLowerCase();
+    final area = '${plan['area'] ?? plan['plan_type'] ?? ''}'.trim().toLowerCase();
+    final nextType = kind == 'custom'
+        ? 'custom'
+        : kind == 'section4' || area == 'without_equipment'
+            ? 'without_equipment'
+            : area == 'upper_body' || area == 'lower_body' || area == 'full_body'
+                ? area
+                : state.prefs.planType;
+    final goalCode = '${plan['goal'] ?? ''}'.trim();
+    final nextGoal = goalCode.isEmpty
+        ? state.prefs.goal
+        : goalLabelFromApi(goalCode);
+    final duration = plan['duration_min'];
+    final nextMinutes = duration is num
+        ? duration.toInt()
+        : int.tryParse('$duration') ?? state.prefs.sessionMinutes;
+    if (nextType == state.prefs.planType &&
+        nextGoal == state.prefs.goal &&
+        nextMinutes == state.prefs.sessionMinutes) {
+      return;
+    }
+    final next = state.prefs.copyWith(
+      planType: nextType,
+      goal: nextGoal,
+      sessionMinutes: nextMinutes,
+    );
+    state = state.copyWith(prefs: next, dirty: false, ready: true);
+    await ref.read(final9PrefsStoreProvider).save(next);
+  }
+
+  /// Source of truth is Nest. Local prefs are a cache after login/dashboard.
+  Future<void> hydrateHealthFromNest() async {
+    try {
+      final repo = ref.read(pocketMemberRepositoryProvider);
+      final injuriesPayload = await repo.fetchInjuries();
+      final medicalPayload = await repo.fetchMedical();
+      final injuryNames = <String>[];
+      final injuries = injuriesPayload['injuries'];
+      if (injuries is List) {
+        for (final row in injuries.whereType<Map>()) {
+          final name = nestNameFromRow(row, 'injury_types');
+          if (name.isNotEmpty) injuryNames.add(name);
+        }
+      }
+      final medicalNames = <String>[];
+      var consent = true;
+      final medical = medicalPayload['medical'];
+      if (medical is List) {
+        for (final row in medical.whereType<Map>()) {
+          final name = nestNameFromRow(row, 'medical_problems');
+          if (name.isNotEmpty) medicalNames.add(name);
+          if (row['consent_at'] == null) consent = false;
+        }
+      }
+      if (medicalPayload['consent'] == false) consent = false;
+      if (medicalPayload['medical_hold'] == true) consent = false;
+      if (medicalNames.isEmpty) consent = true;
+      final next = state.prefs.copyWith(
+        injuries: injuryNames.isEmpty ? const ['None'] : injuryNames,
+        medicalProblems: medicalNames,
+        medicalConsent: consent,
+      );
+      state = state.copyWith(prefs: next, dirty: false, ready: true);
+      await ref.read(final9PrefsStoreProvider).save(next);
+    } catch (_) {
+      // Keep last local cache if Nest is unreachable.
+    }
   }
 }
 

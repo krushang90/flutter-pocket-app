@@ -174,9 +174,7 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
 
   Future<bool?> _doctorSheet(SignupDraft draft) {
     var agreed = draft.doctorConsent;
-    final problem = draft.medicalProblems.isEmpty
-        ? 'a medical problem'
-        : draft.medicalProblems.first;
+    // PDF doctor copy is condition-agnostic.
     return showCanvasSheet<bool>(
       context: context,
       child: StatefulBuilder(
@@ -184,9 +182,9 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
           return CanvasSheetBody(
             title: 'Check with your doctor',
             children: [
-              Text(
-                "You ticked $problem. Please get your doctor's OK before training. Your plan avoids exercises that aren't safe for it.",
-                style: const TextStyle(color: AppColors.muted, height: 1.35),
+              const Text(
+                'You selected a medical condition. Please check with your doctor before exercising.',
+                style: TextStyle(color: AppColors.muted, height: 1.35),
               ),
               const SizedBox(height: 14),
               PocketCheckRow(
@@ -369,6 +367,8 @@ class _StepBody extends ConsumerWidget {
     final set = ref.read(signupControllerProvider.notifier).set;
     switch (draft.current) {
       case SignupStepId.platform:
+        final content = ref.watch(catalogContentProvider).value ?? const {};
+        final consent = (content['legal.consent'] ?? '').trim();
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -381,32 +381,11 @@ class _StepBody extends ConsumerWidget {
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'Pocket is a fitness platform that gives general workout plans. It is not medical advice.',
-              style: TextStyle(color: AppColors.muted, height: 1.4),
-            ),
-            const SizedBox(height: 14),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-              decoration: BoxDecoration(
-                color: AppColors.canvasGrey,
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  _Bullet(
-                    'Please check with your doctor, physiotherapist or a qualified fitness professional before starting any workout or plan.',
-                  ),
-                  _Bullet(
-                    'Exercise within your limits and stop if you feel pain, dizziness or unwell.',
-                  ),
-                  _Bullet(
-                    'You use the workouts and plans at your own risk. Pocket is not responsible for any injury or health problem that results from using them.',
-                  ),
-                ],
-              ),
+            Text(
+              consent.isEmpty
+                  ? 'Before you start Pocket is a fitness platform that gives general workout plans. It is not medical advice. Please check with your doctor, physiotherapist or a qualified fitness professional before starting any workout or plan. Exercise within your limits and stop if you feel pain, dizziness or unwell. You use the workouts and plans at your own risk. Pocket is not responsible for any injury or health problem that results from using them. Your health answers (injuries and medical conditions) are used only to build a safe plan for you. Authorised Pocket staff can see them only to help you or fix a problem, and every view is recorded.'
+                  : consent,
+              style: const TextStyle(color: AppColors.muted, height: 1.4),
             ),
             const SizedBox(height: 16),
             PocketCheckRow(
@@ -643,6 +622,7 @@ class _StepBody extends ConsumerWidget {
           experience: draft.experience,
           trainPlace: draft.trainPlace,
           presets: optionsAsync.value?.sessionMinutes ?? const [],
+          minima: optionsAsync.value?.durationMinima ?? const {},
         );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -747,28 +727,6 @@ class _StepBody extends ConsumerWidget {
       case SignupStepId.doctor:
         return const SizedBox.shrink();
     }
-  }
-}
-
-class _Bullet extends StatelessWidget {
-  const _Bullet(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text('•  ', style: TextStyle(color: AppColors.navy, fontWeight: FontWeight.w800)),
-          Expanded(
-            child: Text(text, style: const TextStyle(color: AppColors.navy, height: 1.35)),
-          ),
-        ],
-      ),
-    );
   }
 }
 
@@ -1610,38 +1568,25 @@ class _EquipmentBody extends ConsumerWidget {
           ),
           _machines(context, ref),
         ] else ...[
-          _group(
-            context,
-            ref,
-            id: 'benches_bars_rack',
-            items: catalogItemsByIds(visibleHome.take(3)),
-            visibleIds: visibleHome.take(3).toList(),
-            gym: false,
-          ),
-          _group(
-            context,
-            ref,
-            id: 'cables',
-            items: catalogItemsByIds(visibleHome.skip(3).take(2)),
-            visibleIds: visibleHome.skip(3).take(2).toList(),
-            gym: false,
-          ),
-          _group(
-            context,
-            ref,
-            id: 'barbells_dumbbells',
-            items: catalogItemsByIds(visibleHome.skip(5).take(2)),
-            visibleIds: visibleHome.skip(5).take(2).toList(),
-            gym: false,
-          ),
-          _group(
-            context,
-            ref,
-            id: 'machines',
-            items: catalogItemsByIds(visibleHome.skip(7)),
-            visibleIds: visibleHome.skip(7).toList(),
-            gym: false,
-          ),
+          for (final category in const [
+            'benches_bars_rack',
+            'cables',
+            'barbells_dumbbells',
+            'legs',
+          ])
+            _group(
+              context,
+              ref,
+              id: category,
+              items: catalogItemsByIds(visibleHome)
+                  .where((item) => item.categoryId == category)
+                  .toList(),
+              visibleIds: catalogItemsByIds(visibleHome)
+                  .where((item) => item.categoryId == category)
+                  .map((item) => item.id)
+                  .toList(),
+              gym: false,
+            ),
           _AddMoreBox(
             countLine: 'More equipment items',
             onTap: () => _addMore(context, ref),

@@ -160,6 +160,12 @@ class HomeOnboardingPayload {
         'goals': [goal],
         'experience': experience,
         'experience_level': experience,
+        'experience_start_days': experience.toLowerCase().contains('adv')
+            ? 391
+            : experience.toLowerCase().contains('inter')
+                ? 65
+                : 0,
+        'platform_consent_version': '2026-12-21',
         'gender': gender,
         'session_minutes': sessionMinutes,
         'session_duration_min': sessionMinutes,

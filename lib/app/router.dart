@@ -54,6 +54,7 @@ GoRouter createAppRouter(Ref ref) {
       }
 
       if (auth.status == AuthStatus.unauthenticated) {
+        if (loc == '/deletion-requested') return null;
         if (loc.startsWith('/app') || loc.startsWith('/signup')) return '/login';
         return null;
       }
@@ -82,6 +83,16 @@ GoRouter createAppRouter(Ref ref) {
     routes: [
       GoRoute(path: '/splash', builder: (context, state) => const SplashScreen()),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(
+        path: '/deletion-requested',
+        builder: (context, state) => DeletionRequestedScreen(
+          deletionDate: '${state.extra ?? ''}',
+        ),
+      ),
+      GoRoute(
+        path: '/app/new-consent',
+        builder: (context, state) => const NewConsentScreen(),
+      ),
       GoRoute(path: '/otp', builder: (context, state) => const OtpScreen()),
       GoRoute(path: '/signup', builder: (context, state) => const SignupFlowScreen()),
       GoRoute(
@@ -194,7 +205,10 @@ GoRouter createAppRouter(Ref ref) {
           final name = state.uri.queryParameters['name'] ??
               (state.extra is String ? state.extra as String : null);
           final blank = state.uri.queryParameters['blank'] == '1';
-          return CustomSetupScreen(planName: name, startBlank: blank);
+          return CustomSetupScreen(
+            planName: name,
+            startBlank: blank || name == null || name.trim().isEmpty,
+          );
         },
       ),
       GoRoute(

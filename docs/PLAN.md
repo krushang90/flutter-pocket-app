@@ -3,7 +3,7 @@
 ## Living screen map (source of truth)
 Rule: new features add a row here first, then Nest/Supabase, then UI. No new static lists. Images come from Nest `image_url` / `video_url` / `figure_url`. Copy comes from `app_content` or Help Q&A.
 
-Latest inventory is Mobile Screens 10: S00–S18, H01–H04, T09–T12, W01–W13, P01–P15, Settings T01–T08 / T13 / T15–T19. Workout plan rules follow `Workout_Plan_Goal_Wise_Final_12.pdf`.
+Latest inventory is Mobile Screens S00–S18, H01–H04, T09–T12, W01–W13, P01–P15, Settings T01–T08 / T13 / T15–T19. Workout plan rules follow `Workout_Plan_Goal_Wise_Final.pdf` (18-12-2026).
 
 Out this round: partner-gym linking/classes, membership billing/payments, FCM push.
 
@@ -44,6 +44,18 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-22) — PDF plan generation + beige 21/21
+- [x] Nest: fail-closed injury/cardio, real `target_sub_muscle_code`, §6.5 checks + retry, Fat Loss Upper/Lower 400 (even Section 4), signup `runtime` gates, show-again Now, calendar progress fields.
+- [x] Flutter: medical hold Start, S18/S02 consent, P15 `[n] exercises changed`, Custom On Day X, delete/restore, rating-after-weight-check, safety warning subtitle when no medical tick.
+- [x] Beige redeploy; `launch-gap-qa.cjs` **21/21** on live API. Emulator walk: demo + signup `99999990001`, Plan Setup Fat Loss sheet, Help, Settings consent.
+
+## This run (2026-12-21) — Final PDF launch-gap close
+- [x] Rule 7 Heart condition: hydrate Nest injuries/medical, full Plan Setup list, doctor consent, weekly reminder, recovered, medical hold blocks Start.
+- [x] Full `legal.consent` + version `2026-12-21`; S18 re-tick; Settings legal loads Nest copy.
+- [x] Catalog options, level thresholds, duration minima, body-map names, Custom Active badge, store listing, delete OTP.
+- [x] Beige live: PDF labels (`Muscle Bldg.`, `At a Gym`, `Home with equipment`, `No equipment`), consent `2026-12-21`, Knee empty-day fallback, Plan Setup Stay Fit rebuild, rest-day detail, medical hold Start gate.
+- [x] Plan Setup Health row lists injuries and medical problems together. Unticked doctor consent still saves the hold. I've recovered regenerates when removed muscles change.
 
 ## This run (2026-12-19) — Final 12 generate / rest-day / dynamic session
 - [x] Workout rest copy once; rest days ignore leftover session exercises; plan generate batches Nest inserts and confirms `GET /plans/active`.

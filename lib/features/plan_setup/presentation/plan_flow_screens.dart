@@ -18,6 +18,7 @@ import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../data/final9_prefs_store.dart';
 import '../data/home_profile_options.dart';
+import '../data/medical_copy.dart';
 import 'plan_setup_screen.dart';
 
 CatalogCategory _equipmentCategoryOrEmpty(String id) {
@@ -316,8 +317,12 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
 
   bool _isCardioId(String id) => id.startsWith('cardio__');
 
-  bool _strengthNone(Set<String> ids) =>
-      ids.where((id) => !_isCardioId(id)).isEmpty;
+  bool _isAccessoryId(String id) =>
+      id.startsWith('accessories__') || id.contains('accessories');
+
+  bool _strengthNone(Set<String> ids) => ids
+      .where((id) => !_isCardioId(id) && !_isAccessoryId(id))
+      .isEmpty;
 
   List<String> _gymDefaultIds() {
     return [...gymUsualEquipmentIds(), ...gymUsualCardioIds];
@@ -362,21 +367,30 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
 
   Future<void> _persistSelection() async {
     final rows = selectionToEquipmentRows(_selected, placeIsGym: _place == 'gym');
-    try {
-      // Persist place first so Nest Rule 23 filters the correct list.
-      await ref.read(pocketMemberRepositoryProvider).updateProfile({
-        'training_place': _place,
-      });
-      await ref.read(equipmentListProvider.notifier).replaceAll(
-            rows.map((r) => r.toApiJson()).toList(),
-            place: _place,
-          );
-    } catch (_) {}
+    // Persist place first so Nest Rule 23 filters the correct list.
+    await ref.read(pocketMemberRepositoryProvider).updateProfile({
+      'training_place': _place,
+    });
+    await ref.read(equipmentListProvider.notifier).replaceAll(
+          rows.map((r) => r.toApiJson()).toList(),
+          place: _place,
+        );
     final prefs = await SharedPreferences.getInstance();
     await prefs.setStringList('pocket_saved_equipment', _selected.toList());
   }
 
   Future<void> _save() async {
+    try {
+      await _saveInner();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(memberFacingError(e))),
+      );
+    }
+  }
+
+  Future<void> _saveInner() async {
     final addedIds = _selected.difference(_original);
     final removedIds = _original.difference(_selected);
     final placeChanged = _place != _originalPlace;
@@ -420,7 +434,12 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
 
     if (removedIds.isNotEmpty && !cardioOnly) {
       await _persistSelection();
-      if (mounted) context.push('/app/exercises-changed');
+      if (mounted) {
+        context.push(
+          '/app/exercises-changed',
+          extra: ref.read(pocketMemberRepositoryProvider).lastExercisesChanged,
+        );
+      }
       return;
     }
 
@@ -641,12 +660,18 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                     if (_place != 'none') ...[
                       for (final group in _canvasGroups().where((group) => group.$1 != 'ACCESSORIES' && group.$1 != 'CARDIO'))
                         ..._groupBlock(group.$1, group.$2),
-                      if (_place == 'home') _addMoreLine('57 more equipment items'),
+                      if (_place == 'home')
+                        _addMoreLine(
+                          '${_canvasGroups().where((group) => group.$1 != 'ACCESSORIES' && group.$1 != 'CARDIO').fold<int>(0, (n, g) => n + g.$2.length)} items on this list',
+                        ),
                       const SizedBox(height: 12),
                       KeyedSubtree(key: _accessoriesKey, child: _tabRow(1)),
                       for (final group in _canvasGroups().where((group) => group.$1 == 'ACCESSORIES'))
                         ..._groupBlock(group.$1, group.$2),
-                      if (_place == 'home') _addMoreLine('20 more accessories'),
+                      if (_place == 'home')
+                        _addMoreLine(
+                          '${_canvasGroups().where((group) => group.$1 == 'ACCESSORIES').fold<int>(0, (n, g) => n + g.$2.length)} accessories on this list',
+                        ),
                       const SizedBox(height: 12),
                       KeyedSubtree(key: _cardioKey, child: _tabRow(2)),
                       for (final group in _canvasGroups().where((group) => group.$1 == 'CARDIO'))
@@ -852,10 +877,18 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
         : cardioAll;
     if (_place == 'home') {
       return [
-        ('BENCHES, BARS, RACK', catalogItemsByIds(canvasHomeEquipmentIds.take(3))),
-        ('CABLES', catalogItemsByIds(canvasHomeEquipmentIds.skip(3).take(2))),
-        ('BARBELLS AND DUMBBELLS', catalogItemsByIds(canvasHomeEquipmentIds.skip(5).take(2))),
-        ('MACHINES', catalogItemsByIds(canvasHomeEquipmentIds.skip(7))),
+        for (final category in const [
+          'benches_bars_rack',
+          'cables',
+          'barbells_dumbbells',
+          'legs',
+        ])
+          (
+            canvasGroupTitle(category),
+            catalogItemsByIds(canvasHomeEquipmentIds)
+                .where((item) => item.categoryId == category)
+                .toList(),
+          ),
         ('ACCESSORIES', accessories),
         ('CARDIO', cardio),
       ];
@@ -1207,7 +1240,13 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
             .setString('pocket_custom_plans', jsonEncode(_plans));
         return;
       }
-    } catch (_) {}
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(memberFacingError(e))),
+        );
+      }
+    }
     final raw =
         (await SharedPreferences.getInstance()).getString('pocket_custom_plans');
     if (!mounted) return;
@@ -1241,20 +1280,41 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
   }
 
   Future<void> _markActive(int index) async {
-    final next = <Map<String, dynamic>>[
-      for (var i = 0; i < _plans.length; i++)
-        {
-          ..._plans[i],
-          'active': i == index,
-          if (i == index && customPlanIsDesigned(_plans[i]))
-            'custom_consent': true,
-        },
-    ];
-    setState(() => _plans = next);
-    await _persist();
-    await ref.read(final9PrefsProvider.notifier).patch(
-          ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
-        );
+    try {
+      final next = <Map<String, dynamic>>[
+        for (var i = 0; i < _plans.length; i++)
+          {
+            ..._plans[i],
+            'active': i == index,
+            if (i == index && customPlanIsDesigned(_plans[i]))
+              'custom_consent': _plans[i]['custom_consent'] == true,
+          },
+      ];
+      setState(() => _plans = next);
+      await _persist();
+      if (customPlanIsDesigned(next[index])) {
+        await ref
+            .read(pocketMemberRepositoryProvider)
+            .saveCustomConsent(next[index]);
+      }
+      await ref.read(final9PrefsProvider.notifier).patch(
+            ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
+          );
+      if (!mounted) return;
+      if (customPlanIsDesigned(next[index]) &&
+          next[index]['custom_consent'] != true) {
+        context.push('/app/replace-consent');
+        return;
+      }
+      if (customPlanIsGenerateReady(next[index])) {
+        context.push('/app/plan-ready-new');
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(memberFacingError(e))),
+      );
+    }
   }
 
   @override
@@ -1307,18 +1367,39 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
                                   ),
                                 ),
                               ),
-                              Text(
-                                !_isDesigned(_plans[i])
-                                    ? 'not designed yet'
-                                    : '${customPlanDayCount(_plans[i], fallback: 4)} days · saved ${_plans[i]['saved'] ?? '—'}',
-                                style: TextStyle(
-                                  color: !_isDesigned(_plans[i])
-                                      ? AppColors.muted
-                                      : AppColors.orange,
-                                  fontWeight: FontWeight.w700,
+                              if (_plans[i]['active'] == true)
+                                Container(
+                                  margin: const EdgeInsets.only(left: 8),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.peach,
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: const Text(
+                                    'Active',
+                                    style: TextStyle(
+                                      color: AppColors.orange,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12,
+                                    ),
+                                  ),
                                 ),
-                              ),
                             ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            !_isDesigned(_plans[i])
+                                ? 'not designed yet'
+                                : '${customPlanDayCount(_plans[i], fallback: 4)} days · saved ${'${_plans[i]['saved'] ?? '—'}'.split('T').first}',
+                            style: TextStyle(
+                              color: !_isDesigned(_plans[i])
+                                  ? AppColors.muted
+                                  : AppColors.orange,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                           const SizedBox(height: 10),
                           if (!_isDesigned(_plans[i]))
@@ -1530,9 +1611,21 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
     }
   }
 
+  bool _labelInArea(String label) {
+    final area = _planName.toLowerCase();
+    if (area.contains('upper')) return label != 'Legs';
+    if (area.contains('lower')) return label == 'Legs' || label == 'Abs';
+    return true;
+  }
+
   Set<String> _adjacentCodes(int day) {
     final codes = <String>{};
-    for (final neighbor in [day - 1, day + 1]) {
+    final neighbors = <int>{day - 1, day + 1};
+    if (_days == 7) {
+      if (day == 1) neighbors.add(_days);
+      if (day == _days) neighbors.add(1);
+    }
+    for (final neighbor in neighbors) {
       for (final label in _picks[neighbor] ?? const <String>{}) {
         codes.add(muscleLabelToCode(label));
       }
@@ -1544,6 +1637,9 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
     final current = _picks[day] ?? <String>{};
     if (current.length >= maxPicks) return;
     final blocked = _adjacentCodes(day);
+    final currentCodes = {
+      for (final label in current) muscleLabelToCode(label),
+    };
     final choice = await showCanvasSheet<String>(
       context: context,
       child: CanvasSheetBody(
@@ -1554,12 +1650,16 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
             runSpacing: 8,
             children: [
               for (final label in kCustomMuscleLabels)
+                if (_labelInArea(label))
                 Builder(
                   builder: (context) {
                     final code = muscleLabelToCode(label);
                     final taken = current.contains(label);
                     final clash = blocked.contains(code) && !taken;
-                    final disabled = taken || clash;
+                    final shouldersClash =
+                        customPickConflictsShoulders(code, currentCodes) &&
+                            !taken;
+                    final disabled = taken || clash || shouldersClash;
                     return Opacity(
                       opacity: disabled ? 0.4 : 1,
                       child: PocketPill(
@@ -1589,8 +1689,52 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
   }
 
   Future<void> _save() async {
+    final goal = ref.read(final9PrefsProvider).prefs.goal.toLowerCase();
+    final maxPicks = goal.contains('fat') ? 2 : 3;
     for (var day = 1; day <= _days; day++) {
-      if ((_picks[day] ?? const <String>{}).isEmpty) return;
+      final labels = _picks[day] ?? const <String>{};
+      if (labels.isEmpty) return;
+      final codes = [for (final label in labels) muscleLabelToCode(label)];
+      if (codes.length > maxPicks) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              goal.contains('fat')
+                  ? 'Fat Loss Custom days allow up to 2 muscles.'
+                  : 'Custom days allow up to 3 muscles.',
+            ),
+          ),
+        );
+        return;
+      }
+      if (customShouldersForbidden(codes)) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              "Shoulders can't be trained on the same day as Back or Biceps.",
+            ),
+          ),
+        );
+        return;
+      }
+      final nextDay = day < _days ? day + 1 : (_days == 7 ? 1 : null);
+      if (nextDay != null) {
+        final nextCodes = {
+          for (final label in _picks[nextDay] ?? const <String>{})
+            muscleLabelToCode(label),
+        };
+        for (final code in codes) {
+          if (nextCodes.contains(code)) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text("$code can't be on two days in a row.")),
+            );
+            return;
+          }
+        }
+      }
     }
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString('pocket_custom_plans');
@@ -1653,7 +1797,13 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
         'consent': false,
         'custom_days': customDays,
       });
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(memberFacingError(e))),
+      );
+      return;
+    }
     if (!mounted) return;
     context.push('/app/replace-consent');
   }
@@ -1739,7 +1889,7 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      'Day $day',
+                                      'On Day $day',
                                       style: const TextStyle(
                                         color: AppColors.navy,
                                         fontWeight: FontWeight.w800,
@@ -1829,7 +1979,7 @@ class ReplaceConsentScreen extends ConsumerStatefulWidget {
 }
 
 class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
-  var _agree = true;
+  var _agree = false;
 
   Future<void> _acceptAndGenerate() async {
     if (!_agree) return;
@@ -1865,9 +2015,22 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
         }
       } catch (_) {}
     }
-    await ref.read(final9PrefsProvider.notifier).patch(
-          ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
-        );
+    try {
+      await ref.read(final9PrefsProvider.notifier).patch(
+            ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
+          );
+      final custom =
+          await ref.read(pocketMemberRepositoryProvider).loadActiveCustomPlan();
+      if (custom != null) {
+        await ref.read(pocketMemberRepositoryProvider).saveCustomConsent(custom);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(memberFacingError(e))),
+      );
+      return;
+    }
     if (!mounted) return;
     context.push('/app/plan-ready-new');
   }
@@ -2119,7 +2282,38 @@ class HealthSafetyScreen extends ConsumerWidget {
                 label: 'Save',
                 onPressed: () async {
                   final prefs = ref.read(final9PrefsProvider).prefs;
+                  if (medicalListHasOther(prefs.medicalProblems)) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text(kMedicalOtherStop)),
+                    );
+                    return;
+                  }
                   if (prefs.medicalProblems.isNotEmpty && !prefs.medicalConsent) {
+                    try {
+                      final repo = ref.read(pocketMemberRepositoryProvider);
+                      await repo.memberApi.replaceMembersInjuries(
+                        injuryIds: prefs.injuries
+                            .where((i) => i.trim().isNotEmpty && i != 'None')
+                            .toList(),
+                        labels: prefs.injuries
+                            .where((i) => i.trim().isNotEmpty && i != 'None')
+                            .toList(),
+                      );
+                      await repo.memberApi.replaceMembersMedical(
+                        medicalIds: prefs.medicalProblems,
+                        labels: prefs.medicalProblems,
+                        consent: false,
+                      );
+                      await ref.read(memberDashboardProvider.notifier).refresh();
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(memberFacingError(e))),
+                        );
+                      }
+                      return;
+                    }
+                    if (!context.mounted) return;
                     var agreed = false;
                     final cleared = await showCanvasSheet<bool>(
                       context: context,
@@ -2128,13 +2322,13 @@ class HealthSafetyScreen extends ConsumerWidget {
                           return CanvasSheetBody(
                             title: 'Check with your doctor',
                             children: [
-                              Text(
-                                "You ticked ${prefs.medicalProblems.first}. Please get your doctor's OK before training. Your plan avoids exercises that aren't safe for it.",
-                                style: const TextStyle(color: AppColors.muted, height: 1.35),
+                              const Text(
+                                kDoctorConsentCopy,
+                                style: TextStyle(color: AppColors.muted, height: 1.35),
                               ),
                               const SizedBox(height: 14),
                               PocketCheckRow(
-                                label: 'My doctor has cleared me to exercise.',
+                                label: kDoctorConsentTick,
                                 value: agreed,
                                 onChanged: (v) => setSheet(() => agreed = v),
                               ),
@@ -2155,27 +2349,106 @@ class HealthSafetyScreen extends ConsumerWidget {
                         },
                       ),
                     );
-                    if (cleared != true) return;
+                    if (cleared != true) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text(
+                              'Your plan is on medical hold until you tick your doctor\'s OK.',
+                            ),
+                          ),
+                        );
+                      }
+                      return;
+                    }
                     await ref.read(final9PrefsProvider.notifier).patch(
                           prefs.copyWith(medicalConsent: true),
                         );
                   }
                   final latest = ref.read(final9PrefsProvider).prefs;
+                  final repo = ref.read(pocketMemberRepositoryProvider);
+                  List<String> beforeInjuries = const [];
+                  List<String> beforeMedical = const [];
                   try {
-                    await ref.read(pocketMemberRepositoryProvider).memberApi.replaceMembersInjuries(
-                          injuryIds: latest.injuries
-                              .where((i) => i.trim().isNotEmpty && i != 'None')
-                              .toList(),
-                          labels: latest.injuries
-                              .where((i) => i.trim().isNotEmpty && i != 'None')
-                              .toList(),
+                    final inj = await repo.fetchInjuries();
+                    beforeInjuries = [
+                      for (final row in (inj['injuries'] is List ? inj['injuries'] as List : const []))
+                        if (row is Map) nestNameFromRow(row, 'injury_types'),
+                    ].where((s) => s.isNotEmpty).toList();
+                    final med = await repo.fetchMedical();
+                    beforeMedical = [
+                      for (final row in (med['medical'] is List ? med['medical'] as List : const []))
+                        if (row is Map) nestNameFromRow(row, 'medical_problems'),
+                    ].where((s) => s.isNotEmpty).toList();
+                    await repo.memberApi.replaceMembersInjuries(
+                      injuryIds: latest.injuries
+                          .where((i) => i.trim().isNotEmpty && i != 'None')
+                          .toList(),
+                      labels: latest.injuries
+                          .where((i) => i.trim().isNotEmpty && i != 'None')
+                          .toList(),
+                    );
+                    await repo.memberApi.replaceMembersMedical(
+                      medicalIds: latest.medicalProblems,
+                      labels: latest.medicalProblems,
+                      consent: latest.medicalConsent,
+                    );
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(memberFacingError(e))),
+                      );
+                    }
+                    return;
+                  }
+                  final afterInjuries = latest.injuries
+                      .where((i) => i.trim().isNotEmpty && i != 'None')
+                      .toList();
+                  final injuriesChanged =
+                      beforeInjuries.toSet().difference(afterInjuries.toSet()).isNotEmpty ||
+                          afterInjuries.toSet().difference(beforeInjuries.toSet()).isNotEmpty;
+                  var medicalMusclesChanged = false;
+                  try {
+                    final catalog = await repo.catalogApi.fetchMedical();
+                    final beforeRemoved =
+                        removedMusclesForMedical(beforeMedical, catalog);
+                    final afterRemoved =
+                        removedMusclesForMedical(latest.medicalProblems, catalog);
+                    medicalMusclesChanged = beforeRemoved
+                            .difference(afterRemoved)
+                            .isNotEmpty ||
+                        afterRemoved.difference(beforeRemoved).isNotEmpty;
+                  } catch (_) {
+                    medicalMusclesChanged =
+                        beforeMedical.toSet().difference(latest.medicalProblems.toSet()).isNotEmpty ||
+                            latest.medicalProblems
+                                .toSet()
+                                .difference(beforeMedical.toSet())
+                                .isNotEmpty;
+                  }
+                  final shouldRegen = injuriesChanged || medicalMusclesChanged;
+                  if (shouldRegen) {
+                    try {
+                      final body = await repo.buildGeneratePayloadFromServer(prefs: latest);
+                      await repo.generateAndVerifyPlan(body);
+                      await ref.read(memberDashboardProvider.notifier).refresh();
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              memberFacingError(
+                                e,
+                                'Health saved. The current plan was kept because a new plan could not be built.',
+                              ),
+                            ),
+                          ),
                         );
-                    await ref.read(pocketMemberRepositoryProvider).memberApi.replaceMembersMedical(
-                          medicalIds: latest.medicalProblems,
-                          labels: latest.medicalProblems,
-                          consent: latest.medicalConsent,
-                        );
-                  } catch (_) {}
+                      }
+                    }
+                  } else {
+                    await ref.read(memberDashboardProvider.notifier).refresh();
+                  }
                   if (context.mounted) context.pop();
                 },
               ),
@@ -2221,16 +2494,60 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
           saved.getStringList('pocket_saved_equipment') ?? const <String>[];
 
       final place = await _resolvePlaceForGate(repo);
-      if (place != 'none' && equipmentIds.isEmpty) {
+      final profile = await repo.fetchProfile();
+      final nested = profile['member'] ?? profile['profile'] ?? profile;
+      final experience = nested is Map
+          ? '${nested['experience_level'] ?? nested['experience'] ?? 'intermediate'}'
+          : 'intermediate';
+      var liveIds = equipmentIds;
+      try {
+        final live = await repo.fetchEquipment();
+        final rows = live['equipment'];
+        if (rows is List) {
+          final fetched = [
+            for (final row in rows.whereType<Map>())
+              '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+          ].where((id) => id.trim().isNotEmpty).toList();
+          // Nest list is source of truth after a successful save.
+          // Keep local ticks if Nest is still empty on first generate.
+          if (fetched.isNotEmpty || equipmentIds.isEmpty) {
+            liveIds = fetched;
+          }
+        }
+      } catch (_) {}
+      final hasStrength =
+          place != 'none' && equipmentListHasStrength(liveIds);
+      Map<String, dynamic>? custom;
+      if (prefs.planType == 'custom') {
+        custom = await repo.loadActiveCustomPlan();
+      }
+      final minDuration = prefs.planType == 'custom'
+          ? minCustomDurationMinutes(
+              goal: prefs.goal,
+              experience: experience,
+              trainPlace: place,
+              hasStrengthEquipment: hasStrength,
+              dayMuscleCodes: customDayMuscleCodes(custom),
+              minima:
+                  ref.read(catalogOptionsProvider).value?.durationMinima ?? const {},
+            )
+          : sessionMinimumMinutes(
+              goal: prefs.goal,
+              experience: experience,
+              trainPlace: place,
+              hasStrengthEquipment: hasStrength,
+              minima:
+                  ref.read(catalogOptionsProvider).value?.durationMinima ?? const {},
+            );
+      if (prefs.sessionMinutes < minDuration) {
         throw ApiFailure(
-          'Select at least one piece of equipment for your training place before generating a plan.',
+          'Session duration must be at least $minDuration minutes.',
           endpoint: '/plans/generate',
           statusCode: 400,
         );
       }
 
       if (prefs.planType == 'custom') {
-        final custom = await repo.loadActiveCustomPlan();
         if (!customPlanIsDesigned(custom)) {
           if (mounted) {
             setState(() {
@@ -2253,7 +2570,7 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
 
       await repo.syncPlanPrefsToNest(
         prefs: prefs,
-        equipmentItemIds: place == 'none' ? null : equipmentIds,
+        equipmentItemIds: place == 'none' ? const <String>[] : liveIds,
       );
       final body = await repo.buildGeneratePayloadFromServer(prefs: prefs);
       await repo.generateAndVerifyPlan(body).timeout(
@@ -2518,11 +2835,15 @@ class ExercisesChangedScreen extends StatelessWidget {
                 borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
               child: CanvasSheetBody(
-                title: '2 exercises changed',
+                title: 'Exercises updated',
                 children: [
-                  const Text(
-                    'Removed equipment changed only the exercises that needed it. Everything else in your plan stays the same.',
-                    style: TextStyle(color: AppColors.muted, height: 1.35),
+                  Text(
+                    () {
+                      final extra = GoRouterState.of(context).extra;
+                      final n = extra is int ? extra : 0;
+                      return '$n exercises changed. Removed equipment changed only the exercises that needed it. Everything else in your plan stays the same.';
+                    }(),
+                    style: const TextStyle(color: AppColors.muted, height: 1.35),
                   ),
                   const SizedBox(height: 10),
                   Container(

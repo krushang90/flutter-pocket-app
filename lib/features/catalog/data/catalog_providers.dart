@@ -25,6 +25,13 @@ final helpCatalogProvider =
   HelpCatalogNotifier.new,
 );
 
+final bodyMapCatalogProvider =
+    FutureProvider<List<Map<String, dynamic>>>((ref) async {
+  final repo = ref.read(catalogRepositoryProvider);
+  if (!repo.apiConfigured) return const [];
+  return repo.fetchBodyMap();
+});
+
 class CatalogOptionsNotifier extends AsyncNotifier<CatalogOptions> {
   @override
   Future<CatalogOptions> build() => _load();
@@ -105,6 +112,18 @@ class ProfileCatalogLists {
   final List<String> medical;
   final bool apiConfigured;
 }
+
+final catalogContentProvider =
+    FutureProvider<Map<String, String>>((ref) async {
+  final repo = ref.read(catalogRepositoryProvider);
+  if (!repo.apiConfigured) return const {};
+  try {
+    final payload = await repo.fetchContentMap();
+    return payload;
+  } catch (_) {
+    return const {};
+  }
+});
 
 final profileCatalogProvider =
     AsyncNotifierProvider<ProfileCatalogNotifier, ProfileCatalogLists>(

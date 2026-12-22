@@ -17,6 +17,7 @@ import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
 import '../data/final9_prefs_store.dart';
 import '../data/home_profile_options.dart';
+import '../data/medical_copy.dart';
 
 class PlanSetupScreen extends ConsumerStatefulWidget {
   const PlanSetupScreen({super.key});
@@ -27,7 +28,6 @@ class PlanSetupScreen extends ConsumerStatefulWidget {
 
 class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   int _days = 5;
-  var _ticked = 0;
   var _showDays = false;
   var _daysPad = false;
   var _daysSheet = false;
@@ -44,12 +44,13 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       ref.read(profileCatalogProvider.notifier).refresh();
       ref.read(catalogOptionsProvider.notifier).refresh();
       ref.read(goalOptionsProvider.notifier).refresh();
+      ref.read(memberDashboardProvider.notifier).refresh();
+      ref.read(equipmentListProvider.notifier).refresh();
     });
     SharedPreferences.getInstance().then((prefs) {
       if (!mounted) return;
       setState(() {
         _days = prefs.getInt('pocket_days_per_week') ?? 5;
-        _ticked = prefs.getStringList('pocket_saved_equipment')?.length ?? 0;
       });
     });
   }
@@ -72,9 +73,15 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             ? 'Advanced'
             : 'Intermediate';
     final goal = normalizeProfileGoal(prefs.goal);
-    final medical = prefs.medicalProblems.isEmpty
-        ? 'None of these'
-        : prefs.medicalProblems.first;
+    final healthBits = [
+      ...prefs.injuries.where((i) => i != 'None' && i.trim().isNotEmpty),
+      ...prefs.medicalProblems.where((m) => m.trim().isNotEmpty),
+    ];
+    final medical = healthBits.isEmpty ? 'None of these' : healthBits.join(', ');
+    final nestEquipment = ref.watch(equipmentListProvider).value ?? const [];
+    final ticked = nestEquipment
+        .where((row) => row['selected'] == true)
+        .length;
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -129,7 +136,26 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
               )
             else ...[
             Text(
-              '$level\n120 workout days · Advanced at 391',
+              () {
+                final runtimeRoot =
+                    ref.watch(memberDashboardProvider).value?.runtime ?? {};
+                final runtime = runtimeRoot['runtime'] is Map
+                    ? Map<String, dynamic>.from(runtimeRoot['runtime'] as Map)
+                    : runtimeRoot;
+                final done = runtime['workout_days_done'] ??
+                    nested['workout_days_done'] ??
+                    0;
+                final start = nested['experience_start_days'] ?? 0;
+                final total = (done is num ? done.toInt() : int.tryParse('$done') ?? 0) +
+                    (start is num ? start.toInt() : int.tryParse('$start') ?? 0);
+                final options = ref.watch(catalogOptionsProvider).value;
+                final next = level == 'Beginner'
+                    ? 'Intermediate at ${options?.levelIntermediateAt ?? 65}'
+                    : level == 'Intermediate'
+                        ? 'Advanced at ${options?.levelAdvancedAt ?? 391}'
+                        : 'Advanced';
+                return '$level\n$total workout days · $next';
+              }(),
               style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w700, height: 1.35),
             ),
             const SizedBox(height: 16),
@@ -146,7 +172,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             ),
             _LinkRow(
               title: 'Equipment · Accessories · Cardio',
-              value: '$_ticked ticked ›',
+              value: '$ticked ticked ›',
               onTap: () => context.push('/app/equipment'),
             ),
             const SizedBox(height: 12),
@@ -276,10 +302,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                           child: PocketPill(
                             label: item.label,
                             selected: prefs.planType == item.value,
-                            onTap: () =>
-                                ref.read(final9PrefsProvider.notifier).patch(
-                                      prefs.copyWith(planType: item.value),
-                                    ),
+                            onTap: () => _setPlanType(item.value),
                           ),
                         ),
                       ),
@@ -349,6 +372,12 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                   trainPlace:
                       '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
                   presets: optionsAsync.value?.sessionMinutes ?? const [],
+                  minima: optionsAsync.value?.durationMinima ?? const {},
+                  hasStrengthEquipment: equipmentListHasStrength([
+                    for (final row
+                        in ref.watch(equipmentListProvider).value ?? const [])
+                      '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+                  ]),
                 );
                 if (optionsAsync.isLoading && chips.isEmpty) {
                   return const Padding(
@@ -409,7 +438,18 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             ),
             _CheckToggle(
               title: 'Include Pro Workout',
-              subtitle: 'stretches at the end',
+              subtitle: () {
+                final dash = ref.watch(memberDashboardProvider).value;
+                final count = (dash?.exercises ?? const <Map<String, dynamic>>[])
+                    .where((raw) {
+                      final block =
+                          '${raw['block'] ?? raw['category'] ?? ''}'.toLowerCase();
+                      return block.contains('pro');
+                    })
+                    .length;
+                final n = count > 0 ? count : 4;
+                return '$n stretches · 30 s a place';
+              }(),
               value: prefs.proWorkoutEnabled,
               onChanged: (v) => ref.read(final9PrefsProvider.notifier).patch(
                     prefs.copyWith(proWorkoutEnabled: v),
@@ -437,14 +477,64 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     );
   }
 
+  bool _isUpperLower(String planType) =>
+      planType == 'upper_body' || planType == 'lower_body';
+
+  Future<bool> _offerFatLossFullBody() async {
+    if (!mounted) return false;
+    final choice = await showCanvasSheet<bool>(
+      context: context,
+      child: CanvasSheetBody(
+        title: 'Fat Loss uses Full Body only',
+        children: [
+          const Text(
+            'Fat Loss does not use Upper Body or Lower Body. Switch to Full Body?',
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          PocketPrimaryButton(
+            label: 'Switch to Full Body',
+            onPressed: () => Navigator.pop(context, true),
+          ),
+          const SizedBox(height: 8),
+          PocketGhostButton(
+            label: 'Keep current plan',
+            onPressed: () => Navigator.pop(context, false),
+          ),
+        ],
+      ),
+    );
+    return choice == true;
+  }
+
   Future<void> _setGoal(String code) async {
     final prefs = ref.read(final9PrefsProvider).prefs;
     final normalized = normalizeProfileGoal(code);
+    var planType = prefs.planType;
+    if (normalized == 'fat_loss' && _isUpperLower(planType)) {
+      final switchFull = await _offerFatLossFullBody();
+      if (!switchFull) return;
+      planType = 'full_body';
+    }
     await ref.read(final9PrefsProvider.notifier).patch(
           prefs.copyWith(
             goal: goalLabelFromApi(normalized),
-            planType: normalized == 'fat_loss' ? 'full_body' : prefs.planType,
+            planType: planType,
           ),
+        );
+  }
+
+  Future<void> _setPlanType(String planType) async {
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    var next = planType;
+    if (normalizeProfileGoal(prefs.goal) == 'fat_loss' &&
+        _isUpperLower(planType)) {
+      final switchFull = await _offerFatLossFullBody();
+      if (!switchFull) return;
+      next = 'full_body';
+    }
+    await ref.read(final9PrefsProvider.notifier).patch(
+          prefs.copyWith(planType: next),
         );
   }
 
@@ -565,11 +655,40 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
 
   Future<void> _save(BuildContext context) async {
     final prefs = ref.read(final9PrefsProvider).prefs;
+    if (medicalListHasOther(prefs.medicalProblems)) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(kMedicalOtherStop)),
+      );
+      return;
+    }
+    if (prefs.medicalProblems.isNotEmpty && !prefs.medicalConsent) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(kDoctorConsentCopy)),
+      );
+      context.push('/app/health-safety');
+      return;
+    }
+    if (normalizeProfileGoal(prefs.goal) == 'fat_loss' &&
+        _isUpperLower(prefs.planType)) {
+      if (!context.mounted) return;
+      final switchFull = await _offerFatLossFullBody();
+      if (!switchFull || !context.mounted) return;
+      await ref.read(final9PrefsProvider.notifier).patch(
+            prefs.copyWith(planType: 'full_body'),
+          );
+      if (!context.mounted) return;
+    }
     final saved = await SharedPreferences.getInstance();
     final equipmentIds =
         saved.getStringList('pocket_saved_equipment') ?? const <String>[];
+    final liveEquipment = ref.read(equipmentListProvider).value ?? const [];
+    final liveIds = [
+      for (final row in liveEquipment)
+        '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+    ];
 
-    // Gym/home need at least one piece of gear (Nest Rule 23 / fb59157).
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
     final nested = memberProfileMap(profile);
     final place =
@@ -577,39 +696,49 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             .trim();
     final nestPlace =
         place == 'home' || place == 'none' || place == 'gym' ? place : 'gym';
-    if (nestPlace != 'none' && equipmentIds.isEmpty) {
+    final experience =
+        '${nested['experience_level'] ?? nested['experience'] ?? 'intermediate'}';
+    final hasStrength = nestPlace != 'none' &&
+        equipmentListHasStrength(
+          liveIds.any((id) => id.trim().isNotEmpty) ? liveIds : equipmentIds,
+        );
+    Map<String, dynamic>? customPlan;
+    if (prefs.planType == 'custom') {
+      customPlan =
+          await ref.read(pocketMemberRepositoryProvider).loadActiveCustomPlan();
+    }
+    final minDuration = prefs.planType == 'custom'
+        ? minCustomDurationMinutes(
+            goal: prefs.goal,
+            experience: experience,
+            trainPlace: nestPlace,
+            hasStrengthEquipment: hasStrength,
+            dayMuscleCodes: customDayMuscleCodes(customPlan),
+            minima:
+                ref.read(catalogOptionsProvider).value?.durationMinima ?? const {},
+          )
+        : sessionMinimumMinutes(
+            goal: prefs.goal,
+            experience: experience,
+            trainPlace: nestPlace,
+            hasStrengthEquipment: hasStrength,
+            minima:
+                ref.read(catalogOptionsProvider).value?.durationMinima ?? const {},
+          );
+    if (prefs.sessionMinutes < minDuration) {
       if (!context.mounted) return;
-      final goEquip = await showCanvasSheet<bool>(
-        context: context,
-        child: CanvasSheetBody(
-          title: 'Select equipment first',
-          children: [
-            const Text(
-              'Select at least one piece of equipment for your training place before generating a plan.',
-              style: TextStyle(color: AppColors.muted, height: 1.35),
-            ),
-            const SizedBox(height: 14),
-            PocketPrimaryButton(
-              label: 'My Equipment',
-              onPressed: () => Navigator.pop(context, true),
-            ),
-            const SizedBox(height: 8),
-            PocketGhostButton(
-              label: 'Cancel',
-              onPressed: () => Navigator.pop(context, false),
-            ),
-          ],
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Session duration must be at least $minDuration minutes.',
+          ),
         ),
       );
-      if (goEquip == true && context.mounted) {
-        context.push('/app/equipment');
-      }
       return;
     }
 
     if (prefs.planType == 'custom') {
-      final custom =
-          await ref.read(pocketMemberRepositoryProvider).loadActiveCustomPlan();
+      final custom = customPlan;
       if (!customPlanIsDesigned(custom)) {
         if (!context.mounted) return;
         final goDesign = await showCanvasSheet<bool>(

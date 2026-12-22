@@ -120,6 +120,29 @@ void main() {
     }), isTrue);
   });
 
+  test('custom consent maps Nest consent and keeps biceps codes', () {
+    expect(
+      customPlanIsGenerateReady({
+        'consent': true,
+        'custom_days': [
+          {'day_no': 1, 'muscle_codes': ['chest']},
+          {'day_no': 2, 'muscle_codes': ['legs']},
+          {'day_no': 3, 'muscle_codes': ['back']},
+        ],
+      }),
+      isTrue,
+    );
+    expect(muscleLabelToCode('Biceps'), 'biceps');
+    expect(muscleLabelToCode('Triceps'), 'triceps');
+    expect(muscleLabelToCode('Forearms'), 'forearms');
+    expect(customShouldersForbidden(['shoulders', 'back']), isTrue);
+    expect(customShouldersForbidden(['shoulders', 'abs']), isFalse);
+    expect(
+      normalizeCustomPlanMap({'consent': true})['custom_consent'],
+      isTrue,
+    );
+  });
+
   test('buildPlanVerifyPayload never empty and prefers plan id', () {
     final body = buildPlanVerifyPayload({
       'plan': {'id': 'plan-123', 'title': 'Week 1'},

@@ -65,7 +65,8 @@ Map<String, dynamic> buildPlanGeneratePayload({
     }
     final area = '${customPlan['custom_area'] ?? 'full_body'}'.trim();
     if (area.isNotEmpty) body['custom_area'] = area;
-    body['custom_consent'] = customPlan['custom_consent'] == true;
+    body['custom_consent'] =
+        customPlan['custom_consent'] == true || customPlan['consent'] == true;
   }
 
   // Nest GeneratePlanDto is forbidNonWhitelisted — only allowed keys above.
@@ -98,7 +99,11 @@ const kCustomMuscleLabels = <String>[
   'Abs',
   'Biceps',
   'Triceps',
+  'Forearms',
 ];
+
+const _kBackFamily = {'back', 'lats', 'traps_neck', 'lower_back'};
+const _kArmFamily = {'arms', 'biceps', 'triceps', 'forearms'};
 
 /// Map Custom Setup UI labels → Nest muscle_codes.
 String muscleLabelToCode(String label) {
@@ -110,18 +115,26 @@ String muscleLabelToCode(String label) {
     case 'shoulders':
       return 'shoulders';
     case 'legs':
-    case 'glutes':
-    case 'quads':
-    case 'hamstrings':
-    case 'calves':
       return 'legs';
+    case 'glutes':
+      return 'glutes';
+    case 'quads':
+      return 'quads';
+    case 'hamstrings':
+      return 'hamstrings';
+    case 'calves':
+      return 'calves';
     case 'abs':
-    case 'obliques':
       return 'abs';
+    case 'obliques':
+      return 'obliques';
     case 'biceps':
+      return 'biceps';
     case 'triceps':
-    case 'arms':
+      return 'triceps';
     case 'forearms':
+      return 'forearms';
+    case 'arms':
       return 'arms';
     default:
       return label.trim().toLowerCase().replaceAll(' ', '_');
@@ -140,18 +153,43 @@ String muscleCodeToLabel(String code) {
       return 'Legs';
     case 'abs':
       return 'Abs';
-    case 'arms':
+    case 'biceps':
       return 'Biceps';
+    case 'triceps':
+      return 'Triceps';
+    case 'forearms':
+      return 'Forearms';
+    case 'arms':
+      return 'Arms';
     default:
       if (code.isEmpty) return 'Abs';
       return '${code[0].toUpperCase()}${code.substring(1)}';
   }
 }
 
+bool customShouldersForbidden(Iterable<String> codes) {
+  final set = {for (final c in codes) c.trim().toLowerCase()};
+  if (!set.contains('shoulders')) return false;
+  return set.any((c) => _kBackFamily.contains(c) || _kArmFamily.contains(c));
+}
+
+bool customPickConflictsShoulders(String code, Iterable<String> current) {
+  final next = [...current.map((c) => c.trim().toLowerCase()), code.trim().toLowerCase()];
+  return customShouldersForbidden(next);
+}
+
+Map<String, dynamic> normalizeCustomPlanMap(Map raw) {
+  final map = Map<String, dynamic>.from(raw);
+  if (map['custom_consent'] != true && map['consent'] == true) {
+    map['custom_consent'] = true;
+  }
+  return map;
+}
+
 /// True when a local custom plan can be sent to Nest generate.
 bool customPlanIsGenerateReady(Map<String, dynamic>? plan) {
   if (plan == null) return false;
-  if (plan['custom_consent'] != true) return false;
+  if (plan['custom_consent'] != true && plan['consent'] != true) return false;
   final days = plan['custom_days'];
   if (days is! List || days.length < 3 || days.length > 7) return false;
   for (final day in days) {

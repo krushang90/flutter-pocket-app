@@ -61,6 +61,7 @@ abstract final class ApiEndpoints {
   static const membersSettings = '/members/me/settings';
   static const membersFavourites = '/members/me/favourites';
   static const membersDontShow = '/members/me/dont-show';
+  static const membersDontShowNow = '/members/me/dont-show/now';
   static const membersReminders = '/members/me/reminders';
   static const membersCustomPlans = '/members/me/custom-plans';
   static const membersVoice = '/members/me/voice';

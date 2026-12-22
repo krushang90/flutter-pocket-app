@@ -229,9 +229,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
           return null;
         }
       }
-      return null;
-    } catch (_) {
-      return null;
+      rethrow;
     }
   }
 
@@ -520,11 +518,6 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     if (block == 'floor') {
       return 'Floor Work cannot be swapped.';
     }
-    if (!session.exerciseIds.contains(candidateId)) {
-      return 'Swap candidate not in today\'s plan';
-    }
-    if (candidateId == currentId) return 'Pick a different exercise';
-
     final remote = session.remoteSessionId;
     final sexId = session.sessionExerciseIdFor(currentId);
     if (remote != null && sexId != null) {
@@ -534,10 +527,26 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
               sexId,
               reason: reason,
             );
+        final today = await ref
+            .read(pocketMemberRepositoryProvider)
+            .fetchTodaySession();
+        final nest = _sessionFromNestPayload(
+          today,
+          startIndex: session.currentIndex,
+        );
+        if (nest != null) {
+          await _persist(nest);
+          state = state.copyWith(session: nest, clearRest: true);
+        }
+        return null;
       } on ApiFailure catch (e) {
         return e.message;
       }
     }
+    if (!session.exerciseIds.contains(candidateId)) {
+      return 'Swap candidate not in today\'s plan';
+    }
+    if (candidateId == currentId) return 'Pick a different exercise';
 
     final idx = session.currentIndex;
     final fromId = currentId;

@@ -15,11 +15,17 @@ class CatalogOptions {
     this.goals = const [],
     this.planTypes = const [],
     this.sessionMinutes = const [],
+    this.levelIntermediateAt = 65,
+    this.levelAdvancedAt = 391,
+    this.durationMinima = const {},
   });
 
   final List<CatalogChoice> goals;
   final List<CatalogChoice> planTypes;
   final List<int> sessionMinutes;
+  final int levelIntermediateAt;
+  final int levelAdvancedAt;
+  final Map<String, int> durationMinima;
 
   bool get isEmpty =>
       goals.isEmpty && planTypes.isEmpty && sessionMinutes.isEmpty;
@@ -61,7 +67,24 @@ class CatalogRepository {
       goals: _choicesFrom(raw['goals']),
       planTypes: _choicesFrom(raw['plan_types']),
       sessionMinutes: _intsFrom(raw['session_minutes']),
+      levelIntermediateAt: _positiveInt(raw['level_intermediate_at'], 65),
+      levelAdvancedAt: _positiveInt(raw['level_advanced_at'], 391),
+      durationMinima: _intMap(raw['duration_minima']),
     );
+  }
+
+  Future<List<Map<String, dynamic>>> fetchBodyMap() async {
+    if (!apiConfigured) return const [];
+    return _api.fetchBodyMap().then((payload) {
+      final items = payload['items'];
+      if (items is List) {
+        return [
+          for (final row in items.whereType<Map>())
+            Map<String, dynamic>.from(row),
+        ];
+      }
+      return const <Map<String, dynamic>>[];
+    });
   }
 
   /// Hard GET /catalog/goals — prefer [fetchOptions] when available.
@@ -86,6 +109,17 @@ class CatalogRepository {
     if (!apiConfigured) return const [];
     final rows = await _api.fetchHelp();
     return helpTopicsFromApiRows(rows);
+  }
+
+  Future<Map<String, String>> fetchContentMap() async {
+    if (!apiConfigured) return const {};
+    final payload = await _api.fetchContent();
+    final nested = payload['content'];
+    final map = nested is Map ? Map<String, dynamic>.from(nested) : payload;
+    return {
+      for (final e in map.entries)
+        if ('${e.value}'.trim().isNotEmpty) '${e.key}': '${e.value}'.trim(),
+    };
   }
 
   List<String> _labels(List<Map<String, dynamic>> rows) {
@@ -119,6 +153,22 @@ class CatalogRepository {
       final n = item is int ? item : int.tryParse('$item');
       if (n != null && n > 0) out.add(n);
     }
+    return out;
+  }
+
+  int _positiveInt(dynamic raw, int fallback) {
+    final n = raw is int ? raw : int.tryParse('$raw');
+    if (n != null && n > 0) return n;
+    return fallback;
+  }
+
+  Map<String, int> _intMap(dynamic raw) {
+    if (raw is! Map) return const {};
+    final out = <String, int>{};
+    raw.forEach((key, value) {
+      final n = value is int ? value : int.tryParse('$value');
+      if (n != null && n > 0) out[key.toString()] = n;
+    });
     return out;
   }
 }

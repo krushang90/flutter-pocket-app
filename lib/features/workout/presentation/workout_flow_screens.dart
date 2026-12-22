@@ -6,18 +6,66 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception_mapper.dart';
+import '../../catalog/data/catalog_providers.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
+import '../../plan_setup/data/medical_copy.dart';
+import 'package:in_app_review/in_app_review.dart';
 import '../domain/active_session.dart';
 import '../domain/exercise_view.dart';
 import 'exercise_demo_player.dart';
 import 'exercise_thumb.dart';
 import 'favourite_actions.dart';
 import 'workout_session_controller.dart';
+
+Future<void> offerDontShowAfterSkip(
+  WidgetRef ref,
+  BuildContext context,
+  String exerciseId,
+) async {
+  if (exerciseId.trim().isEmpty) return;
+  final ui = ref.read(pocketUiProvider);
+  final nextCount = (ui.skipCounts[exerciseId] ?? 0) + 1;
+  await ref.read(pocketUiProvider.notifier).patch(
+        ui.copyWith(skipCounts: {...ui.skipCounts, exerciseId: nextCount}),
+      );
+  if (nextCount < 3 || !context.mounted) return;
+  final hide = await showCanvasSheet<bool>(
+    context: context,
+    child: CanvasSheetBody(
+      title: "Don't show again?",
+      children: [
+        const Text(
+          'You skipped this exercise 3 times. Hide it from future plans? You can Show again later in Settings.',
+          style: TextStyle(color: AppColors.muted, height: 1.35),
+        ),
+        const SizedBox(height: 14),
+        PocketPrimaryButton(
+          label: "Don't show again",
+          onPressed: () => Navigator.pop(context, true),
+        ),
+        const SizedBox(height: 8),
+        PocketGhostButton(
+          label: 'Keep showing',
+          onPressed: () => Navigator.pop(context, false),
+        ),
+      ],
+    ),
+  );
+  if (hide == true) {
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    await ref.read(final9PrefsProvider.notifier).patch(
+          prefs.copyWith(
+            dontShowAgainIds: [...prefs.dontShowAgainIds, exerciseId],
+          ),
+        );
+  }
+}
 
 bool _isHold(Map<String, dynamic>? exercise) {
   if (exercise == null) return false;
@@ -182,6 +230,11 @@ List<int> _holdSeconds(
         exercise?['plan_sec_per_rep'],
   );
   if (fromPlan != null && fromPlan > 0) {
+    if (experience.toLowerCase().contains('inter') && setCount >= 3) {
+      return [
+        for (var i = 0; i < setCount; i++) i == setCount - 1 ? 60 : 45,
+      ];
+    }
     return List<int>.filled(setCount, fromPlan);
   }
   switch (experience) {
@@ -194,6 +247,11 @@ List<int> _holdSeconds(
     default:
       return List<int>.filled(setCount, 45);
   }
+}
+
+bool _showSafetyWarning(WidgetRef ref) {
+  final prefs = ref.read(final9PrefsProvider).prefs;
+  return prefs.safetyWarningEnabled || prefs.medicalProblems.isNotEmpty;
 }
 
 String _blockLabel(Map<String, dynamic>? exercise) {
@@ -355,9 +413,7 @@ class WorkoutMedicalScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final problems = ref.watch(final9PrefsProvider).prefs.medicalProblems;
-    final line = problems.any((p) => p.toLowerCase().contains('asthma'))
-        ? 'You have Asthma on your profile. Keep your inhaler close, warm up well and stop if you feel breathless.'
-        : 'You have ${problems.isEmpty ? 'a medical problem' : problems.first} on your profile. Warm up well and stop if you feel unwell.';
+    final line = medicalReminderLine(problems);
     return _SheetScaffold(
       title: "Today's workout",
       subtitle: _todayFocusSubtitle(ref),
@@ -367,13 +423,35 @@ class WorkoutMedicalScreen extends ConsumerWidget {
           Text(line, style: const TextStyle(color: AppColors.muted, height: 1.35)),
           const SizedBox(height: 14),
           PocketPrimaryButton(
-            label: "I'm ready",
+            label: 'OK',
             onPressed: () => context.pushReplacement('/app/workout-log'),
           ),
           const SizedBox(height: 8),
           PocketGhostButton(
-            label: 'Update my health info',
-            onPressed: () => context.push('/app/health-safety'),
+            label: "I've recovered, remove it",
+            onPressed: () async {
+              final prefs = ref.read(final9PrefsProvider).prefs;
+              try {
+                await ref
+                    .read(pocketMemberRepositoryProvider)
+                    .recoverMedicalProblems(prefs.medicalProblems);
+                await ref.read(final9PrefsProvider.notifier).patch(
+                      prefs.copyWith(
+                        medicalProblems: const [],
+                        medicalConsent: true,
+                      ),
+                    );
+                await ref.read(memberDashboardProvider.notifier).refresh();
+              } catch (e) {
+                if (context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text(memberFacingError(e))),
+                  );
+                }
+                return;
+              }
+              if (context.mounted) context.push('/app/health-safety');
+            },
           ),
         ],
       ),
@@ -392,7 +470,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
   var _openedHold = false;
   final _reps = <int, TextEditingController>{};
   final _kg = <int, TextEditingController>{};
-  var _restLeft = 45;
+  var _restLeft = 60;
   Timer? _rest;
 
   @override
@@ -417,7 +495,11 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
 
   void _startRest() {
     _rest?.cancel();
-    setState(() => _restLeft = 45);
+    final session = ref.read(workoutSessionProvider).session;
+    final current = session == null || session.currentId == null
+        ? null
+        : session.exercisesById[session.currentId];
+    setState(() => _restLeft = _restSetSeconds(current));
     _rest = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) return;
       if (_restLeft <= 0) {
@@ -451,9 +533,13 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
       confirmHalf = true;
     }
     try {
+      final skippedId =
+          ref.read(workoutSessionProvider).session?.currentId ?? '';
       final finished = await ref
           .read(workoutSessionProvider.notifier)
           .skipCurrent(confirmHalf: confirmHalf);
+      if (!mounted) return;
+      await offerDontShowAfterSkip(ref, context, skippedId);
       if (!mounted) return;
       context.pushReplacement(
         finished
@@ -466,9 +552,13 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
           e.message.toLowerCase().contains('half')) {
         final skip = await showWorkoutSkipSheet(context);
         if (skip != true || !mounted) return;
+        final skippedId =
+            ref.read(workoutSessionProvider).session?.currentId ?? '';
         final finished = await ref
             .read(workoutSessionProvider.notifier)
             .skipCurrent(confirmHalf: true);
+        if (!mounted) return;
+        await offerDontShowAfterSkip(ref, context, skippedId);
         if (!mounted) return;
         context.pushReplacement(
           finished
@@ -495,13 +585,6 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
     final title = exercise == null ? 'this exercise' : ExerciseView.fromMap(exercise).title;
     final reason = await showWorkoutSwapSheet(context, title);
     if (reason == null || !mounted) return;
-    final candidates = ref.read(workoutSessionProvider.notifier).swapCandidates();
-    if (candidates.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No swap candidates available.')),
-      );
-      return;
-    }
     if (reason == 'dont_like') {
       final prefs = ref.read(final9PrefsProvider).prefs;
       final current = ref.read(workoutSessionProvider).session?.currentId;
@@ -511,11 +594,10 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
             );
       }
     }
-    final id = '${candidates.first['_sessionId'] ?? ''}';
-    if (id.isEmpty) return;
+    final currentId = ref.read(workoutSessionProvider).session?.currentId ?? '';
     final err = await ref
         .read(workoutSessionProvider.notifier)
-        .swapCurrent(id, reason: reason);
+        .swapCurrent(currentId, reason: reason);
     if (!mounted) return;
     if (err != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
@@ -814,10 +896,11 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                     },
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Stop if you feel chest pain, dizziness or severe breathlessness, and seek medical help.',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
-                  ),
+                  if (_showSafetyWarning(ref))
+                    const Text(
+                      'Stop if you feel chest pain, dizziness or severe breathlessness, and seek medical help.',
+                      style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
+                    ),
                 ],
               ),
             ),
@@ -964,13 +1047,6 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
     final title = exercise == null ? 'this exercise' : ExerciseView.fromMap(exercise).title;
     final reason = await showWorkoutSwapSheet(context, title);
     if (reason == null || !mounted) return;
-    final candidates = ref.read(workoutSessionProvider.notifier).swapCandidates();
-    if (candidates.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No swap candidates available.')),
-      );
-      return;
-    }
     if (reason == 'dont_like') {
       final prefs = ref.read(final9PrefsProvider).prefs;
       final current = ref.read(workoutSessionProvider).session?.currentId;
@@ -980,11 +1056,10 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
             );
       }
     }
-    final id = '${candidates.first['_sessionId'] ?? ''}';
-    if (id.isEmpty) return;
+    final currentId = ref.read(workoutSessionProvider).session?.currentId ?? '';
     final err = await ref
         .read(workoutSessionProvider.notifier)
-        .swapCurrent(id, reason: reason);
+        .swapCurrent(currentId, reason: reason);
     if (!mounted) return;
     if (err != null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
@@ -1016,9 +1091,13 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
       confirmHalf = true;
     }
     try {
+      final skippedId =
+          ref.read(workoutSessionProvider).session?.currentId ?? '';
       final finished = await ref
           .read(workoutSessionProvider.notifier)
           .skipCurrent(confirmHalf: confirmHalf);
+      if (!mounted) return;
+      await offerDontShowAfterSkip(ref, context, skippedId);
       if (!mounted) return;
       context.pushReplacement(
         finished
@@ -1031,9 +1110,13 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
           e.message.toLowerCase().contains('half')) {
         final skip = await showWorkoutSkipSheet(context);
         if (skip != true || !mounted) return;
+        final skippedId =
+            ref.read(workoutSessionProvider).session?.currentId ?? '';
         final finished = await ref
             .read(workoutSessionProvider.notifier)
             .skipCurrent(confirmHalf: true);
+        if (!mounted) return;
+        await offerDontShowAfterSkip(ref, context, skippedId);
         if (!mounted) return;
         context.pushReplacement(
           finished
@@ -1414,10 +1497,11 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                     },
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Stop if you feel chest pain, dizziness or severe breathlessness, and seek medical help.',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12),
-                  ),
+                  if (_showSafetyWarning(ref))
+                    const Text(
+                      'Stop if you feel chest pain, dizziness or severe breathlessness, and seek medical help.',
+                      style: TextStyle(color: AppColors.muted, fontSize: 12),
+                    ),
                 ],
               ),
             ),
@@ -1965,9 +2049,15 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
                 style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
               ),
               const SizedBox(height: 6),
-              const Text(
-                "Stretches for today's muscles help recovery and flexibility.",
-                style: TextStyle(color: AppColors.muted, fontSize: 12),
+              Text(
+                () {
+                  final focus = _todayFocusSubtitle(ref);
+                  if (focus.isEmpty || focus == 'Rest day') {
+                    return "Stretches for today's muscles help recovery and flexibility.";
+                  }
+                  return '$focus stretches help recovery and flexibility.';
+                }(),
+                style: const TextStyle(color: AppColors.muted, fontSize: 12),
               ),
               const Spacer(),
               PocketPrimaryButton(
@@ -2405,83 +2495,45 @@ class WorkoutRatingScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkoutRatingScreenState extends ConsumerState<WorkoutRatingScreen> {
-  int _stars = 0;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _requestStoreRating());
+  }
+
+  Future<void> _requestStoreRating() async {
+    final ui = ref.read(pocketUiProvider);
+    final year = DateTime.now().year;
+    await ref.read(pocketUiProvider.notifier).patch(
+          ui.copyWith(
+            ratingYear: year,
+            ratingCountYear:
+                (ui.ratingYear == year ? ui.ratingCountYear : 0) + 1,
+          ),
+        );
+    try {
+      final review = InAppReview.instance;
+      if (await review.isAvailable()) {
+        await review.requestReview();
+      } else {
+        await review.openStoreListing();
+      }
+    } catch (_) {}
+    if (mounted) context.go('/app/home');
+  }
 
   @override
   Widget build(BuildContext context) {
     return _SheetScaffold(
       title: 'Workout done!',
       subtitle: _todayFocusSubtitle(ref),
-      sheet: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const SizedBox(height: 12),
-          Container(
-            width: 64,
-            height: 64,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: AppColors.card,
-              shape: BoxShape.circle,
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Image.asset('assets/images/pocket-logo.png', height: 36),
-          ),
-          const SizedBox(height: 12),
-          const Text(
-            'Enjoying Pocket?',
-            style: TextStyle(
-              color: AppColors.navy,
-              fontWeight: FontWeight.w800,
-              fontSize: 22,
-            ),
-          ),
-          const SizedBox(height: 8),
-          const Text(
-            'Tap a star to rate it on the store. You can also write a review.',
-            textAlign: TextAlign.center,
-            style: TextStyle(color: AppColors.muted, height: 1.35),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              for (var i = 1; i <= 5; i++)
-                IconButton(
-                  onPressed: () => setState(() => _stars = i),
-                  icon: Icon(
-                    i <= _stars ? Icons.star : Icons.star_border,
-                    color: i <= _stars ? AppColors.orange : AppColors.calendarRest,
-                  ),
-                ),
-            ],
-          ),
-          TextButton(
-            onPressed: () async {
-              final ui = ref.read(pocketUiProvider);
-              final year = DateTime.now().year;
-              await ref.read(pocketUiProvider.notifier).patch(
-                    ui.copyWith(
-                      ratingYear: year,
-                      ratingCountYear:
-                          (ui.ratingYear == year ? ui.ratingCountYear : 0) + 1,
-                    ),
-                  );
-              if (context.mounted) context.go('/app/home');
-            },
-            child: const Text(
-              'Not now',
-              style: TextStyle(
-                color: AppColors.orange,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ),
-          const Text(
-            'Pocket asks after your 10th counted workout, then every 60 more. We never see your stars.',
-            style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
-          ),
-        ],
+      sheet: const Padding(
+        padding: EdgeInsets.only(top: 12),
+        child: Text(
+          'Pocket asks the store for a rating after your 10th counted workout, then every 60 more.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: AppColors.muted, height: 1.35),
+        ),
       ),
     );
   }
@@ -2552,6 +2604,35 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
                       const SizedBox(width: 8),
                       Expanded(child: _figure('Back', back: true)),
                     ],
+                  ),
+                  const SizedBox(height: 10),
+                  Builder(
+                    builder: (context) {
+                      final regions =
+                          ref.watch(bodyMapCatalogProvider).value ?? const [];
+                      if (regions.isEmpty) return const SizedBox.shrink();
+                      final front = [
+                        for (final row in regions)
+                          if ('${row['view_side']}' != 'back')
+                            '${row['name'] ?? row['code'] ?? ''}',
+                      ].where((s) => s.trim().isNotEmpty).join(', ');
+                      final back = [
+                        for (final row in regions)
+                          if ('${row['view_side']}' == 'back')
+                            '${row['name'] ?? row['code'] ?? ''}',
+                      ].where((s) => s.trim().isNotEmpty).join(', ');
+                      return Text(
+                        [
+                          if (front.isNotEmpty) 'Front: $front',
+                          if (back.isNotEmpty) 'Back: $back',
+                        ].join('\n'),
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12,
+                          height: 1.35,
+                        ),
+                      );
+                    },
                   ),
                   const SizedBox(height: 12),
                   if (muscle != null && muscle.trim().isNotEmpty)

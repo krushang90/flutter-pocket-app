@@ -61,6 +61,23 @@ void main() {
     expect(days[5]['day_index'], 6);
   });
 
+  test('archived-plan session does not match the new active plan', () {
+    expect(
+      sessionMatchesActivePlan(
+        {'id': 's1', 'plan_id': 'old-plan'},
+        'new-plan',
+      ),
+      isFalse,
+    );
+    expect(
+      sessionMatchesActivePlan(
+        {'id': 's2', 'plan_id': 'new-plan'},
+        'new-plan',
+      ),
+      isTrue,
+    );
+  });
+
   test('ExerciseView prefers Nest image_url over local asset', () {
     final view = ExerciseView.fromMap({
       'name': 'Bench Press',

@@ -9,6 +9,7 @@ import '../../auth/domain/auth_models.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
+import '../../plan_setup/data/home_profile_options.dart';
 
 class PlanReadyScreen extends ConsumerStatefulWidget {
   const PlanReadyScreen({super.key});
@@ -120,19 +121,18 @@ class _PlanReadyScreenState extends ConsumerState<PlanReadyScreen> {
   }
 
   String _summary(Final9Prefs prefs) {
-    final goal = prefs.goal.toLowerCase().contains('fat')
-        ? 'Fat Loss'
-        : prefs.goal.toLowerCase().contains('muscle')
-            ? 'Muscle Building'
-            : 'Stay Fit';
+    final nested = memberProfileMap(
+      ref.read(memberDashboardProvider).value?.profile ?? {},
+    );
+    final goal = goalLabelFromApi(
+      '${nested['goal'] ?? prefs.goal}',
+    );
     final area = switch (prefs.planType) {
       'upper_body' => 'Upper Body',
       'lower_body' => 'Lower Body',
       'custom' => 'Custom',
       _ => 'Full Body',
     };
-    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = memberProfileMap(profile);
     final experience =
         '${nested['experience_level'] ?? nested['experience'] ?? ''}'.toLowerCase();
     final level = experience.contains('begin')

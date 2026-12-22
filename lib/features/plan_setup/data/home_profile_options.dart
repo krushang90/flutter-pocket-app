@@ -41,7 +41,7 @@ String goalLabelFromApi(String? code) {
     case 'fat_loss':
       return 'Fat Loss';
     case 'muscle_building':
-      return 'Muscle Building';
+      return 'Muscle Bldg.';
     case 'stay_fit':
     default:
       return 'Stay Fit';

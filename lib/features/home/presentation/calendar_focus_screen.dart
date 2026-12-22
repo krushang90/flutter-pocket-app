@@ -78,16 +78,41 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
                     style: const TextStyle(color: AppColors.muted),
                   ),
                   const SizedBox(height: 12),
-                  const Row(
-                    children: [
-                      Expanded(child: _Total(label: 'Workouts', value: '4')),
-                      SizedBox(width: 6),
-                      Expanded(child: _Total(label: 'Partly done', value: '1')),
-                      SizedBox(width: 6),
-                      Expanded(child: _Total(label: 'Rest', value: '5')),
-                      SizedBox(width: 6),
-                      Expanded(child: _Total(label: 'Absent', value: '0')),
-                    ],
+                  Builder(
+                    builder: (context) {
+                      final dash = ref.watch(memberDashboardProvider).value;
+                      final rows = dash?.calendarDays ?? const <Map<String, dynamic>>[];
+                      var workouts = 0, partly = 0, rest = 0, absent = 0;
+                      for (final row in rows) {
+                        final date = DateTime.tryParse('${row['date']}');
+                        if (date == null ||
+                            date.year != _month.year ||
+                            date.month != _month.month) {
+                          continue;
+                        }
+                        switch ('${row['status']}') {
+                          case 'workout':
+                            workouts++;
+                          case 'partly':
+                            partly++;
+                          case 'absent':
+                            absent++;
+                          case 'rest':
+                            rest++;
+                        }
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: _Total(label: 'Workouts', value: '$workouts')),
+                          const SizedBox(width: 6),
+                          Expanded(child: _Total(label: 'Partly done', value: '$partly')),
+                          const SizedBox(width: 6),
+                          Expanded(child: _Total(label: 'Rest', value: '$rest')),
+                          const SizedBox(width: 6),
+                          Expanded(child: _Total(label: 'Absent', value: '$absent')),
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 12),
                   const CanvasWeekdayRow(),
@@ -107,9 +132,10 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
                       final selected = day == _selected;
                       final now = DateTime.now();
                       final date = DateTime(_month.year, _month.month, day);
-                      final weekDays =
-                          ref.watch(memberDashboardProvider).value?.weekDays ??
-                              const <Map<String, dynamic>>[];
+                      final dash = ref.watch(memberDashboardProvider).value;
+                      final weekDays = (dash?.calendarDays.isNotEmpty == true)
+                          ? dash!.calendarDays
+                          : (dash?.weekDays ?? const <Map<String, dynamic>>[]);
                       final iso =
                           '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
                       Map<String, dynamic>? hit;
@@ -117,7 +143,7 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
                         if ('${row['date']}' == iso) hit = row;
                       }
                       final status = hit == null
-                          ? canvasDayStatus(date, today: now)
+                          ? CanvasDayStatus.upcoming
                           : canvasDayStatusFromApi('${hit['status']}');
                       return GestureDetector(
                         onTap: () => setState(() => _selected = day),
@@ -145,7 +171,24 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '$_selected ${_monthName(_month.month)} · Workout done',
+                          () {
+                            final dash = ref.watch(memberDashboardProvider).value;
+                            final iso =
+                                '${_month.year.toString().padLeft(4, '0')}-${_month.month.toString().padLeft(2, '0')}-${_selected.toString().padLeft(2, '0')}';
+                            Map<String, dynamic>? hit;
+                            for (final row in dash?.calendarDays ?? const <Map<String, dynamic>>[]) {
+                              if ('${row['date']}' == iso) hit = row;
+                            }
+                            final status = '${hit?['status'] ?? ''}';
+                            final label = switch (status) {
+                              'workout' => 'Workout done',
+                              'partly' => 'Partly done',
+                              'rest' => 'Rest day',
+                              'absent' => 'Absent',
+                              _ => 'Plan day',
+                            };
+                            return '$_selected ${_monthName(_month.month)} · $label';
+                          }(),
                           style: const TextStyle(
                             color: AppColors.navy,
                             fontWeight: FontWeight.w800,
@@ -157,12 +200,30 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
                             final dash = ref.watch(memberDashboardProvider).value;
                             final days = dash?.planDays ?? const <Map<String, dynamic>>[];
                             if (days.isEmpty) return 'No plan day for this date yet.';
-                            final idx = ((_selected - 1) % days.length).clamp(0, days.length - 1);
+                            final weekday = DateTime(_month.year, _month.month, _selected).weekday;
+                            var idx = days.indexWhere(
+                              (d) =>
+                                  (d['day_index'] is num
+                                      ? (d['day_index'] as num).toInt()
+                                      : 0) ==
+                                  weekday,
+                            );
+                            if (idx < 0) {
+                              idx = (weekday - 1).clamp(0, days.length - 1);
+                            }
                             final day = days[idx];
                             final focus = planDayFocus(day, fallback: 'Plan day');
                             final ex = day['exercises'];
                             final count = ex is List ? ex.length : 0;
-                            return 'Day ${idx + 1} · $focus · $count exercises';
+                            final iso =
+                                '${_month.year.toString().padLeft(4, '0')}-${_month.month.toString().padLeft(2, '0')}-${_selected.toString().padLeft(2, '0')}';
+                            Map<String, dynamic>? hit;
+                            for (final row in dash?.calendarDays ?? const <Map<String, dynamic>>[]) {
+                              if ('${row['date']}' == iso) hit = row;
+                            }
+                            final minutes = hit?['minutes'] ?? 0;
+                            final kcal = hit?['kcal'] ?? 0;
+                            return 'Day ${day['day_index'] ?? weekday} · $focus · $count exercises · $minutes min · ≈ $kcal kcal';
                           }(),
                           style: const TextStyle(color: AppColors.muted, height: 1.35),
                         ),

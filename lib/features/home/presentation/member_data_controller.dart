@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/storage/pocket_ui_store.dart';
+import '../../plan_setup/data/final9_prefs_store.dart';
 import '../data/pocket_member_repository.dart';
 
 class MemberDashboard {
@@ -18,8 +19,10 @@ class MemberDashboard {
     this.content = const {},
     this.todaySession,
     this.hasActivePlan = false,
+    this.activePlan = const {},
     this.today = const {},
     this.weekDays = const [],
+    this.calendarDays = const [],
     this.isRestDay = false,
     this.canStartWorkout = false,
     this.welcomeBack = false,
@@ -39,8 +42,10 @@ class MemberDashboard {
   final Map<String, String> content;
   final Map<String, dynamic>? todaySession;
   final bool hasActivePlan;
+  final Map<String, dynamic> activePlan;
   final Map<String, dynamic> today;
   final List<Map<String, dynamic>> weekDays;
+  final List<Map<String, dynamic>> calendarDays;
   final bool isRestDay;
   final bool canStartWorkout;
   final bool welcomeBack;
@@ -87,6 +92,7 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
       soft404(repo.fetchPlans),
       soft404(repo.fetchTodaySession, anyErrorEmpty: true),
       soft404(repo.fetchWeekSessions, anyErrorEmpty: true),
+      soft404(() => repo.fetchProgress(range: 'month'), anyErrorEmpty: true),
     ]);
 
     final stats = optional[0];
@@ -95,12 +101,22 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
     try {
       await ref.read(pocketUiProvider.notifier).hydrateFromNest();
     } catch (_) {}
+    try {
+      await ref.read(final9PrefsProvider.notifier).hydrateHealthFromNest();
+    } catch (_) {}
     final plans = optional[3];
+    try {
+      await ref.read(final9PrefsProvider.notifier).hydratePlanFromNest(
+            extractPlanMap(plans),
+          );
+    } catch (_) {}
     final todaySession = optional[4];
     final weekSessions = optional[5];
+    final progress = optional[6];
     // Plan days come only from GET /plans/active. Week payload is calendar dots.
     var days = extractPlanDays(plans);
-    final hasPlan = extractPlanMap(plans) != null ||
+    final activePlan = extractPlanMap(plans) ?? const <String, dynamic>{};
+    final hasPlan = activePlan.isNotEmpty ||
         days.isNotEmpty ||
         (plans['plan'] is Map);
     final today = todaySession['today'] is Map
@@ -109,6 +125,15 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
     final weekDays = [
       for (final raw in (weekSessions['days'] is List
           ? weekSessions['days'] as List
+          : const []))
+        if (raw is Map) Map<String, dynamic>.from(raw),
+    ];
+    final progressMap = progress['progress'] is Map
+        ? Map<String, dynamic>.from(progress['progress'] as Map)
+        : progress;
+    final calendarDays = [
+      for (final raw in (progressMap['calendar'] is List
+          ? progressMap['calendar'] as List
           : const []))
         if (raw is Map) Map<String, dynamic>.from(raw),
     ];
@@ -122,10 +147,17 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
     final sessionMap = todaySession['session'] is Map
         ? Map<String, dynamic>.from(todaySession['session'] as Map)
         : null;
+    final activePlanId =
+        '${extractPlanMap(plans)?['id'] ?? today['plan_id'] ?? ''}'.trim();
+    final sessionOnActivePlan = sessionMatchesActivePlan(
+      sessionMap,
+      activePlanId,
+    );
     final restLocked = hasPlan && isRest && today['can_start'] != true;
     final sessionDate = '${sessionMap?['calendar_date'] ?? ''}';
     final todayDate = '${today['calendar_date'] ?? ''}';
     final sessionIsToday = sessionMap != null &&
+        sessionOnActivePlan &&
         (sessionDate.isEmpty ||
             todayDate.isEmpty ||
             sessionDate.startsWith(todayDate) ||
@@ -143,7 +175,9 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
     if (exercises.isEmpty && !isRest) {
       exercises = extractExercises(plans, dayIndex: dayIndex);
     }
+    final medicalHold = today['medical_hold'] == true;
     final canStart = !restLocked &&
+        !medicalHold &&
         (today['can_start'] == true ||
             (hasPlan && !isRest && exercises.isNotEmpty));
     return MemberDashboard(
@@ -157,10 +191,12 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
       weekBars: weekBarsFromStats(stats),
       contentTip: tipFromContent(content),
       content: contentMapFromPayload(content),
-      todaySession: sessionMap,
+      todaySession: sessionOnActivePlan ? sessionMap : null,
       hasActivePlan: hasPlan,
+      activePlan: activePlan,
       today: today,
       weekDays: weekDays,
+      calendarDays: calendarDays,
       isRestDay: hasPlan && isRest,
       canStartWorkout: canStart,
       welcomeBack: today['welcome_back'] == true,
@@ -174,15 +210,62 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
   }
 }
 
+const _sessionKindNames = {
+  'core',
+  'equipment',
+  'core_equip',
+  'rest',
+  'floor',
+};
+
+String _titleMuscle(String code) {
+  final cleaned = code.trim().replaceAll('_', ' ');
+  if (cleaned.isEmpty) return '';
+  return cleaned
+      .split(RegExp(r'\s+'))
+      .map((part) => part.isEmpty ? part : '${part[0].toUpperCase()}${part.substring(1)}')
+      .join(' ');
+}
+
+List<String> _dayMuscleCodes(Map<String, dynamic>? day) {
+  if (day == null) return const [];
+  final codes = <String>[];
+  final rawMuscles = day['workout_plan_day_muscles'] ?? day['muscles'];
+  if (rawMuscles is List) {
+    for (final row in rawMuscles) {
+      if (row is Map) {
+        final code = '${row['muscle_code'] ?? row['code'] ?? ''}'.trim();
+        if (code.isNotEmpty) codes.add(code);
+      } else {
+        final code = '$row'.trim();
+        if (code.isNotEmpty) codes.add(code);
+      }
+    }
+  }
+  if (codes.isEmpty && day['muscle_codes'] is List) {
+    for (final row in day['muscle_codes'] as List) {
+      final code = '$row'.trim();
+      if (code.isNotEmpty) codes.add(code);
+    }
+  }
+  return codes;
+}
+
 String planDayFocus(Map<String, dynamic>? day, {String fallback = 'Workout'}) {
+  final muscles = _dayMuscleCodes(day);
+  if (muscles.isNotEmpty) {
+    return muscles.map(_titleMuscle).where((s) => s.isNotEmpty).join(' · ');
+  }
   final raw = '${day?['name'] ?? day?['title'] ?? ''}'.trim();
   if (raw.isEmpty) return fallback;
   final cut = raw.indexOf('·');
-  if (cut >= 0 && cut < raw.length - 1) {
-    final focus = raw.substring(cut + 1).trim();
-    if (focus.isNotEmpty) return focus;
+  final focus = cut >= 0 && cut < raw.length - 1
+      ? raw.substring(cut + 1).trim()
+      : raw;
+  if (focus.isEmpty || _sessionKindNames.contains(focus.toLowerCase())) {
+    return fallback;
   }
-  return raw;
+  return focus;
 }
 
 final equipmentListProvider =
@@ -248,10 +331,21 @@ Map<String, String> contentMapFromPayload(Map<String, dynamic> content) {
   final nested = content['content'];
   final map = nested is Map
       ? Map<String, dynamic>.from(nested)
-      : content;
+      : Map<String, dynamic>.from(content);
+  final items = content['items'];
+  if (items is List) {
+    for (final row in items.whereType<Map>()) {
+      final key = '${row['key'] ?? ''}'.trim();
+      final body = '${row['body'] ?? ''}'.trim();
+      if (key.isNotEmpty && body.isNotEmpty) map[key] = body;
+    }
+  }
   return {
     for (final e in map.entries)
-      if ('${e.value}'.trim().isNotEmpty) '${e.key}': '${e.value}'.trim(),
+      if (e.value is! Map &&
+          e.value is! List &&
+          '${e.value}'.trim().isNotEmpty)
+        e.key: '${e.value}'.trim(),
   };
 }
 

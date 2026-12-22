@@ -10,21 +10,118 @@ int sessionMinimumMinutes({
   required String goal,
   required String experience,
   required String trainPlace,
+  bool? hasStrengthEquipment,
+  Map<String, int> minima = const {},
 }) {
   final level = experience.toLowerCase();
   final beginner = level.contains('begin');
   final advanced = level.contains('adv');
-  if (trainPlace == 'none') return advanced ? 50 : 40;
+  final levelKey = beginner
+      ? 'beginner'
+      : advanced
+          ? 'advanced'
+          : 'intermediate';
+  final noStrength =
+      trainPlace == 'none' || hasStrengthEquipment == false;
+  int pick(String key, int fallback) => minima[key] ?? fallback;
+  if (noStrength) {
+    return pick(
+      'no_strength_$levelKey',
+      advanced ? 50 : 40,
+    );
+  }
   final goalKey = goal.toLowerCase();
   if (goalKey.contains('fat')) {
-    if (beginner) return 20;
-    if (advanced) return 20;
-    return 15;
+    return pick('fat_loss_$levelKey', beginner || advanced ? 20 : 15);
   }
-  if (goalKey.contains('muscle')) return advanced ? 40 : 30;
-  if (beginner) return 40;
-  if (advanced) return 45;
-  return 35;
+  if (goalKey.contains('muscle')) {
+    return pick('muscle_building_$levelKey', advanced ? 40 : 30);
+  }
+  return pick(
+    'stay_fit_$levelKey',
+    beginner
+        ? 40
+        : advanced
+            ? 45
+            : 35,
+  );
+}
+
+/// PDF 6.4 Custom minimum from the member's own day muscle counts.
+int minCustomDurationMinutes({
+  required String goal,
+  required String experience,
+  required String trainPlace,
+  bool? hasStrengthEquipment,
+  required List<List<String>> dayMuscleCodes,
+  Map<String, int> minima = const {},
+}) {
+  final floor = sessionMinimumMinutes(
+    goal: goal,
+    experience: experience,
+    trainPlace: trainPlace,
+    hasStrengthEquipment: hasStrengthEquipment,
+    minima: minima,
+  );
+  if (dayMuscleCodes.isEmpty) return floor;
+  final level = experience.toLowerCase();
+  final beginner = level.contains('begin');
+  final advanced = level.contains('adv');
+  final eqSec = beginner
+      ? 384
+      : advanced
+          ? 468
+          : 366;
+  final coreSec = beginner
+      ? 420
+      : advanced
+          ? 500
+          : 390;
+  final noStrength = trainPlace == 'none' || hasStrengthEquipment == false;
+  final goalKey = goal.toLowerCase();
+  final eqShare = goalKey.contains('fat')
+      ? 0.25
+      : goalKey.contains('muscle')
+          ? 0.75
+          : 0.6;
+  var needed = floor;
+  for (final codes in dayMuscleCodes) {
+    final groups = codes.isEmpty ? 1 : codes.length;
+    if (noStrength) {
+      final coreMin = ((groups * coreSec) / 0.9 / 60).ceil();
+      if (coreMin > needed) needed = coreMin;
+      continue;
+    }
+    var fitted = false;
+    for (var minutes = floor; minutes <= 120; minutes += 5) {
+      final planned = minutes * 60 * 0.9;
+      final eqBudget = planned * eqShare;
+      final eqCount = eqBudget ~/ eqSec;
+      final leftover = planned - eqCount * eqSec;
+      if (eqCount >= groups && leftover >= coreSec) {
+        if (minutes > needed) needed = minutes;
+        fitted = true;
+        break;
+      }
+    }
+    if (!fitted) needed = 120;
+  }
+  return needed;
+}
+
+List<List<String>> customDayMuscleCodes(Map<String, dynamic>? custom) {
+  final days = custom?['custom_days'];
+  if (days is! List) return const [];
+  return [
+    for (final raw in days)
+      if (raw is Map)
+        [
+          for (final code in (raw['muscle_codes'] is List
+              ? raw['muscle_codes'] as List
+              : const []))
+            '$code',
+        ],
+  ];
 }
 
 /// Filters API [presets] by goal/experience minimum. Empty presets → empty chips.
@@ -33,12 +130,16 @@ List<int> sessionChipsFor({
   required String experience,
   required String trainPlace,
   List<int> presets = const [],
+  bool? hasStrengthEquipment,
+  Map<String, int> minima = const {},
 }) {
   if (presets.isEmpty) return const [];
   final min = sessionMinimumMinutes(
     goal: goal,
     experience: experience,
     trainPlace: trainPlace,
+    hasStrengthEquipment: hasStrengthEquipment,
+    minima: minima,
   );
   return [for (final minutes in presets) if (minutes >= min) minutes];
 }

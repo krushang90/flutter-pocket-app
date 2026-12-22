@@ -212,6 +212,9 @@ class PocketUiState {
     final paused = DateTime.tryParse(ratingPausedUntil ?? '');
     if (paused != null && DateTime.now().isBefore(paused)) return false;
     if (weightCheckDue) return false;
+    if (lastWeightCheckCount > 0 && countedWorkouts <= lastWeightCheckCount) {
+      return false;
+    }
     if (countedWorkouts < 10) return false;
     if ((countedWorkouts - 10) % 60 != 0) return false;
     final year = DateTime.now().year;

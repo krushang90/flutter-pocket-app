@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-21 — Final PDF launch-gap close
+- **What:** Heart condition and medical hold flow, full platform consent + S18, Nest catalog options/minima/body map, Custom Active badge, weekly medical reminder PDF copy, store listing, delete OTP. Beige now serves the PDF labels. Knee-pain days fall back to safe Core/equipment when bands are missing. Plan Setup lists injuries with medical problems. Unticked consent saves the hold. Saturday day detail shows rest copy. I've recovered rebuilds the plan when abs/back return.
+- **Why:** 18-12-2026 PDFs require Rule 7 medical flow and catalog-driven member screens before launch.
+- **Risk:** medium — beige generate still depends on Supabase; placeholder exercise media remains.
+
 ## 2026-12-19 — Final 12 generate and session copy
 - **What:** Workout rest-day text shows once; plan generate batches day inserts and confirms the active plan; session screens use live kcal and Nest last-time logs. Rest days ignore leftover session exercises so Start stays off unless a Rule 9 shift is active.
 - **Why:** Screenshots showed duplicated rest copy and a stuck Building your plan screen; Final 12 requires last-time and kcal from real logs.
