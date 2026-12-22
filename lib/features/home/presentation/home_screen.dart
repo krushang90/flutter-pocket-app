@@ -10,6 +10,7 @@ import '../../../core/widgets/async_body.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_logo.dart';
 import '../data/pocket_member_repository.dart';
+import '../../catalog/data/catalog_providers.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../plan_setup/data/home_profile_options.dart';
@@ -1242,14 +1243,21 @@ class _NewConsentScreenState extends ConsumerState<NewConsentScreen> {
   }
 }
 
-class DeletionRequestedScreen extends StatelessWidget {
+class DeletionRequestedScreen extends ConsumerWidget {
   const DeletionRequestedScreen({super.key, required this.deletionDate});
 
   final String deletionDate;
 
   @override
-  Widget build(BuildContext context) {
-    final label = deletionDate.trim().isEmpty ? '30 days from today' : deletionDate;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final label =
+        deletionDate.trim().isEmpty ? '30 days from today' : deletionDate;
+    final content = ref.watch(catalogContentProvider).value ?? const {};
+    final body = contentCopy(
+      content,
+      'delete.body',
+      'Your account is paused until $label. Log in during that time and tap Restore my account to keep it.',
+    );
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -1268,7 +1276,7 @@ class DeletionRequestedScreen extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'Your account is paused until $label. Log in during that time and tap Restore my account to keep it.',
+                body,
                 style: const TextStyle(color: AppColors.muted, height: 1.4),
               ),
               const Spacer(),

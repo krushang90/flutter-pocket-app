@@ -203,9 +203,14 @@ class SettingsScreen extends ConsumerWidget {
                   child: CanvasSheetBody(
                     title: 'Delete account',
                     children: [
-                      const Text(
-                        'Your account is paused for 30 days. Log in during that time and tap Restore my account to keep it.',
-                        style: TextStyle(color: AppColors.muted, height: 1.35),
+                      Text(
+                        contentCopy(
+                          ref.read(memberDashboardProvider).value?.content ??
+                              const {},
+                          'delete.body',
+                          'Your account is paused for 30 days. Log in during that time and tap Restore my account to keep it.',
+                        ),
+                        style: const TextStyle(color: AppColors.muted, height: 1.35),
                       ),
                       const SizedBox(height: 14),
                       PocketPrimaryButton(

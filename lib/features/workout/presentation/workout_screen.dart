@@ -136,13 +136,20 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
       await _stampMedicalReminder();
     }
     if (days >= 10 && mounted) {
+      final content = ref.read(memberDashboardProvider).value?.content ?? const {};
+      final welcomeTitle = contentCopy(content, 'welcome.title', 'Welcome back!');
+      final welcomeBody = contentCopy(
+        content,
+        'welcome.body',
+        "You've been away $days days. We'll check your health first, then you can ease back in.",
+      );
       final choice = await showCanvasSheet<String>(
         context: context,
         child: CanvasSheetBody(
-          title: 'Welcome back!',
+          title: welcomeTitle,
           children: [
             Text(
-              "You've been away $days days. We'll check your health first, then you can ease back in.",
+              welcomeBody.replaceAll('10 or more', '$days'),
               style: const TextStyle(color: AppColors.muted, height: 1.35),
             ),
             const SizedBox(height: 12),
@@ -336,20 +343,37 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
         '${placeMap['training_place'] ?? placeMap['train_place'] ?? placeMap['trainPlace'] ?? 'gym'}';
     final groups = _groups(visible, place: place);
 
+    final contentMap = dashboard?.content ?? const {};
     final emptyTitle = hold
-        ? 'Check with your doctor first'
+        ? contentCopy(
+            contentMap,
+            'medical.title',
+            'Check with your doctor first',
+          )
         : !hasPlan
-            ? 'No active plan'
+            ? contentCopy(contentMap, 'no_plan.title', 'No active plan')
             : isRest
-                ? 'Rest day'
+                ? contentCopy(contentMap, 'rest.title', 'Rest day')
                 : 'No exercises today';
     final emptySubtitle = hold
-        ? 'Please check with your doctor before exercising.'
+        ? contentCopy(
+            contentMap,
+            'plan.error.heart_consent',
+            contentCopy(
+              contentMap,
+              'medical.consent',
+              'Please check with your doctor before exercising.',
+            ),
+          )
         : !hasPlan
-            ? 'Generate a plan in Plan Setup, then come back to start your workout.'
+            ? contentCopy(
+                contentMap,
+                'no_plan.body',
+                'Generate a plan in Plan Setup, then come back to start your workout.',
+              )
             : isRest
                 ? contentCopy(
-                    dashboard?.content ?? const {},
+                    contentMap,
                     'rest.body',
                     'Today is a rest day in your plan. Come back on a workout day.',
                   )
@@ -529,13 +553,20 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
   }
 
   Future<bool?> _medicalSheet(List<String> problems) {
+    final content = ref.read(memberDashboardProvider).value?.content ?? const {};
+    final title = contentCopy(content, 'medical.title', 'A quick health reminder');
+    final body = contentCopy(
+      content,
+      'medical.body',
+      _medicalLine(problems),
+    );
     return showCanvasSheet<bool>(
       context: context,
       child: CanvasSheetBody(
-        title: 'A quick health reminder',
+        title: title,
         children: [
           Text(
-            _medicalLine(problems),
+            body,
             style: const TextStyle(color: AppColors.muted, height: 1.35),
           ),
           const SizedBox(height: 14),

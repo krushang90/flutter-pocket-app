@@ -51,6 +51,7 @@ class ExerciseView {
           );
     final kcal = exercise['kcal'] ?? exercise['calories'] ?? exercise['cal'];
     var image = _firstUrl(exercise, const [
+      'figure_url',
       'image_url',
       'poster_url',
       'thumbnail',

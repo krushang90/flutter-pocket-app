@@ -665,8 +665,12 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     }
     if (prefs.medicalProblems.isNotEmpty && !prefs.medicalConsent) {
       if (!context.mounted) return;
+      final content = {
+        ...?ref.read(catalogContentProvider).value,
+        ...?ref.read(memberDashboardProvider).value?.content,
+      };
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(kDoctorConsentCopy)),
+        SnackBar(content: Text(medicalConsentParts(content).body)),
       );
       context.push('/app/health-safety');
       return;

@@ -362,6 +362,53 @@ String contentCopy(
   return fallback;
 }
 
+/// Splits Nest `medical.consent` into sheet body + tick label.
+({String body, String tickLabel}) medicalConsentParts(
+  Map<String, String> content,
+) {
+  const tickFallback = 'My doctor has cleared me to exercise.';
+  final full = contentCopy(
+    content,
+    'medical.consent',
+    'You selected a medical condition. Please check with your doctor before exercising. $tickFallback',
+  );
+  final idx = full.indexOf(tickFallback);
+  if (idx > 0) {
+    return (
+      body: full.substring(0, idx).trim(),
+      tickLabel: full.substring(idx).trim(),
+    );
+  }
+  return (body: full, tickLabel: tickFallback);
+}
+
+String customConsentBody(Map<String, String> content) {
+  final raw = contentCopy(
+    content,
+    'custom.consent',
+    'You designed this plan yourself. Please make sure it suits your health and fitness; use it at your own risk.',
+  );
+  return raw.replaceAll(RegExp(r'\s*I agree\s*$', caseSensitive: false), '').trim();
+}
+
+String equipmentSaveBlurb(
+  Map<String, String> content,
+  String addedName,
+) {
+  final keep = contentCopy(
+    content,
+    'equipment.save.keep',
+    'Keep my plan. New equipment joins your next plan.',
+  );
+  final now = contentCopy(
+    content,
+    'equipment.save.new',
+    'New plan now. Pocket rebuilds your plan with the updated list.',
+  );
+  final name = addedName.trim().isEmpty ? 'equipment' : addedName.trim();
+  return '$keep ($name). $now';
+}
+
 String? tipFromContent(Map<String, dynamic> content) {
   final nested = content['content'];
   final map = nested is Map

@@ -12,15 +12,15 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 | S00 | `/splash` | session restore `GET /members/me` | `members` | — |
 | S01 | `/login` | — | — | — |
 | S02 | `/otp` | `POST /auth/otp/request\|verify` | mock OTP `9999999999`/`123456` | debug OTP only |
-| S03–S18 | `/signup` | `PATCH /members/me`, catalogs | injuries/medical/equipment `image_url` | consent from `legal.consent` |
+| S03–S18 | `/signup` (steps in `SignupStepId`) | `PATCH /members/me`, catalogs | equipment `image_url` only on equipment step | `legal.consent`; see signup step table below |
 | first plan | `/signup/plan` | `POST /plans/generate`, `GET /plans/active` | `workout_plans` | plan ready days from live plan |
 | H01 | `/app/home` | `GET /sessions/today` + `/plans/active` + `/members/me/stats` | today `day_index` 1=Mon | `home.tip`, `rest.*`, `welcome.*` |
 | H02 | `/app/muscle-focus` | `GET /members/me/progress` | `muscle_focus_daily` | — |
 | H03 | `/app/calendar-focus` | `GET /sessions/week` | week dots | — |
-| H04 | `/app/day-detail` | plan day + session history | exercise `image_url` | — |
+| H04 | `/app/day-detail` | plan day + session history | exercise `figure_url` / `image_url` (not equipment stills) | `rest.body` on rest days |
 | T09–T12 | `/app/help`, `/app/help-answer`, `/app/my-voice` | `GET /catalog/help`, `/catalog/voice-topics`, `POST /members/me/voice` | `help_*`, `my_voice_*` | latest Q&A `_3` |
-| W01 | `/app/workout` | today payload | rest disables Start unless Rule 9 shift | `rest.body` |
-| W02 | `/app/workout-medical` | `GET /members/me/injuries\|medical` | member ticks | `medical.body` |
+| W01 | `/app/workout` | today payload | rest disables Start unless Rule 9 shift | `no_plan.*`, `rest.title` / `rest.body`, `medical.*` |
+| W02 | `/app/workout-medical` | `GET /members/me/injuries\|medical` | member ticks | `medical.body` / `medical.consent` |
 | W03 | `/app/workout-log` | session log | `video_url` + `image_url` | — |
 | W03b | `/app/workout-hold` | hold seconds | figure/video | — |
 | W04 | `/app/workout-swap` | swap | candidate thumbs | Rule 14 |
@@ -34,16 +34,78 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 | W12 | `/app/workout-rating` | runtime | — | Rule 28 |
 | W13 | `/app/workout-body` | catalog body-map | `figure_url` | — |
 | P01 | `/app/plan-setup` | `GET /plans/active` | — | — |
-| P02–P08 | custom / days / health | `GET/PUT /members/me/custom-plans`, injuries, medical | custom designs | `custom.consent` |
-| P09–P15 | equipment save sheets | `GET/PUT /members/me/equipment` | equipment `image_url` | `equipment.save.*` |
-| T01–T08 | settings profile | `GET/PATCH /members/me` | `display_name`, `address_line`, DOB | — |
+| P02 | `/app/custom-plans` | `GET/PUT /members/me/custom-plans` | saved designs | — |
+| P03 | `/app/custom-setup` | custom days payload | muscle picks | — |
+| P04 | `/app/health-safety` | injuries + medical | — | `medical.consent` |
+| P05 | `/app/days-week` | guided day count | — | — |
+| P06 | `/app/replace-consent` | custom generate | — | `custom.consent` |
+| P07 | `/app/plan-ready-new` | `POST /plans/generate` | — | Nest message via `memberFacingError` |
+| P08 | `/app/exercises-changed` | equipment removed | — | — |
+| P09–P15 | `/app/equipment`, `/app/add-equipment` | `GET/PUT /members/me/equipment` | equipment `image_url` only | `equipment.save.keep` / `equipment.save.new` |
+| T01 | `/app/name` | `PATCH /members/me` | display name | — |
+| T02 | `/app/address` | address fields | — | — |
+| T03 | `/app/change-mobile` | phone OTP | — | — |
+| T04 | `/app/email` | email | — | — |
+| T05 | `/app/dob` | DOB | — | — |
+| T06 | `/app/gender` | gender | — | — |
+| T07 | `/app/my-body` | height/weight | — | — |
+| T08 | `/app/safety-off` | safety toggle | — | — |
+| T08b | `/app/new-consent` | platform consent bump | — | `legal.consent` |
+| T08c | `/deletion-requested` | post-delete | — | `delete.body` (catalog + date fallback) |
 | T13 | `/app/dont-show` | `GET/PUT /members/me/dont-show` | thumbs | Rule 14 |
 | T15 | `/app/favourites` | `GET/PUT /members/me/favourites` | thumbs | Rule 21 |
 | T16 | `/app/reminders` | `GET/PUT /members/me/reminders` | `member_reminders` | times persist |
 | T17–T19 | legal / delete / restore | `app_content`, `POST /members/me/delete\|restore` | 30-day pause | `delete.body` |
 
+### Signup steps (S03–S18 on `/signup`)
+
+| Step ID | Screen title | Notes |
+|---------|----------------|-------|
+| `platform` | Before you start | `legal.consent` |
+| `about` | About you | minor → `guardian` |
+| `address` | Address | — |
+| `experience` | Experience | level bands |
+| `trainPlace` | Training place | Gym / Home / No equipment |
+| `equipment` | My Equipment | equipment thumbs from Nest |
+| `cardio` | Cardio | — |
+| `goal` | Goal | catalog labels |
+| `planType` | Plan type | guided vs custom later |
+| `injuries` / `doctor` | Health | medical hold path |
+| `body` | Your body | height/weight |
+| `duration` | Session time | `duration_minima` from API |
+| `safety` | Safety | final signup PATCH |
+
+### Screen walk checklist (2026-12-22) — **DONE / not pending**
+
+Automated route audit (run after router changes):
+
+```bash
+cd flutter-pocket-app
+node scripts/screen-map-audit.cjs
+```
+
+Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `SignupStepId` cross-checked against live beige `GET /catalog/content`.
+
+| Block | IDs | Result |
+|-------|-----|--------|
+| Signup | S00–S02, S03–S18 (`/signup`), first plan (`/signup/plan`) | ✓ routes; S03 platform uses `legal.consent` via `catalogContentProvider` |
+| Home | H01–H04 | ✓ tab `/app/home` + push routes; `rest.body` / `welcome.*` from dashboard content |
+| Help | T09–T12 | ✓ `/app/help`, `/app/help-answer`, `/app/my-voice`, `/app/my-voice-sent` |
+| Workout | W01–W13, W03b | ✓ tab `/app/workout` + flow routes; weekly medical = sheet on W01 (W02 route kept for deep link) |
+| Plan | P01–P15 | ✓ `/app/plan-setup`, `/app/custom-plans`, `/app/custom-setup`, `/app/replace-consent`, `/app/health-safety`, `/app/equipment`, `/app/plan-ready-new`, `/app/exercises-changed` |
+| Settings | T01–T08, T13, T15–T19 | ✓ `/app/settings` + profile edits, `/app/dont-show`, `/app/favourites`, `/app/reminders`, `/app/legal`, delete → `/deletion-requested` |
+
+**Walk fixes (this run):** Wire Nest `app_content` for `delete.body` (settings delete sheet + **T08c** `/deletion-requested` via `catalogContentProvider`), `custom.consent`, `equipment.save.*`, `medical.title`/`medical.body`, `medical.consent`, `welcome.title`/`welcome.body`, `no_plan.*` / `rest.title` on W01 empty states, and medical-hold copy (`plan.error.heart_consent`).
+
+**P2 (later):** `/app/workout-medical` unused (sheet on W01 is canonical). Soft Nest-missing settings routes (notifications/avatar). Map `plan.error.*` from API failure codes when Nest returns structured `code`.
+
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-22) — PLAN.md screen walk S/H/W/P/T **(closed — not pending)**
+- [x] Cross-checked ~58 screen IDs (signup/home/help/workout/plan/settings) vs `router.dart` and Nest `app_content` keys on beige.
+- [x] Flutter: bind `delete.body`, `custom.consent`, `equipment.save.*`, `medical.*`, `welcome.*`, hold copy to live content maps (see walk checklist).
+- [x] Post-walk cross-check: `flutter test test/today_plan_parse_test.dart`, `launch-gap-qa` 26/26, beige prod deploy (Nest) + media separation audits.
 
 ## This run (2026-12-22) — PDF plan DB + Custom 45m/4d + Flutter W01 lines
 - [x] Nest: `duration_minima` from `plan_rules_config`; Pro place budget (`pro-places.ts` + trim); Heart hold PDF message; migration `202612220001`; **`launch-gap-qa` 22/22** + `catalog-pdf-audit`; git `7ded9c2` on `main`, beige deployed.
@@ -103,6 +165,12 @@ OTP `9999999999` / `123456`. API script `Pocketgym-app/scripts/pdf-emulator-matr
 - [x] Nest leftovers: Rule 18 logSets caps; Rule 8 prior `status=new` only; Rule 26 signup order audit (consent→about→… already aligned)
 - [x] Flutter calls Nest miss/return/pause/skip confirm/swap errors/complete flags; Floor always labeled; custom payload; hide cardio/pro when off
 
+## This run (2026-12-22) — Pending launch todos closed
+- [x] QA: Custom Stay Fit **45m / 4d** — Pro place budget + no save error (`launch-gap-qa` + `pdf-rules-smoke`)
+- [x] Flutter: `HealthSafetyScreen` — `mounted` guards, dashboard refresh + `hydrateHealthFromNest` before pop
+- [x] [`Pocketgym-app/docs/PDF_RULE_AUDIT.md`](../Pocketgym-app/docs/PDF_RULE_AUDIT.md) Rules 1–30 + script commands
+- [x] Beige **22/22** QA; backend-only equipment thumbs; split APK size analyzed
+
 ## This run (2026-12-18) — Plan Setup sync + equipment list images
 - [x] Nest: `PUT /members/me/injuries` + `/medical`; persist generate prefs; empty gym/home gear → 400
 - [x] Flutter: `syncPlanPrefsToNest` before every generate; equipment place from UI; `training_place` aliases
@@ -144,7 +212,7 @@ OTP `9999999999` / `123456`. API script `Pocketgym-app/scripts/pdf-emulator-matr
 - [x] Lite APK split: arm64 **18.3MB**, armeabi-v7a **15.9MB**, x86_64 **19.5MB** (was fat ~54MB)
 - [x] Nest redeployed beige; Hybrid = Gym|Home dual-mode
 - [ ] Soft Nest-missing Settings routes (notifications/avatar) — still soft-404
-- [ ] Full 65-screen client walkthrough checklist (continue next)
+- [x] Full member screen walk (S/H/W/P/T) — see **Screen walk checklist (2026-12-22)** above
 
 ### Hybrid audit matrix (live Nest)
 | Point | Gym | Home | Notes |

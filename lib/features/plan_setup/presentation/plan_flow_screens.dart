@@ -391,6 +391,10 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   }
 
   Future<void> _saveInner() async {
+    final content = {
+      ...?ref.read(catalogContentProvider).value,
+      ...?ref.read(memberDashboardProvider).value?.content,
+    };
     final addedIds = _selected.difference(_original);
     final removedIds = _original.difference(_selected);
     final placeChanged = _place != _originalPlace;
@@ -445,6 +449,18 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
 
     if (addedIds.isNotEmpty && !cardioOnly) {
       final added = findCatalogItem(addedIds.first)?.name;
+      final content =
+          ref.read(memberDashboardProvider).value?.content ?? const {};
+      final keepLabel = contentCopy(
+        content,
+        'equipment.save.keep',
+        'Keep my plan',
+      ).split('.').first.trim();
+      final newLabel = contentCopy(
+        content,
+        'equipment.save.new',
+        'New plan now',
+      ).split('.').first.trim();
       final useNow = await showCanvasSheet<bool>(
         context: context,
         child: CanvasSheetBody(
@@ -473,17 +489,17 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              'Keep my plan: your exercises and plan days stay as they are; ${added ?? 'Pec Deck'} joins your next plan. New plan now: Pocket builds a new plan with it today.',
+              equipmentSaveBlurb(content, added ?? 'Pec Deck'),
               style: const TextStyle(color: AppColors.muted, height: 1.35),
             ),
             const SizedBox(height: 14),
             PocketPrimaryButton(
-              label: 'Keep my plan',
+              label: keepLabel.isEmpty ? 'Keep my plan' : keepLabel,
               onPressed: () => Navigator.pop(context, false),
             ),
             const SizedBox(height: 8),
             PocketGhostButton(
-              label: 'New plan now',
+              label: newLabel.isEmpty ? 'New plan now' : newLabel,
               onPressed: () => Navigator.pop(context, true),
             ),
             const SizedBox(height: 8),
@@ -1936,6 +1952,11 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final content = {
+      ...?ref.watch(catalogContentProvider).value,
+      ...?ref.watch(memberDashboardProvider).value?.content,
+    };
+    final consentBody = customConsentBody(content);
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: Stack(
@@ -1968,9 +1989,9 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
                           color: AppColors.canvasGrey,
                           borderRadius: BorderRadius.circular(12),
                         ),
-                        child: const Text(
-                          'You designed this plan yourself. Please make sure it suits your health and fitness; use it at your own risk.',
-                          style: TextStyle(color: AppColors.muted, height: 1.35),
+                        child: Text(
+                          consentBody,
+                          style: const TextStyle(color: AppColors.muted, height: 1.35),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -2010,11 +2031,16 @@ class DaysPerWeekScreen extends StatelessWidget {
   }
 }
 
-class HealthSafetyScreen extends ConsumerWidget {
+class HealthSafetyScreen extends ConsumerStatefulWidget {
   const HealthSafetyScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HealthSafetyScreen> createState() => _HealthSafetyScreenState();
+}
+
+class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
+  @override
+  Widget build(BuildContext context) {
     final prefs = ref.watch(final9PrefsProvider).prefs;
     final catalogAsync = ref.watch(profileCatalogProvider);
     final profileCatalog = catalogAsync.value;
@@ -2205,15 +2231,19 @@ class HealthSafetyScreen extends ConsumerWidget {
                       );
                       await ref.read(memberDashboardProvider.notifier).refresh();
                     } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(memberFacingError(e))),
-                        );
-                      }
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text(memberFacingError(e))),
+                      );
                       return;
                     }
-                    if (!context.mounted) return;
+                    if (!mounted) return;
                     var agreed = false;
+                    final consentContent = {
+                      ...?ref.read(catalogContentProvider).value,
+                      ...?ref.read(memberDashboardProvider).value?.content,
+                    };
+                    final consentParts = medicalConsentParts(consentContent);
                     final cleared = await showCanvasSheet<bool>(
                       context: context,
                       child: StatefulBuilder(
@@ -2221,13 +2251,13 @@ class HealthSafetyScreen extends ConsumerWidget {
                           return CanvasSheetBody(
                             title: 'Check with your doctor',
                             children: [
-                              const Text(
-                                kDoctorConsentCopy,
-                                style: TextStyle(color: AppColors.muted, height: 1.35),
+                              Text(
+                                consentParts.body,
+                                style: const TextStyle(color: AppColors.muted, height: 1.35),
                               ),
                               const SizedBox(height: 14),
                               PocketCheckRow(
-                                label: kDoctorConsentTick,
+                                label: consentParts.tickLabel,
                                 value: agreed,
                                 onChanged: (v) => setSheet(() => agreed = v),
                               ),
@@ -2249,20 +2279,20 @@ class HealthSafetyScreen extends ConsumerWidget {
                       ),
                     );
                     if (cleared != true) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Your plan is on medical hold until you tick your doctor\'s OK.',
-                            ),
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Your plan is on medical hold until you tick your doctor\'s OK.',
                           ),
-                        );
-                      }
+                        ),
+                      );
                       return;
                     }
                     await ref.read(final9PrefsProvider.notifier).patch(
                           prefs.copyWith(medicalConsent: true),
                         );
+                    if (!mounted) return;
                   }
                   final latest = ref.read(final9PrefsProvider).prefs;
                   final repo = ref.read(pocketMemberRepositoryProvider);
@@ -2293,11 +2323,10 @@ class HealthSafetyScreen extends ConsumerWidget {
                       consent: latest.medicalConsent,
                     );
                   } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text(memberFacingError(e))),
-                      );
-                    }
+                    if (!mounted) return;
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(memberFacingError(e))),
+                    );
                     return;
                   }
                   final afterInjuries = latest.injuries
@@ -2331,23 +2360,24 @@ class HealthSafetyScreen extends ConsumerWidget {
                       final body = await repo.buildGeneratePayloadFromServer(prefs: latest);
                       await repo.generateAndVerifyPlan(body);
                     } catch (e) {
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              memberFacingError(
-                                e,
-                                'Health saved. The current plan was kept because a new plan could not be built.',
-                              ),
+                      if (!mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            memberFacingError(
+                              e,
+                              'Health saved. The current plan was kept because a new plan could not be built.',
                             ),
                           ),
-                        );
-                      }
+                        ),
+                      );
                     }
                   }
-                  if (!context.mounted) return;
+                  if (!mounted) return;
                   await ref.read(memberDashboardProvider.notifier).refresh();
-                  if (context.mounted) context.pop();
+                  await ref.read(final9PrefsProvider.notifier).hydrateHealthFromNest();
+                  if (!mounted) return;
+                  context.pop();
                 },
               ),
             ),

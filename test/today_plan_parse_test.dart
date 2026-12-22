@@ -94,4 +94,55 @@ void main() {
     });
     expect(view.imageUrl, url);
   });
+
+  test('ExerciseView builds sets x reps from reps_min/reps_max', () {
+    final view = ExerciseView.fromMap({
+      'name': 'Bench Press',
+      'sets': 3,
+      'reps_min': 8,
+      'reps_max': 12,
+    });
+    expect(view.detailsLine, '3 x 8-12');
+  });
+
+  test('ExerciseView prefers figure_url over image_url for thumbs', () {
+    const equipUrl =
+        'https://example.supabase.co/storage/v1/object/public/equipment/bench.webp';
+    const figureUrl =
+        'https://example.supabase.co/storage/v1/object/public/exercise-figures/_muscle/chest.webp';
+    final view = ExerciseView.fromMap({
+      'name': 'Bench Press',
+      'image_url': equipUrl,
+      'figure_url': figureUrl,
+    });
+    expect(view.imageUrl, figureUrl);
+  });
+
+  test('extractExercises normalizes plan row reps for W01', () {
+    final rows = extractExercises(
+      {
+        'days': [
+          {
+            'day_index': 1,
+            'is_rest': false,
+            'workout_plan_exercises': [
+              {
+                'exercise_name': 'Chest Press',
+                'sets': 4,
+                'reps_min': 10,
+                'reps_max': 10,
+              },
+            ],
+          },
+        ],
+      },
+      dayIndex: 1,
+    );
+    expect(rows, isNotEmpty);
+    expect(rows.first['reps'], '10');
+    expect(
+      ExerciseView.fromMap(rows.first).detailsLine,
+      '4 x 10',
+    );
+  });
 }

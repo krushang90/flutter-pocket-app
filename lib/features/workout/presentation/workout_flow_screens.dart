@@ -413,12 +413,18 @@ class WorkoutMedicalScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final problems = ref.watch(final9PrefsProvider).prefs.medicalProblems;
-    final line = medicalReminderLine(problems);
+    final content = ref.watch(memberDashboardProvider).value?.content ?? const {};
+    final title = contentCopy(content, 'medical.title', 'A quick health reminder');
+    final line = contentCopy(
+      content,
+      'medical.body',
+      medicalReminderLine(problems),
+    );
     return _SheetScaffold(
       title: "Today's workout",
       subtitle: _todayFocusSubtitle(ref),
       sheet: CanvasSheetBody(
-        title: 'A quick health reminder',
+        title: title,
         children: [
           Text(line, style: const TextStyle(color: AppColors.muted, height: 1.35)),
           const SizedBox(height: 14),
