@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/widgets/pocket_canvas.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../workout/domain/exercise_timer.dart';
 import 'home_profile_options.dart';
@@ -294,9 +295,17 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
         ? state.prefs.goal
         : goalLabelFromApi(goalCode);
     final duration = plan['duration_min'];
-    final nextMinutes = duration is num
+    final rawMinutes = duration is num
         ? duration.toInt()
         : int.tryParse('$duration') ?? state.prefs.sessionMinutes;
+    final nextMinutes = snapPlanSetupDuration(
+      rawMinutes,
+      goal: nextGoal,
+      experience: 'intermediate',
+      trainPlace: 'gym',
+      hasStrengthEquipment: true,
+      minima: const {},
+    );
     if (nextType == state.prefs.planType &&
         nextGoal == state.prefs.goal &&
         nextMinutes == state.prefs.sessionMinutes) {

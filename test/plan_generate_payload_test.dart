@@ -143,6 +143,45 @@ void main() {
     );
   });
 
+  test('validateCustomDaysBeforeSave matches Nest 7d layout', () {
+    final days = [
+      for (var n = 1; n <= 7; n++)
+        {
+          'day_no': n,
+          'muscle_codes': switch (n) {
+            1 => ['chest', 'triceps'],
+            2 => ['legs'],
+            3 => ['back', 'biceps'],
+            4 => ['shoulders', 'abs'],
+            5 => ['forearms'],
+            6 => ['back'],
+            7 => ['shoulders'],
+            _ => <String>[],
+          },
+        },
+    ];
+    expect(
+      validateCustomDaysBeforeSave(
+        customDays: days,
+        goalLabel: 'Stay Fit',
+        area: 'full_body',
+      ),
+      isNull,
+    );
+    expect(
+      validateCustomDaysBeforeSave(
+        customDays: [
+          {'day_no': 1, 'muscle_codes': ['chest']},
+          {'day_no': 2, 'muscle_codes': []},
+          {'day_no': 3, 'muscle_codes': ['legs']},
+        ],
+        goalLabel: 'Stay Fit',
+        area: 'full_body',
+      ),
+      contains('Day 2'),
+    );
+  });
+
   test('buildPlanVerifyPayload never empty and prefers plan id', () {
     final body = buildPlanVerifyPayload({
       'plan': {'id': 'plan-123', 'title': 'Week 1'},

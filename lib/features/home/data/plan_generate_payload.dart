@@ -178,6 +178,145 @@ bool customPickConflictsShoulders(String code, Iterable<String> current) {
   return customShouldersForbidden(next);
 }
 
+/// Same adjacency key Nest uses for "no muscle on two days in a row".
+String customAdjacentFamilyKey(String code) {
+  final c = code.trim().toLowerCase();
+  if (_kBackFamily.contains(c)) return c == 'back' ? 'back' : c;
+  if (_kArmFamily.contains(c)) return c == 'arms' ? 'arms' : c;
+  return c;
+}
+
+bool customDayCodesClashAcrossDays(Iterable<String> dayA, Iterable<String> dayB) {
+  final nextKeys = {for (final c in dayB) customAdjacentFamilyKey(c)};
+  for (final code in dayA) {
+    if (nextKeys.contains(customAdjacentFamilyKey(code))) return true;
+  }
+  return false;
+}
+
+/// Full-body 7-day designs should hit each main group once per week (Custom Setup hint).
+String? customWeekMainMuscleMessage({
+  required Iterable<String> allMuscleCodes,
+  required String area,
+  required int daysPerWeek,
+}) {
+  if (area != 'full_body' || daysPerWeek < 7) return null;
+  final codes = {for (final c in allMuscleCodes) c.trim().toLowerCase()};
+  const missing = <String, Iterable<String>>{
+    'Chest': {'chest'},
+    'Back': _kBackFamily,
+    'Legs': {'legs', 'glutes', 'quads', 'hamstrings', 'calves'},
+    'Shoulders': {'shoulders'},
+    'Abs': {'abs', 'obliques', 'abs_rectus'},
+    'Arms': _kArmFamily,
+  };
+  final gaps = <String>[];
+  for (final entry in missing.entries) {
+    if (!entry.value.any(codes.contains)) gaps.add(entry.key);
+  }
+  if (gaps.isEmpty) return null;
+  return 'For a 7-day Full Body week, add at least once: ${gaps.join(', ')}.';
+}
+
+/// Client-side gate before PUT /members/me/custom-plans (mirrors Nest validateCustomDays).
+String? validateCustomDaysBeforeSave({
+  required List<Map<String, dynamic>> customDays,
+  required String goalLabel,
+  required String area,
+}) {
+  if (customDays.length < 3 || customDays.length > 7) {
+    return 'Custom Plan needs 3–7 days.';
+  }
+  final goal = goalLabel.toLowerCase().contains('fat') ? 'fat_loss' : 'stay_fit';
+  final limit = goal == 'fat_loss' ? 2 : 3;
+  final byDay = <int, List<String>>{};
+  for (final day in customDays) {
+    final dayNo = (day['day_no'] as num?)?.toInt() ?? 0;
+    final raw = day['muscle_codes'];
+    final codes = raw is List
+        ? [
+            for (final c in raw) '${c ?? ''}'.trim().toLowerCase(),
+          ].where((c) => c.isNotEmpty).toList()
+        : <String>[];
+    if (codes.isEmpty) {
+      return 'Custom Day $dayNo needs at least one muscle.';
+    }
+    if (codes.length > limit) {
+      return goal == 'fat_loss'
+          ? 'Fat Loss Custom days allow up to 2 muscles.'
+          : 'Custom days allow up to 3 muscles.';
+    }
+    if (codes.toSet().length != codes.length) {
+      return 'Custom Day $dayNo repeats a muscle.';
+    }
+    if (customShouldersForbidden(codes)) {
+      return "Shoulders can't be trained on the same day as Back or Biceps.";
+    }
+    for (final code in codes) {
+      if (!customPickInArea(code, area)) {
+        return '$code is outside the ${area.replaceAll('_', ' ')} area.';
+      }
+    }
+    byDay[dayNo] = codes;
+  }
+  final ordered = byDay.keys.toList()..sort();
+  for (var i = 0; i < ordered.length; i++) {
+    final dayNo = ordered[i];
+    final codes = byDay[dayNo] ?? const [];
+    final wraps = customDays.length == 7 && i == ordered.length - 1;
+    if (i == ordered.length - 1 && !wraps) continue;
+    final nextNo = ordered[(i + 1) % ordered.length];
+    final nextCodes = byDay[nextNo] ?? const [];
+    if (customDayCodesClashAcrossDays(codes, nextCodes)) {
+      final clash = codes.firstWhere(
+        (c) => {
+          for (final n in nextCodes) customAdjacentFamilyKey(n),
+        }.contains(customAdjacentFamilyKey(c)),
+        orElse: () => codes.first,
+      );
+      return "$clash can't be on two days in a row.";
+    }
+  }
+  final allCodes = [for (final list in byDay.values) ...list];
+  return customWeekMainMuscleMessage(
+    allMuscleCodes: allCodes,
+    area: area,
+    daysPerWeek: customDays.length,
+  );
+}
+
+bool customPickInArea(String code, String area) {
+  final c = code.trim().toLowerCase();
+  if (area == 'full_body') return true;
+  const upper = {
+    'shoulders',
+    'chest',
+    'arms',
+    'biceps',
+    'triceps',
+    'forearms',
+    'back',
+    'lats',
+    'traps_neck',
+    'lower_back',
+    'abs',
+    'obliques',
+    'abs_rectus',
+  };
+  const lower = {
+    'legs',
+    'quads',
+    'hamstrings',
+    'glutes',
+    'calves',
+    'abs',
+    'obliques',
+    'abs_rectus',
+  };
+  if (area == 'upper_body') return upper.contains(c);
+  return lower.contains(c);
+}
+
 Map<String, dynamic> normalizeCustomPlanMap(Map raw) {
   final map = Map<String, dynamic>.from(raw);
   if (map['custom_consent'] != true && map['consent'] == true) {

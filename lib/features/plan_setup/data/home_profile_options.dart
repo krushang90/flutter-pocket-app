@@ -21,6 +21,7 @@ String normalizeProfileGoal(String? code) {
     case 'muscle':
     case 'Muscle building':
     case 'Muscle Building':
+    case 'Muscle Bldg.':
       return 'muscle_building';
     case 'stay_fit':
     case 'recomp':
@@ -52,3 +53,6 @@ String goalLabelFromApi(String? code) {
 String goalApiFromLabel(String label) => normalizeProfileGoal(label);
 
 const homeWeightUnits = <String>['kg', 'lb'];
+
+/// Plan Setup DURATION row — fixed PDF session lengths (not signup catalog).
+const kPlanSetupDurationMinutes = <int>[45, 60, 75, 90, 120];

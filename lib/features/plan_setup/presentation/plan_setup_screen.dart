@@ -366,48 +366,32 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             const _Section('DURATION'),
             Builder(
               builder: (context) {
-                final optionsAsync = ref.watch(catalogOptionsProvider);
-                final chips = sessionChipsFor(
+                final chips = planSetupDurationChips();
+                final trainPlace =
+                    '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}';
+                final hasStrength = equipmentListHasStrength([
+                  for (final row
+                      in ref.watch(equipmentListProvider).value ?? const [])
+                    '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+                ]);
+                final minima =
+                    ref.watch(catalogOptionsProvider).value?.durationMinima ??
+                        const {};
+                final snapped = snapPlanSetupDuration(
+                  prefs.sessionMinutes,
                   goal: prefs.goal,
                   experience: experience,
-                  trainPlace:
-                      '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
-                  presets: optionsAsync.value?.sessionMinutes ?? const [],
-                  minima: optionsAsync.value?.durationMinima ?? const {},
-                  hasStrengthEquipment: equipmentListHasStrength([
-                    for (final row
-                        in ref.watch(equipmentListProvider).value ?? const [])
-                      '${row['equipment_item_id'] ?? row['id'] ?? ''}',
-                  ]),
+                  trainPlace: trainPlace,
+                  hasStrengthEquipment: hasStrength,
+                  minima: minima,
                 );
-                if (optionsAsync.isLoading && chips.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                if (chips.isEmpty) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        optionsAsync.hasError
-                            ? memberFacingError(optionsAsync.error)
-                            : 'No session lengths yet. Try again.',
-                        style: const TextStyle(
-                          color: AppColors.muted,
-                          height: 1.35,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      PocketGhostButton(
-                        label: 'Retry',
-                        onPressed: () => ref
-                            .read(catalogOptionsProvider.notifier)
-                            .refresh(),
-                      ),
-                    ],
-                  );
+                if (snapped != prefs.sessionMinutes) {
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    ref.read(final9PrefsProvider.notifier).patch(
+                          prefs.copyWith(sessionMinutes: snapped),
+                          markDirty: false,
+                        );
+                  });
                 }
                 return Row(
                   children: [
@@ -517,10 +501,33 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       if (!switchFull) return;
       planType = 'full_body';
     }
+    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+    final nested = memberProfileMap(profile);
+    final experience =
+        '${nested['experience_level'] ?? nested['experience'] ?? 'intermediate'}';
+    final trainPlace =
+        '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}';
+    final liveIds = [
+      for (final row in ref.read(equipmentListProvider).value ?? const [])
+        '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+    ];
+    final hasStrength = trainPlace != 'none' && equipmentListHasStrength(liveIds);
+    final minima =
+        ref.read(catalogOptionsProvider).value?.durationMinima ?? const {};
+    final nextGoal = goalLabelFromApi(normalized);
+    final nextMinutes = snapPlanSetupDuration(
+      prefs.sessionMinutes,
+      goal: nextGoal,
+      experience: experience,
+      trainPlace: trainPlace,
+      hasStrengthEquipment: hasStrength,
+      minima: minima,
+    );
     await ref.read(final9PrefsProvider.notifier).patch(
           prefs.copyWith(
-            goal: goalLabelFromApi(normalized),
+            goal: nextGoal,
             planType: planType,
+            sessionMinutes: nextMinutes,
           ),
         );
   }
@@ -628,7 +635,11 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         await ref.read(final9PrefsProvider.notifier).patch(
               ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
             );
-        if (mounted) context.push('/app/custom-setup');
+        if (mounted) {
+          context.push(
+            '/app/custom-setup?days=$day&name=${Uri.encodeComponent('Full Body')}',
+          );
+        }
       } else if (mounted) {
         setState(() {
           _days = 5;
@@ -730,16 +741,38 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             minima:
                 ref.read(catalogOptionsProvider).value?.durationMinima ?? const {},
           );
-    if (prefs.sessionMinutes < minDuration) {
+    var sessionMinutes = prefs.sessionMinutes;
+    if (sessionMinutes < minDuration) {
+      final bumped = snapPlanSetupDuration(
+        sessionMinutes,
+        goal: prefs.goal,
+        experience: experience,
+        trainPlace: nestPlace,
+        hasStrengthEquipment: hasStrength,
+        minima:
+            ref.read(catalogOptionsProvider).value?.durationMinima ?? const {},
+      );
+      if (bumped < minDuration) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Session duration must be at least $minDuration minutes. Pick $minDuration or longer.',
+            ),
+          ),
+        );
+        return;
+      }
+      sessionMinutes = bumped;
+      await ref.read(final9PrefsProvider.notifier).patch(
+            prefs.copyWith(sessionMinutes: bumped),
+          );
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(
-            'Session duration must be at least $minDuration minutes.',
-          ),
+          content: Text('Duration set to $bumped min for your goal.'),
         ),
       );
-      return;
     }
 
     if (prefs.planType == 'custom') {
@@ -803,7 +836,9 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       ),
     );
     if (save != true || !context.mounted) return;
-    final latestPrefs = ref.read(final9PrefsProvider).prefs;
+    final latestPrefs = ref.read(final9PrefsProvider).prefs.copyWith(
+          sessionMinutes: sessionMinutes,
+        );
     await ref.read(pocketMemberRepositoryProvider).syncPlanPrefsToNest(
           prefs: latestPrefs,
           equipmentItemIds:

@@ -1532,10 +1532,12 @@ class CustomSetupScreen extends ConsumerStatefulWidget {
     super.key,
     this.planName,
     this.startBlank = false,
+    this.initialDays,
   });
 
   final String? planName;
   final bool startBlank;
+  final int? initialDays;
 
   @override
   ConsumerState<CustomSetupScreen> createState() => _CustomSetupScreenState();
@@ -1553,25 +1555,73 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
     final rawName = (widget.planName ?? '').trim();
     _planName = rawName.isEmpty ? 'Full Body' : rawName;
     if (widget.startBlank) {
-      _days = 4;
+      _days = _clampDays(widget.initialDays ?? 4);
       _picks
         ..clear()
-        ..addAll({
-          1: <String>{},
-          2: <String>{},
-          3: <String>{},
-          4: <String>{},
-        });
-      _loaded = true;
+        ..addAll({for (var d = 1; d <= _days; d++) d: <String>{}});
+      WidgetsBinding.instance.addPostFrameCallback((_) => _applyStoredDayCount());
     } else {
-      _picks.addAll({
-        1: {'Chest', 'Triceps'},
-        2: {'Legs'},
-        3: {'Back', 'Biceps'},
-        4: {'Shoulders', 'Abs'},
+      _days = _clampDays(widget.initialDays ?? 4);
+      if (_days >= 7) {
+        _picks.addAll({
+          1: {'Chest', 'Triceps'},
+          2: {'Legs'},
+          3: {'Back', 'Biceps'},
+          4: {'Shoulders', 'Abs'},
+          5: {'Forearms'},
+          6: {'Back'},
+          7: {'Shoulders'},
+        });
+      } else {
+        _picks.addAll({
+          1: {'Chest', 'Triceps'},
+          2: {'Legs'},
+          3: {'Back', 'Biceps'},
+          4: {'Shoulders', 'Abs'},
+        });
+      }
+      for (var d = 1; d <= _days; d++) {
+        _picks.putIfAbsent(d, () => <String>{});
+      }
+      _picks.removeWhere((key, _) => key > _days);
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        await _applyStoredDayCount();
+        await _hydrateFromStore();
       });
-      WidgetsBinding.instance.addPostFrameCallback((_) => _hydrateFromStore());
     }
+  }
+
+  int _clampDays(int raw) => raw.clamp(3, 7);
+
+  Future<void> _applyStoredDayCount() async {
+    if (widget.initialDays != null) {
+      final n = _clampDays(widget.initialDays!);
+      if (!mounted) return;
+      setState(() {
+        _days = n;
+        for (var d = 1; d <= _days; d++) {
+          _picks.putIfAbsent(d, () => <String>{});
+        }
+        _picks.removeWhere((key, _) => key > _days);
+        if (widget.startBlank) _loaded = true;
+      });
+      return;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    final stored = prefs.getInt('pocket_days_per_week');
+    if (stored == null || stored < 3 || stored > 7) {
+      if (widget.startBlank && mounted) setState(() => _loaded = true);
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _days = stored;
+      for (var d = 1; d <= _days; d++) {
+        _picks.putIfAbsent(d, () => <String>{});
+      }
+      _picks.removeWhere((key, _) => key > _days);
+      if (widget.startBlank) _loaded = true;
+    });
   }
 
   Future<void> _hydrateFromStore() async {
@@ -1644,8 +1694,8 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
     return true;
   }
 
-  Set<String> _adjacentCodes(int day) {
-    final codes = <String>{};
+  Set<String> _adjacentFamilyKeys(int day) {
+    final keys = <String>{};
     final neighbors = <int>{day - 1, day + 1};
     if (_days == 7) {
       if (day == 1) neighbors.add(_days);
@@ -1653,16 +1703,16 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
     }
     for (final neighbor in neighbors) {
       for (final label in _picks[neighbor] ?? const <String>{}) {
-        codes.add(muscleLabelToCode(label));
+        keys.add(customAdjacentFamilyKey(muscleLabelToCode(label)));
       }
     }
-    return codes;
+    return keys;
   }
 
   Future<void> _openMusclePicker(int day, int maxPicks) async {
     final current = _picks[day] ?? <String>{};
     if (current.length >= maxPicks) return;
-    final blocked = _adjacentCodes(day);
+    final blocked = _adjacentFamilyKeys(day);
     final currentCodes = {
       for (final label in current) muscleLabelToCode(label),
     };
@@ -1681,7 +1731,8 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
                   builder: (context) {
                     final code = muscleLabelToCode(label);
                     final taken = current.contains(label);
-                    final clash = blocked.contains(code) && !taken;
+                    final clash =
+                        blocked.contains(customAdjacentFamilyKey(code)) && !taken;
                     final shouldersClash =
                         customPickConflictsShoulders(code, currentCodes) &&
                             !taken;
@@ -1715,58 +1766,10 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
   }
 
   Future<void> _save() async {
-    final goal = ref.read(final9PrefsProvider).prefs.goal.toLowerCase();
-    final maxPicks = goal.contains('fat') ? 2 : 3;
-    for (var day = 1; day <= _days; day++) {
-      final labels = _picks[day] ?? const <String>{};
-      if (labels.isEmpty) return;
-      final codes = [for (final label in labels) muscleLabelToCode(label)];
-      if (codes.length > maxPicks) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              goal.contains('fat')
-                  ? 'Fat Loss Custom days allow up to 2 muscles.'
-                  : 'Custom days allow up to 3 muscles.',
-            ),
-          ),
-        );
-        return;
-      }
-      if (customShouldersForbidden(codes)) {
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              "Shoulders can't be trained on the same day as Back or Biceps.",
-            ),
-          ),
-        );
-        return;
-      }
-      final nextDay = day < _days ? day + 1 : (_days == 7 ? 1 : null);
-      if (nextDay != null) {
-        final nextCodes = {
-          for (final label in _picks[nextDay] ?? const <String>{})
-            muscleLabelToCode(label),
-        };
-        for (final code in codes) {
-          if (nextCodes.contains(code)) {
-            if (!mounted) return;
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text("$code can't be on two days in a row.")),
-            );
-            return;
-          }
-        }
-      }
-    }
+    final goalLabel = ref.read(final9PrefsProvider).prefs.goal;
     final customDays = <Map<String, dynamic>>[];
-    final picksJson = <String, List<String>>{};
     for (var day = 1; day <= _days; day++) {
       final labels = _picks[day] ?? const <String>{};
-      picksJson['$day'] = labels.toList();
       customDays.add({
         'day_no': day,
         'muscle_codes': [
@@ -1775,15 +1778,29 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
         'session_kind': 'core_equip',
       });
     }
-    final now = DateTime.now();
-    final savedLabel = '${now.day} ${_monthShort(now.month)}';
     final area = _planName.toLowerCase().contains('upper')
         ? 'upper_body'
         : _planName.toLowerCase().contains('lower')
             ? 'lower_body'
             : 'full_body';
+    final validation = validateCustomDaysBeforeSave(
+      customDays: customDays,
+      goalLabel: goalLabel,
+      area: area,
+    );
+    if (validation != null) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(validation)),
+      );
+      return;
+    }
+
+    final repo = ref.read(pocketMemberRepositoryProvider);
+    final hadDesigned =
+        customPlanIsDesigned(await repo.loadActiveCustomPlan());
     try {
-      await ref.read(pocketMemberRepositoryProvider).memberApi.putCustomPlan({
+      await repo.memberApi.putCustomPlan({
         'area': area,
         'days_per_week': _days,
         'name': _planName,
@@ -1798,8 +1815,15 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
       );
       return;
     }
+    await ref.read(final9PrefsProvider.notifier).patch(
+          ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
+        );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setInt('pocket_days_per_week', _days);
     if (!mounted) return;
-    context.push('/app/replace-consent');
+    context.push(
+      hadDesigned ? '/app/replace-consent' : '/app/replace-consent?fresh=1',
+    );
   }
 
   String _monthShort(int month) {
@@ -1965,7 +1989,9 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
 }
 
 class ReplaceConsentScreen extends ConsumerStatefulWidget {
-  const ReplaceConsentScreen({super.key});
+  const ReplaceConsentScreen({super.key, this.firstSave = false});
+
+  final bool firstSave;
 
   @override
   ConsumerState<ReplaceConsentScreen> createState() =>
@@ -2004,6 +2030,7 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
       ...?ref.watch(memberDashboardProvider).value?.content,
     };
     final consentBody = customConsentBody(content);
+    final firstSave = widget.firstSave;
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: Stack(
@@ -2022,11 +2049,15 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
                     borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
                   ),
                   child: CanvasSheetBody(
-                    title: 'Replace your saved plan?',
+                    title: firstSave
+                        ? 'Build your Custom plan?'
+                        : 'Replace your saved plan?',
                     children: [
-                      const Text(
-                        'You already have a saved Full Body Custom plan. Replace it with this new one?',
-                        style: TextStyle(color: AppColors.muted, height: 1.35),
+                      Text(
+                        firstSave
+                            ? 'Tick below, then we build workouts from your muscle picks.'
+                            : 'You already have a saved Custom plan. Replace it with this new one?',
+                        style: const TextStyle(color: AppColors.muted, height: 1.35),
                       ),
                       const SizedBox(height: 8),
                       Container(
@@ -2049,12 +2080,12 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
                       ),
                       const SizedBox(height: 12),
                       PocketPrimaryButton(
-                        label: 'Replace',
+                        label: firstSave ? 'Build my plan' : 'Replace',
                         onPressed: _agree ? _acceptAndGenerate : null,
                       ),
                       const SizedBox(height: 8),
                       PocketGhostButton(
-                        label: 'Keep old',
+                        label: firstSave ? 'Back to edit' : 'Keep old',
                         onPressed: () => context.pop(),
                       ),
                     ],
@@ -2514,12 +2545,29 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
               minima:
                   ref.read(catalogOptionsProvider).value?.durationMinima ?? const {},
             );
-      if (prefs.sessionMinutes < minDuration) {
-        throw ApiFailure(
-          'Session duration must be at least $minDuration minutes.',
-          endpoint: '/plans/generate',
-          statusCode: 400,
+      var sessionMinutes = prefs.sessionMinutes;
+      if (sessionMinutes < minDuration) {
+        final minima =
+            ref.read(catalogOptionsProvider).value?.durationMinima ?? const {};
+        final bumped = snapPlanSetupDuration(
+          sessionMinutes,
+          goal: prefs.goal,
+          experience: experience,
+          trainPlace: place,
+          hasStrengthEquipment: hasStrength,
+          minima: minima,
         );
+        if (bumped < minDuration) {
+          throw ApiFailure(
+            'Session duration must be at least $minDuration minutes.',
+            endpoint: '/plans/generate',
+            statusCode: 400,
+          );
+        }
+        sessionMinutes = bumped;
+        await ref.read(final9PrefsProvider.notifier).patch(
+              prefs.copyWith(sessionMinutes: bumped),
+            );
       }
 
       if (prefs.planType == 'custom') {

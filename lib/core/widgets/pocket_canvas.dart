@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../features/plan_setup/data/home_profile_options.dart';
 import '../theme/app_colors.dart';
 
 int signupPercent(int step) => ((step / 15) * 100).round();
@@ -142,6 +143,36 @@ List<int> sessionChipsFor({
     minima: minima,
   );
   return [for (final minutes in presets) if (minutes >= min) minutes];
+}
+
+/// Plan Setup always shows exactly [kPlanSetupDurationMinutes] (ignore API presets).
+List<int> planSetupDurationChips() =>
+    List<int>.from(kPlanSetupDurationMinutes);
+
+/// Snap into fixed Plan Setup chips: smallest value ≥ max([current], PDF minimum).
+int snapPlanSetupDuration(
+  int current, {
+  required String goal,
+  required String experience,
+  required String trainPlace,
+  bool? hasStrengthEquipment,
+  Map<String, int> minima = const {},
+}) {
+  final min = sessionMinimumMinutes(
+    goal: goal,
+    experience: experience,
+    trainPlace: trainPlace,
+    hasStrengthEquipment: hasStrengthEquipment,
+    minima: minima,
+  );
+  final target = current < min ? min : current;
+  for (final minutes in kPlanSetupDurationMinutes) {
+    if (minutes >= target) return minutes;
+  }
+  for (final minutes in kPlanSetupDurationMinutes) {
+    if (minutes >= min) return minutes;
+  }
+  return 120;
 }
 
 int sessionDefaultMinutes({

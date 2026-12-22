@@ -205,15 +205,21 @@ GoRouter createAppRouter(Ref ref) {
           final name = state.uri.queryParameters['name'] ??
               (state.extra is String ? state.extra as String : null);
           final blank = state.uri.queryParameters['blank'] == '1';
+          final daysParam = int.tryParse(
+            state.uri.queryParameters['days'] ?? '',
+          );
           return CustomSetupScreen(
             planName: name,
             startBlank: blank || name == null || name.trim().isEmpty,
+            initialDays: daysParam,
           );
         },
       ),
       GoRoute(
         path: '/app/replace-consent',
-        builder: (context, state) => const ReplaceConsentScreen(),
+        builder: (context, state) => ReplaceConsentScreen(
+          firstSave: state.uri.queryParameters['fresh'] == '1',
+        ),
       ),
       GoRoute(
         path: '/app/days-week',
