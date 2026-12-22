@@ -1255,6 +1255,7 @@ class CustomPlansScreen extends ConsumerStatefulWidget {
 
 class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
   List<Map<String, dynamic>> _plans = const [];
+  String? _busyKey;
 
   @override
   void initState() {
@@ -1307,6 +1308,87 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
     if (name.contains('upper')) return 'upper_body';
     if (name.contains('lower')) return 'lower_body';
     return 'full_body';
+  }
+
+  Map<String, dynamic> _stubForPlan(Map<String, dynamic> plan) {
+    return {
+      'name': plan['name'],
+      'designed': false,
+      'custom_area': _customPlanArea(plan),
+    };
+  }
+
+  bool _cardBusy(int index) =>
+      _busyKey != null && _busyKey!.startsWith('$index:');
+
+  Future<void> _deletePlan(int index) async {
+    final busy = '$index:Delete';
+    if (_busyKey != null) return;
+    setState(() => _busyKey = busy);
+    final plan = Map<String, dynamic>.from(_plans[index]);
+    final name = '${plan['name']}';
+    final area = _customPlanArea(plan);
+    try {
+      if (_isDesigned(plan)) {
+        await ref
+            .read(pocketMemberRepositoryProvider)
+            .memberApi
+            .deleteCustomPlan(area);
+        await CustomPlanDraftStore().clear(area);
+      }
+      if (!mounted) return;
+      setState(() {
+        _plans = [..._plans];
+        _plans[index] = _stubForPlan(plan);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('$name plan removed')),
+      );
+      try {
+        await _load();
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(memberFacingError(e))),
+        );
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(memberFacingError(e))),
+      );
+    } finally {
+      if (mounted) setState(() => _busyKey = null);
+    }
+  }
+
+  Future<void> _onPlanAction(int index, String action) async {
+    if (_busyKey != null) return;
+    final name = '${_plans[index]['name']}';
+    if (action == 'Use') {
+      setState(() => _busyKey = '$index:Use');
+      try {
+        await _markActive(index);
+      } finally {
+        if (mounted) setState(() => _busyKey = null);
+      }
+      return;
+    }
+    if (action == 'Delete') {
+      await _deletePlan(index);
+      return;
+    }
+    if (action == 'Edit') {
+      context.push(
+        '/app/custom-setup?name=${Uri.encodeComponent(name)}',
+      );
+      return;
+    }
+    if (action == 'New') {
+      context.push(
+        '/app/custom-setup?name=${Uri.encodeComponent(name)}&blank=1',
+      );
+    }
   }
 
   Future<void> _markActive(int index) async {
@@ -1452,9 +1534,11 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
                           if (!_isDesigned(_plans[i]))
                             PocketGhostButton(
                               label: 'Design',
-                              onPressed: () => context.push(
-                                '/app/custom-setup?name=${Uri.encodeComponent('${_plans[i]['name']}')}',
-                              ),
+                              onPressed: _busyKey != null
+                                  ? null
+                                  : () => context.push(
+                                        '/app/custom-setup?name=${Uri.encodeComponent('${_plans[i]['name']}')}&blank=1',
+                                      ),
                             )
                           else
                             Row(
@@ -1469,60 +1553,13 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
                                     child: Padding(
                                       padding: const EdgeInsets.only(right: 6),
                                       child: OutlinedButton(
-                                        onPressed: action == 'Delete' &&
-                                                usingCustom &&
-                                                _plans[i]['active'] == true
+                                        onPressed: _cardBusy(i) ||
+                                                (action == 'Delete' &&
+                                                    usingCustom &&
+                                                    _plans[i]['active'] ==
+                                                        true)
                                             ? null
-                                            : () async {
-                                                final name =
-                                                    '${_plans[i]['name']}';
-                                                if (action == 'Use') {
-                                                  await _markActive(i);
-                                                } else if (action == 'Delete') {
-                                                  if (!_isDesigned(_plans[i])) {
-                                                    if (!mounted) return;
-                                                    setState(
-                                                      () => _plans = [
-                                                        ..._plans
-                                                      ]..removeAt(i),
-                                                    );
-                                                    return;
-                                                  }
-                                                  try {
-                                                    final area = _customPlanArea(
-                                                      Map<String, dynamic>.from(
-                                                        _plans[i],
-                                                      ),
-                                                    );
-                                                    await ref
-                                                        .read(
-                                                          pocketMemberRepositoryProvider,
-                                                        )
-                                                        .memberApi
-                                                        .deleteCustomPlan(area);
-                                                    await _load();
-                                                  } catch (e) {
-                                                    if (!mounted) return;
-                                                    ScaffoldMessenger.of(
-                                                      context,
-                                                    ).showSnackBar(
-                                                      SnackBar(
-                                                        content: Text(
-                                                          memberFacingError(e),
-                                                        ),
-                                                      ),
-                                                    );
-                                                  }
-                                                } else if (action == 'Edit') {
-                                                  context.push(
-                                                    '/app/custom-setup?name=${Uri.encodeComponent(name)}',
-                                                  );
-                                                } else {
-                                                  context.push(
-                                                    '/app/custom-setup?name=${Uri.encodeComponent(name)}&blank=1',
-                                                  );
-                                                }
-                                              },
+                                            : () => _onPlanAction(i, action),
                                         style: OutlinedButton.styleFrom(
                                           foregroundColor: action == 'Delete'
                                               ? AppColors.danger
@@ -1531,8 +1568,10 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
                                             color: AppColors.border,
                                           ),
                                           padding: const EdgeInsets.symmetric(
-                                            vertical: 12,
+                                            vertical: 14,
                                           ),
+                                          minimumSize:
+                                              const Size(0, 48),
                                         ),
                                         child: Text(
                                           action,
@@ -1597,41 +1636,28 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
     super.initState();
     final rawName = (widget.planName ?? '').trim();
     _planName = rawName.isEmpty ? 'Full Body' : rawName;
-    if (widget.startBlank) {
-      _days = _clampDays(widget.initialDays ?? 4);
-      _picks
-        ..clear()
-        ..addAll({for (var d = 1; d <= _days; d++) d: <String>{}});
-      WidgetsBinding.instance.addPostFrameCallback((_) => _applyStoredDayCount());
-    } else {
-      _days = _clampDays(widget.initialDays ?? 4);
-      if (_days >= 7) {
-        _picks.addAll({
-          1: {'Chest', 'Triceps'},
-          2: {'Legs'},
-          3: {'Back', 'Biceps'},
-          4: {'Shoulders', 'Abs'},
-          5: {'Forearms'},
-          6: {'Back'},
-          7: {'Shoulders'},
-        });
-      } else {
-        _picks.addAll({
-          1: {'Chest', 'Triceps'},
-          2: {'Legs'},
-          3: {'Back', 'Biceps'},
-          4: {'Shoulders', 'Abs'},
-        });
-      }
-      for (var d = 1; d <= _days; d++) {
-        _picks.putIfAbsent(d, () => <String>{});
-      }
-      _picks.removeWhere((key, _) => key > _days);
-      WidgetsBinding.instance.addPostFrameCallback((_) async {
-        await _applyStoredDayCount();
-        await _hydrateFromStore();
-      });
+    _days = _clampDays(widget.initialDays ?? 4);
+    _picks
+      ..clear()
+      ..addAll({for (var d = 1; d <= _days; d++) d: <String>{}});
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _applyStoredDayCount();
+      await _hydrateFromStore();
+    });
+  }
+
+  void _ensureDaySlots() {
+    for (var d = 1; d <= _days; d++) {
+      _picks.putIfAbsent(d, () => <String>{});
     }
+    _picks.removeWhere((key, _) => key > _days);
+  }
+
+  void _applyPicksFromMap(Map<int, Set<String>> nextPicks) {
+    _picks
+      ..clear()
+      ..addAll(nextPicks);
+    _ensureDaySlots();
   }
 
   int _clampDays(int raw) => raw.clamp(3, 7);
@@ -1642,117 +1668,116 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
       if (!mounted) return;
       setState(() {
         _days = n;
-        for (var d = 1; d <= _days; d++) {
-          _picks.putIfAbsent(d, () => <String>{});
-        }
-        _picks.removeWhere((key, _) => key > _days);
-        if (widget.startBlank) _loaded = true;
+        _ensureDaySlots();
       });
       return;
     }
     final prefs = await SharedPreferences.getInstance();
     final stored = prefs.getInt('pocket_days_per_week');
     if (stored == null || stored < 3 || stored > 7) {
-      if (widget.startBlank && mounted) setState(() => _loaded = true);
       return;
     }
     if (!mounted) return;
     setState(() {
       _days = stored;
-      for (var d = 1; d <= _days; d++) {
-        _picks.putIfAbsent(d, () => <String>{});
-      }
-      _picks.removeWhere((key, _) => key > _days);
-      if (widget.startBlank) {
-        _loaded = true;
-        _captureBaseline();
-      }
+      _ensureDaySlots();
     });
   }
 
+  Map<int, Set<String>> _picksFromServerMap(Map<String, dynamic> match) {
+    final days = match['custom_days'] as List? ?? const [];
+    final nextPicks = <int, Set<String>>{};
+    final storedPicks = match['picks'];
+    if (storedPicks is Map) {
+      for (final entry in storedPicks.entries) {
+        final dayNo = int.tryParse('${entry.key}') ?? 0;
+        final labels = entry.value;
+        if (dayNo >= 1 && labels is List) {
+          nextPicks[dayNo] = {
+            for (final label in labels) '$label',
+          };
+        }
+      }
+    }
+    if (nextPicks.isEmpty) {
+      for (final day in days.whereType<Map>()) {
+        final dayNo = (day['day_no'] as num?)?.toInt() ?? 0;
+        final codes = day['muscle_codes'];
+        if (dayNo < 1 || codes is! List) continue;
+        nextPicks[dayNo] = {
+          for (final code in codes) muscleCodeToLabel('$code'),
+        };
+      }
+    }
+    return nextPicks;
+  }
+
+  Future<void> _finishHydrate({
+    int? days,
+    Map<int, Set<String>>? picks,
+  }) async {
+    if (!mounted) return;
+    setState(() {
+      if (days != null) _days = _clampDays(days);
+      if (picks != null) {
+        _applyPicksFromMap(picks);
+      } else {
+        _ensureDaySlots();
+      }
+      _loaded = true;
+    });
+    _captureBaseline();
+  }
+
   Future<void> _hydrateFromStore() async {
-    if (!widget.startBlank) {
-      final area = CustomPlanDraftStore.areaFromPlanName(_planName);
+    final area = CustomPlanDraftStore.areaFromPlanName(_planName);
+
+    if (widget.startBlank) {
       final draft = await _draftStore.load(area);
       if (draft != null && '${draft['name']}' == _planName) {
         final picks = CustomPlanDraftStore.picksFromDraft(draft);
         final draftDays = (draft['days'] as num?)?.toInt() ?? picks.length;
-        if (mounted) {
-          setState(() {
-            _days = _clampDays(draftDays);
-            _picks
-              ..clear()
-              ..addAll(picks);
-            for (var d = 1; d <= _days; d++) {
-              _picks.putIfAbsent(d, () => <String>{});
-            }
-            _loaded = true;
-          });
-          _captureBaseline();
-        }
-        return;
+        await _finishHydrate(days: draftDays, picks: picks);
+      } else {
+        await _finishHydrate();
       }
+      return;
     }
-    List<dynamic> decoded = const [];
+
+    Map<String, dynamic>? match;
     try {
       final res = await ref.read(pocketMemberRepositoryProvider).memberApi.fetchCustomPlans();
       final items = res['items'] ?? res['plans'];
-      if (items is List) decoded = items;
-    } catch (_) {}
-    if (decoded.isEmpty) {
-      if (mounted) setState(() => _loaded = true);
-      return;
-    }
-    try {
-      Map<String, dynamic>? match;
-      for (final item in decoded.whereType<Map>()) {
-        final map = Map<String, dynamic>.from(item);
-        if ('${map['name']}' == _planName && map['custom_days'] is List) {
-          match = map;
-        }
-      }
-      if (match == null) {
-        if (mounted) setState(() => _loaded = true);
-        return;
-      }
-      final days = match['custom_days'] as List;
-      final nextPicks = <int, Set<String>>{};
-      final storedPicks = match['picks'];
-      if (storedPicks is Map) {
-        for (final entry in storedPicks.entries) {
-          final dayNo = int.tryParse('${entry.key}') ?? 0;
-          final labels = entry.value;
-          if (dayNo >= 1 && labels is List) {
-            nextPicks[dayNo] = {
-              for (final label in labels) '$label',
-            };
+      if (items is List) {
+        for (final item in items.whereType<Map>()) {
+          final map = Map<String, dynamic>.from(item);
+          if ('${map['name']}' == _planName && customPlanIsDesigned(map)) {
+            match = map;
+            break;
           }
         }
       }
-      if (nextPicks.isEmpty) {
-        for (final day in days.whereType<Map>()) {
-          final dayNo = (day['day_no'] as num?)?.toInt() ?? 0;
-          final codes = day['muscle_codes'];
-          if (dayNo < 1 || codes is! List) continue;
-          nextPicks[dayNo] = {
-            for (final code in codes) muscleCodeToLabel('$code'),
-          };
-        }
-      }
-      if (!mounted) return;
-      setState(() {
-        _days = customPlanDayCount(match, fallback: nextPicks.length.clamp(3, 7));
-        _picks
-          ..clear()
-          ..addAll(nextPicks);
-        for (var d = 1; d <= _days; d++) {
-          _picks.putIfAbsent(d, () => <String>{});
-        }
-        _loaded = true;
-      });
-    } catch (_) {
-      if (mounted) setState(() => _loaded = true);
+    } catch (_) {}
+
+    if (match != null) {
+      final nextPicks = _picksFromServerMap(match);
+      final dayCount = customPlanDayCount(
+        match,
+        fallback: nextPicks.length.clamp(3, 7),
+      );
+      await _finishHydrate(days: dayCount, picks: nextPicks);
+      return;
     }
+
+    final draft = await _draftStore.load(area);
+    if (draft != null && '${draft['name']}' == _planName) {
+      final picks = CustomPlanDraftStore.picksFromDraft(draft);
+      final draftDays = (draft['days'] as num?)?.toInt() ?? picks.length;
+      await _finishHydrate(days: draftDays, picks: picks);
+      return;
+    }
+
+    await _finishHydrate(picks: {for (var d = 1; d <= _days; d++) d: <String>{}});
   }
 
 
