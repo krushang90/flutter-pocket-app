@@ -26,7 +26,7 @@ flutter build apk --release --target-platform android-arm64
 mkdir dist 2>nul
 copy build\app\outputs\flutter-apk\app-release.apk dist\pocket-member-beige-<version>-arm64.apk
 ```
-Current handoff name example: `dist/pocket-member-beige-0.1.6-arm64.apk`
+Current handoff name example: `dist/pocket-member-beige-0.1.8-arm64.apk`
 
 ## Add / remove a module
 1. Create `lib/features/<name>/` with data/domain/presentation + `*_module` wiring
