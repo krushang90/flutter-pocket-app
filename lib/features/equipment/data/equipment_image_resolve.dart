@@ -35,6 +35,22 @@ const _slugAliases = <String, String>{
   'multi-hip-abductor': 'multiple-hip-abductor-machine',
 };
 
+/// Bodyweight / stretch titles → nearest equipment still (bundled webp).
+const _exerciseFileHints = <String, String>{
+  'ab machine': 'ab-machine',
+  'russian twist': 'twister-machine',
+  'dumbbell': 'dumbbells',
+  'kettlebell': 'kettlebells',
+  'medicine ball': 'medicine-ball',
+  'crunch': 'ab-coaster-crunch',
+  'sit-up': 'situp-bench',
+  'situp': 'situp-bench',
+  'plank': 'fitball',
+  'stretch': 'stick',
+  'oblique': 'ab-machine',
+  'lumbar': 'back-extension',
+};
+
 /// Prefer bundled asset; Nest URL is secondary.
 ({String? networkUrl, String? assetPath}) resolveEquipmentImage(
   CatalogItem item,
@@ -158,6 +174,13 @@ String? equipmentAssetForExerciseName(String name) {
     }
   }
   if (bestPath != null) return bestPath;
+
+  for (final entry in _exerciseFileHints.entries) {
+    if (lower.contains(entry.key)) {
+      final p = _assetFromSlug(entry.value);
+      if (p != null) return p;
+    }
+  }
 
   final words = lower.replaceAll(RegExp(r'[^a-z0-9]+'), ' ').split(' ');
   for (var len = words.length; len >= 1; len--) {

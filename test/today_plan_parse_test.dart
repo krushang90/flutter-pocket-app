@@ -78,12 +78,12 @@ void main() {
     );
   });
 
-  test('ExerciseView prefers Nest image_url over local asset', () {
+  test('ExerciseView drops placehold.co and uses equipment asset', () {
     final view = ExerciseView.fromMap({
-      'name': 'Bench Press',
+      'name': 'AB Machine',
       'image_url': 'https://placehold.co/400x400/png?text=Bench',
     });
-    expect(view.imageUrl, contains('placehold.co'));
-    expect(view.assetPath, isNull);
+    expect(view.imageUrl, isNull);
+    expect(view.assetPath, contains('ab-machine'));
   });
 }
