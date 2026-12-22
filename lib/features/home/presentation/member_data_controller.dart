@@ -167,10 +167,13 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
       exercises = extractExercises(todaySession, dayIndex: dayIndex);
     }
     if (!restLocked && exercises.isEmpty && today['exercises'] is List) {
-      exercises = [
-        for (final raw in today['exercises'] as List)
-          if (raw is Map) Map<String, dynamic>.from(raw),
-      ];
+      exercises = extractExercises(
+        <String, dynamic>{
+          'session': <String, dynamic>{},
+          'exercises': today['exercises'],
+        },
+        dayIndex: dayIndex,
+      );
     }
     if (exercises.isEmpty && !isRest) {
       exercises = extractExercises(plans, dayIndex: dayIndex);

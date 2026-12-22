@@ -32,8 +32,14 @@ class ExerciseView {
     final block = '${exercise['block'] ?? exercise['category'] ?? exercise['plan_block'] ?? ''}'
         .trim()
         .toLowerCase();
-    final sets = exercise['sets'] ?? '-';
-    final reps = exercise['reps'] ?? exercise['repetitions'] ?? '-';
+    final sets = exercise['sets'] ?? exercise['plan_sets'] ?? '-';
+    final repsMin = exercise['reps_min'] ?? exercise['plan_reps_min'];
+    final repsMax =
+        exercise['reps_max'] ?? exercise['plan_reps_max'] ?? exercise['repetitions'];
+    final reps = exercise['reps'] ??
+        (repsMin != null && repsMax != null && '$repsMin' != '$repsMax'
+            ? '$repsMin-$repsMax'
+            : '${repsMin ?? repsMax ?? '-'}');
     final muscle = exercise['muscle'] ??
         exercise['body_part'] ??
         exercise['category'];

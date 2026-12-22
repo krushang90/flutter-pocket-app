@@ -2431,7 +2431,6 @@ class HealthSafetyScreen extends ConsumerWidget {
                     try {
                       final body = await repo.buildGeneratePayloadFromServer(prefs: latest);
                       await repo.generateAndVerifyPlan(body);
-                      await ref.read(memberDashboardProvider.notifier).refresh();
                     } catch (e) {
                       if (context.mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
@@ -2446,9 +2445,9 @@ class HealthSafetyScreen extends ConsumerWidget {
                         );
                       }
                     }
-                  } else {
-                    await ref.read(memberDashboardProvider.notifier).refresh();
                   }
+                  if (!context.mounted) return;
+                  await ref.read(memberDashboardProvider.notifier).refresh();
                   if (context.mounted) context.pop();
                 },
               ),
