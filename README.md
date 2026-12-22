@@ -32,7 +32,7 @@ Current handoff name example: `dist/pocket-member-beige-0.1.9-arm64.apk`
 
 - **`main`** is the release branch for APK handoff.
 - Develop on a feature branch (e.g. `cursor/pocket-new-apk-b275`), open a PR to **`main`**, merge, then build the APK from **`main`**.
-- After merging Nest `Pocketgym-app` to `main`, confirm Vercel beige Production SHA matches before pointing new APKs at the API (see `Pocketgym-app/docs/DEPLOY_BEIGE.md`).
+- After merging Nest `Pocketgym-app` to `main`, confirm Vercel beige Production SHA matches, run `node scripts/plan-e2e-custom-app-flow.cjs` on beige, then build the APK from this branch (see `Pocketgym-app/docs/DEPLOY_BEIGE.md`).
 
 ## Add / remove a module
 1. Create `lib/features/<name>/` with data/domain/presentation + `*_module` wiring
