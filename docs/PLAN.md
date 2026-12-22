@@ -45,10 +45,13 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
 
-## This run (2026-12-22) — PDF plan generation + beige 21/21
+## This run (2026-12-22) — PDF plan DB + Custom 45m/4d + Flutter W01 lines
+- [x] Nest: `duration_minima` from `plan_rules_config`; Pro place budget (`pro-places.ts` + trim); Heart hold PDF message; migration `202612220001`; **`launch-gap-qa` 22/22** + `catalog-pdf-audit`; git `7ded9c2` on `main`, beige deployed.
+- [x] Flutter: Workout `reps_min`/`reps_max` display; Health save refresh before pop; git `02604f8` on `cursor/pocket-new-apk-b275`; emulator against beige API.
+
+## This run (2026-12-22 earlier) — PDF plan generation + beige 21/21
 - [x] Nest: fail-closed injury/cardio, real `target_sub_muscle_code`, §6.5 checks + retry, Fat Loss Upper/Lower 400 (even Section 4), signup `runtime` gates, show-again Now, calendar progress fields.
 - [x] Flutter: medical hold Start, S18/S02 consent, P15 `[n] exercises changed`, Custom On Day X, delete/restore, rating-after-weight-check, safety warning subtitle when no medical tick.
-- [x] Beige redeploy; `launch-gap-qa.cjs` **21/21** on live API. Emulator walk: demo + signup `99999990001`, Plan Setup Fat Loss sheet, Help, Settings consent.
 
 ## This run (2026-12-21) — Final PDF launch-gap close
 - [x] Rule 7 Heart condition: hydrate Nest injuries/medical, full Plan Setup list, doctor consent, weekly reminder, recovered, medical hold blocks Start.
