@@ -136,6 +136,31 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
             height: 1.3,
           ),
         ),
+        const SizedBox(height: 8),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton(
+            onPressed: () async {
+              final next = await context.push<List<String>>(
+                '/app/add-equipment',
+                extra: _selected.toList(),
+              );
+              if (next == null || !mounted) return;
+              setState(() {
+                _selected
+                  ..clear()
+                  ..addAll(next);
+              });
+            },
+            child: const Text(
+              'Choose leg, back & other machines',
+              style: TextStyle(
+                color: AppColors.orange,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ),
       ] else ...[
         EquipmentCategoryList(
           initiallyExpanded: true,
@@ -2520,10 +2545,11 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
       }
       if (mounted) setState(() => _ok = true);
     } catch (e) {
-      final msg = memberFacingError(
-        e,
-        'Could not build your plan. Try again.',
-      );
+      final content = {
+        ...?ref.read(catalogContentProvider).value,
+        ...?ref.read(memberDashboardProvider).value?.content,
+      };
+      final msg = planGenerateMemberError(e, content);
       if (mounted) setState(() => _error = msg);
     }
     if (mounted) setState(() => _busy = false);

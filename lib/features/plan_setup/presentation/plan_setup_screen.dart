@@ -803,6 +803,13 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       ),
     );
     if (save != true || !context.mounted) return;
+    final latestPrefs = ref.read(final9PrefsProvider).prefs;
+    await ref.read(pocketMemberRepositoryProvider).syncPlanPrefsToNest(
+          prefs: latestPrefs,
+          equipmentItemIds:
+              nestPlace == 'none' ? const <String>[] : liveIds,
+          trainingPlace: nestPlace,
+        );
     ref.read(final9PrefsProvider.notifier).clearDirty();
     if (context.mounted) context.push('/app/plan-ready-new');
   }

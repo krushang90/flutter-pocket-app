@@ -325,17 +325,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
     final restLocked = isRest && dashboard?.canStartWorkout != true;
     final hold = dashboard?.today['medical_hold'] == true;
     final empty = restLocked || hold || exercises == null || visible.isEmpty;
-    final strengthCount = visible.where((raw) {
-          final cat = '${raw['category'] ?? raw['block'] ?? ''}'.toLowerCase();
-          final title = ExerciseView.fromMap(raw).title.toLowerCase();
-          return !(cat.contains('cardio') ||
-              cat.contains('pro') ||
-              cat.contains('mobility') ||
-              cat.contains('floor') ||
-              title.contains('stretch') ||
-              title.contains('treadmill'));
-        })
-        .length;
+    final exerciseCount = visible.length;
     final profileRoot = dashboard?.profile ?? {};
     final nestedProfile = profileRoot['member'] ?? profileRoot['profile'] ?? profileRoot;
     final placeMap = nestedProfile is Map ? nestedProfile : profileRoot;
@@ -441,7 +431,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                         final pro = prefs.proWorkoutEnabled
                             ? ' · + $proCount stretches'
                             : '';
-                        return '${prefs.sessionMinutes} min · $strengthCount exercises$cardio$pro';
+                        return '${prefs.sessionMinutes} min · $exerciseCount exercises$cardio$pro';
                       }(),
                 style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),

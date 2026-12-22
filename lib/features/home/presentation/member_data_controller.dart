@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../data/pocket_member_repository.dart';
@@ -164,7 +165,27 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
             todayDate.startsWith(sessionDate));
     var exercises = <Map<String, dynamic>>[];
     if (!restLocked && sessionMap != null && sessionIsToday) {
-      exercises = extractExercises(todaySession, dayIndex: dayIndex);
+      final fromSession = extractExercises(todaySession, dayIndex: dayIndex);
+      final fromPlan = extractExercises(plans, dayIndex: dayIndex);
+      final status = '${sessionMap['status'] ?? ''}'.toLowerCase();
+      final inProgress =
+          status.contains('progress') || status == 'started' || status == 'in_progress';
+      exercises = fromSession;
+      if (!inProgress && fromPlan.length > fromSession.length) {
+        final sessionBlocks = {
+          for (final e in fromSession)
+            '${e['block'] ?? e['plan_block'] ?? ''}'.toLowerCase(),
+        };
+        final planBlocks = {
+          for (final e in fromPlan)
+            '${e['block'] ?? e['plan_block'] ?? ''}'.toLowerCase(),
+        };
+        if (planBlocks.contains('core') && !sessionBlocks.contains('core')) {
+          exercises = fromPlan;
+        } else if (fromSession.isEmpty && fromPlan.isNotEmpty) {
+          exercises = fromPlan;
+        }
+      }
     }
     if (!restLocked && exercises.isEmpty && today['exercises'] is List) {
       exercises = extractExercises(
@@ -360,6 +381,44 @@ String contentCopy(
   final value = content[key]?.trim();
   if (value != null && value.isNotEmpty) return value;
   return fallback;
+}
+
+/// Maps Nest plan-generate failures to `app_content` when keys exist.
+String planGenerateMemberError(
+  Object? error,
+  Map<String, String> content, [
+  String fallback = 'Could not build your plan. Try again.',
+]) {
+  final apiMsg = memberFacingError(error, fallback);
+  if (error is! ApiFailure) return apiMsg;
+  final lower = error.message.toLowerCase();
+  final code = (error.code ?? '').toLowerCase();
+  String? key;
+  if (lower.contains('medical') ||
+      lower.contains('doctor') ||
+      code.contains('medical')) {
+    key = 'plan.error.heart_consent';
+  } else if (lower.contains('3 plans in a row') ||
+      lower.contains('cannot stay for 3')) {
+    key = 'plan.error.rule_26';
+  } else if (lower.contains('pro workout')) {
+    key = 'plan.error.pro_required';
+  } else if (lower.contains('equipment %')) {
+    key = 'plan.error.equip_pct';
+  } else if (lower.contains('cardio is enabled')) {
+    key = 'plan.error.cardio_missing';
+  } else if (lower.contains('at least') && lower.contains('minute')) {
+    key = 'plan.error.duration_min';
+  } else if (lower.contains('full body') && lower.contains('fat')) {
+    key = 'plan.error.fat_loss_full_body';
+  } else if (lower.contains('injury') || lower.contains('leave out')) {
+    key = 'plan.error.injury_pool';
+  }
+  if (key != null) {
+    final mapped = contentCopy(content, key, '');
+    if (mapped.isNotEmpty) return mapped;
+  }
+  return apiMsg;
 }
 
 /// Splits Nest `medical.consent` into sheet body + tick label.
