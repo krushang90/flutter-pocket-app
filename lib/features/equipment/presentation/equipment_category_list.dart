@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/pocket_network_image.dart';
 import '../data/equipment_image_resolve.dart';
 import '../data/home_equipment_catalog.dart';
 
@@ -202,10 +203,7 @@ class EquipmentListTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            _EquipmentThumb(
-              networkUrl: resolved.networkUrl,
-              assetPath: resolved.assetPath,
-            ),
+            _EquipmentThumb(networkUrl: resolved.networkUrl),
           ],
         ),
       ),
@@ -213,20 +211,17 @@ class EquipmentListTile extends StatelessWidget {
   }
 }
 
-/// Fixed 64×64 thumb: local asset first, then Nest URL, then icon.
+/// Fixed 64×64 thumb from Nest `image_url`.
 class _EquipmentThumb extends StatelessWidget {
-  const _EquipmentThumb({
-    this.networkUrl,
-    this.assetPath,
-  });
+  const _EquipmentThumb({this.networkUrl});
 
   final String? networkUrl;
-  final String? assetPath;
 
   static const double _size = 64;
 
   @override
   Widget build(BuildContext context) {
+    final url = networkUrl?.trim();
     return SizedBox(
       width: _size,
       height: _size,
@@ -235,40 +230,18 @@ class _EquipmentThumb extends StatelessWidget {
         clipBehavior: Clip.hardEdge,
         child: ColoredBox(
           color: AppColors.canvasGrey,
-          child: _primaryImage(),
+          child: url != null &&
+                  url.isNotEmpty &&
+                  !isPlaceholderExerciseImageUrl(url)
+              ? PocketNetworkImage(
+                  url: url,
+                  size: _size,
+                  placeholder: _icon(),
+                )
+              : _icon(),
         ),
       ),
     );
-  }
-
-  Widget _primaryImage() {
-    final path = assetPath?.trim();
-    if (path != null && path.isNotEmpty) {
-      return Image.asset(
-        path,
-        width: _size,
-        height: _size,
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        errorBuilder: (context, error, stackTrace) => _networkOrIcon(),
-      );
-    }
-    return _networkOrIcon();
-  }
-
-  Widget _networkOrIcon() {
-    final url = networkUrl?.trim();
-    if (url != null && url.isNotEmpty) {
-      return Image.network(
-        url,
-        width: _size,
-        height: _size,
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        errorBuilder: (context, error, stackTrace) => _icon(),
-      );
-    }
-    return _icon();
   }
 
   Widget _icon() {
@@ -297,7 +270,6 @@ class CardioEquipmentTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final asset = cardioAssetForId(id, imageUrl: imageUrl, name: label);
     final net = imageUrl?.trim();
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -346,7 +318,7 @@ class CardioEquipmentTile extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
-                _EquipmentThumb(networkUrl: net, assetPath: asset),
+                _EquipmentThumb(networkUrl: net),
               ],
             ),
           ),

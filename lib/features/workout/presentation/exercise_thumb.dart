@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_colors.dart';
-import '../../equipment/data/equipment_image_resolve.dart';
+import '../../../core/widgets/pocket_network_image.dart';
 import '../domain/exercise_view.dart';
 
 /// Fixed square thumb for Workout list / session header.
@@ -32,45 +32,14 @@ class ExerciseThumb extends StatelessWidget {
   }
 
   Widget? _image() {
-    final asset = view.assetPath?.trim();
-    if (asset != null && asset.isNotEmpty) {
-      return Image.asset(
-        asset,
-        width: size,
-        height: size,
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        errorBuilder: (context, error, stackTrace) => _blockIcon(),
-      );
-    }
-    final network = _network();
-    if (network != null) return network;
-    final fallback = equipmentAssetForExerciseName(view.title);
-    if (fallback != null && fallback.isNotEmpty) {
-      return Image.asset(
-        fallback,
-        width: size,
-        height: size,
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        errorBuilder: (context, error, stackTrace) => _blockIcon(),
-      );
-    }
-    return null;
-  }
-
-  Widget? _network() {
     final url = view.imageUrl?.trim();
     if (url == null || url.isEmpty || isPlaceholderExerciseImageUrl(url)) {
       return null;
     }
-    return Image.network(
-      url,
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
-      gaplessPlayback: true,
-      errorBuilder: (context, error, stackTrace) => _blockIcon(),
+    return PocketNetworkImage(
+      url: url,
+      size: size,
+      placeholder: _blockIcon(),
     );
   }
 

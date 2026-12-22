@@ -26,6 +26,17 @@ class CatalogApi {
   Future<List<Map<String, dynamic>>> fetchEquipment() =>
       _fetchList(ApiEndpoints.catalogEquipment);
 
+  Future<Map<String, dynamic>> fetchEquipmentUi() async {
+    try {
+      final res = await _api.get<dynamic>(ApiEndpoints.catalogEquipmentUi);
+      final data = res.data;
+      if (data is Map) return Map<String, dynamic>.from(data);
+      return <String, dynamic>{};
+    } catch (e) {
+      throw mapDioToApiFailure(e, endpoint: ApiEndpoints.catalogEquipmentUi);
+    }
+  }
+
   Future<List<Map<String, dynamic>>> fetchExercises({String? gender}) {
     final path = (gender == null || gender.trim().isEmpty)
         ? ApiEndpoints.catalogExercises

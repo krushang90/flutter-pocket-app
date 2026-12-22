@@ -74,7 +74,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   WorkoutSessionStore get _store => ref.read(workoutSessionStoreProvider);
 
   Future<void> _applyRestPrefs() async {
-    final prefs = await Final9PrefsStore().load();
+    final prefs = await ref.read(final9PrefsStoreProvider).load();
     state = state.copyWith(
       setRestSec: clampSetRestSeconds(prefs.setRestSeconds),
       exerciseRestSec: clampExerciseRestSeconds(prefs.exerciseRestSeconds),
@@ -103,7 +103,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     List<Map<String, dynamic>> exercises, {
     int startIndex = 0,
   }) async {
-    final prefs = await Final9PrefsStore().load();
+    final prefs = await ref.read(final9PrefsStoreProvider).load();
     final visible = filterExercisesByBlockPrefs(exercises, prefs);
     if (visible.isEmpty) {
       throw StateError('No exercises to start');

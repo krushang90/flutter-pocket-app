@@ -106,7 +106,7 @@ OTP `9999999999` / `123456`. API script `Pocketgym-app/scripts/pdf-emulator-matr
 ## This run (2026-12-18) — Plan Setup sync + equipment list images
 - [x] Nest: `PUT /members/me/injuries` + `/medical`; persist generate prefs; empty gym/home gear → 400
 - [x] Flutter: `syncPlanPrefsToNest` before every generate; equipment place from UI; `training_place` aliases
-- [x] Equipment UI: category expandable list + thumbs; 94 local webp fallbacks (`assets/equipment/`)
+- [x] Equipment UI: category expandable list + thumbs; Nest `image_url` + `cached_network_image` (no bundled equipment webp)
 - [x] Beige redeployed; matrix **15/15**; live generate duration 60→75 new plan id; Workout shows Nest names
 - [x] Git: Pocketgym-app `fb59157` main; flutter-pocket-app `79d5694` on `cursor/pocket-new-apk-b275`
 

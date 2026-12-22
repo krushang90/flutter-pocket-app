@@ -312,14 +312,15 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             ),
             FutureBuilder<int>(
               future: () async {
-                final raw = (await SharedPreferences.getInstance())
-                    .getString('pocket_custom_plans');
-                if (raw == null || raw.isEmpty) return 0;
                 try {
-                  final decoded = jsonDecode(raw);
-                  if (decoded is! List) return 0;
+                  final res = await ref
+                      .read(pocketMemberRepositoryProvider)
+                      .memberApi
+                      .fetchCustomPlans();
+                  final items = res['items'] ?? res['plans'];
+                  if (items is! List) return 0;
                   var n = 0;
-                  for (final item in decoded.whereType<Map>()) {
+                  for (final item in items.whereType<Map>()) {
                     if (item['custom_days'] is List) n++;
                   }
                   return n;

@@ -139,7 +139,11 @@ class OnboardingRepository {
             : <String, dynamic>{},
       };
     }
-    final effectivePrefs = prefs ?? await Final9PrefsStore().load();
+    final effectivePrefs =
+        prefs ??
+        (runtime.isNotEmpty
+            ? Final9Prefs.fromRuntimePayload(runtime)
+            : const Final9Prefs());
     await memberApi.updateHomeGymProfile({
       'goal': goalApiFromLabel(effectivePrefs.goal),
       'session_duration_min': effectivePrefs.sessionMinutes,

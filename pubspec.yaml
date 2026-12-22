@@ -19,6 +19,7 @@ dependencies:
   url_launcher: ^6.3.3
   video_player: ^2.10.0
   in_app_review: ^2.0.10
+  cached_network_image: ^3.4.1
 
 dev_dependencies:
   flutter_test:
@@ -29,7 +30,6 @@ flutter:
   uses-material-design: true
   assets:
     - assets/images/pocket-logo.png
-    - assets/equipment/
   fonts:
     - family: Outfit
       fonts:

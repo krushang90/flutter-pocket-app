@@ -269,7 +269,6 @@ class PocketUiController extends Notifier<PocketUiState> {
   }
 
   Future<void> _hydrate() async {
-    state = await PocketUiStore().load();
     await hydrateFromNest();
   }
 
@@ -330,12 +329,10 @@ class PocketUiController extends Notifier<PocketUiState> {
       }
     } catch (_) {}
     state = next;
-    await PocketUiStore().save(next);
   }
 
   Future<void> patch(PocketUiState next) async {
     state = next;
-    await PocketUiStore().save(next);
     try {
       await ref.read(memberApiProvider).putMemberSettings({
         'show_calendar': next.calendarEnabled,

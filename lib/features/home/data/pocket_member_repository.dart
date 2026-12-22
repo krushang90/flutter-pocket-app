@@ -12,8 +12,10 @@ import '../../../core/network/session_api.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../auth/data/mock_auth.dart';
 import '../../catalog/data/catalog_repository.dart';
+import '../../equipment/data/equipment_ui_rules.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
+import '../../workout/domain/favourite_rules.dart';
 import '../../plan_setup/data/home_profile_options.dart';
 import '../../plan_setup/data/medical_copy.dart';
 import 'demo_member_data.dart';
@@ -306,8 +308,21 @@ class PocketMemberRepository {
 
   Future<void> _ensureEquipmentCatalogLoaded() async {
     if (EquipmentCatalogRegistry.activeCategories.isNotEmpty) return;
-    final rows = await catalogApi.fetchEquipment();
-    equipmentCategoriesFromApiRows(rows);
+    final payload = await catalogApi.fetchEquipmentUi();
+    final rules = payload['rules'];
+    if (rules is Map) {
+      EquipmentUiRegistry.replace(
+        EquipmentUiRules.fromJson(Map<String, dynamic>.from(rules)),
+      );
+    }
+    final items = payload['items'];
+    if (items is List) {
+      equipmentCategoriesFromApiRows(
+        items.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
+      );
+      return;
+    }
+    equipmentCategoriesFromApiRows(await catalogApi.fetchEquipment());
   }
 
   Future<String> _resolveTrainingPlace() async {
@@ -343,9 +358,37 @@ class PocketMemberRepository {
     try {
       runtime = await fetchRuntime();
     } catch (_) {}
-    final ui = await PocketUiStore().load();
     Map<String, dynamic>? customPlan;
-    final effectivePrefs = prefs ?? await Final9PrefsStore().load();
+    final effectivePrefs =
+        prefs ??
+        (runtime.isNotEmpty
+            ? Final9Prefs.fromRuntimePayload(runtime)
+            : await Final9PrefsStore(this).load());
+    final favourites = <String>[];
+    final favouriteDetails = <String, FavouriteSlot>{};
+    try {
+      final fav = await memberApi.fetchFavourites();
+      final items = fav['items'] ?? fav['favourites'];
+      if (items is List) {
+        for (final row in items.whereType<Map>()) {
+          final map = Map<String, dynamic>.from(row);
+          final name = '${map['name'] ?? ''}'.trim();
+          if (name.isEmpty) continue;
+          favourites.add(name);
+          favouriteDetails[name] = FavouriteSlot(
+            name: name,
+            muscle: '${map['main_muscle_code'] ?? map['muscle'] ?? ''}',
+            type: '${map['exercise_type'] ?? map['type'] ?? 'equipment'}',
+            exerciseId: '${map['exercise_id'] ?? ''}'.trim(),
+            imageUrl: '${map['image_url'] ?? ''}'.trim(),
+          );
+        }
+      }
+    } catch (_) {}
+    final ui = PocketUiState(
+      favourites: favourites,
+      favouriteDetails: favouriteDetails,
+    );
     if (effectivePrefs.planType == 'custom') {
       customPlan = await _loadActiveCustomPlan();
     }
@@ -375,38 +418,11 @@ class PocketMemberRepository {
           if (map['active'] == true) active = map;
         }
         if (active != null || latest != null) {
-          final chosen = active ?? latest;
-          final prefs = await SharedPreferences.getInstance();
-          await prefs.setString(
-            'pocket_custom_plans',
-            jsonEncode([
-              for (final item in list.whereType<Map>())
-                normalizeCustomPlanMap(item),
-            ]),
-          );
-          return chosen;
+          return active ?? latest;
         }
       }
     } catch (_) {}
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('pocket_custom_plans');
-      if (raw == null || raw.isEmpty) return null;
-      final decoded = jsonDecode(raw);
-      if (decoded is! List || decoded.isEmpty) return null;
-      Map<String, dynamic>? active;
-      Map<String, dynamic>? latest;
-      for (final item in decoded.whereType<Map>()) {
-        final map = normalizeCustomPlanMap(item);
-        final days = map['custom_days'];
-        if (days is! List || days.isEmpty) continue;
-        latest = map;
-        if (map['active'] == true) active = map;
-      }
-      return active ?? latest;
-    } catch (_) {
-      return null;
-    }
+    return null;
   }
 
   /// Public read for Plan Setup / ready-screen gates.

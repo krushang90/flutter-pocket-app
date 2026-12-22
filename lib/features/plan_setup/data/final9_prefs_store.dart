@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../home/data/pocket_member_repository.dart';
@@ -91,6 +90,56 @@ class Final9Prefs {
     );
   }
 
+  static Final9Prefs fromRuntimePayload(Map<String, dynamic> payload) {
+    final r = payload['runtime'] is Map
+        ? Map<String, dynamic>.from(payload['runtime'] as Map)
+        : payload;
+    final goals = r['goals'];
+    final goalRaw = goals is List && goals.isNotEmpty
+        ? '${goals.first}'
+        : '${r['goal'] ?? ''}';
+    final injuriesRaw = r['injuries'];
+    final injuries = injuriesRaw is List
+        ? [
+            for (final e in injuriesRaw) '$e'.trim(),
+          ].where((s) => s.isNotEmpty).toList()
+        : <String>[];
+    final medicalRaw = r['medical_problems'];
+    final medical = medicalRaw is List
+        ? [
+            for (final e in medicalRaw) '$e'.trim(),
+          ].where((s) => s.isNotEmpty).toList()
+        : <String>[];
+    return Final9Prefs(
+      goal: goalLabelFromApi(goalRaw),
+      injuries: injuries.isEmpty ? const ['None'] : injuries,
+      planType: '${r['plan_type'] ?? 'full_body'}',
+      medicalProblems: medical,
+      medicalConsent: r['medical_consent'] != false,
+      cardioEnabled: r['cardio_enabled'] != false,
+      outdoorCardioEnabled: r['outdoor_cardio_enabled'] != false,
+      proWorkoutEnabled: r['pro_workout_enabled'] != false,
+      safetyWarningEnabled: r['safety_warning_enabled'] != false,
+      reminderEnabled: r['reminder_enabled'] != false,
+      reminderHour: _asInt(r['reminder_hour'], 6),
+      reminderMinute: _asInt(r['reminder_minute'], 30),
+      weightUnit: '${r['weight_unit'] ?? 'kg'}',
+      sessionMinutes: _asInt(r['session_minutes'], 60),
+      setRestSeconds: clampSetRestSeconds(
+        _asInt(r['rest_seconds'] ?? r['set_rest_seconds'], setRestSecondsDefault),
+      ),
+      exerciseRestSeconds: clampExerciseRestSeconds(
+        _asInt(r['exercise_rest_seconds'], exerciseRestSecondsDefault),
+      ),
+    );
+  }
+
+  static int _asInt(Object? v, int fallback) {
+    if (v is int) return v;
+    if (v is num) return v.round();
+    return int.tryParse('$v') ?? fallback;
+  }
+
   Map<String, dynamic> toRuntimePatch() => {
         'goal': goal,
         'goals': [goalApiFromLabel(goal)],
@@ -128,99 +177,50 @@ class Final9PrefsUi {
   }
 }
 
-abstract final class Final9PrefsKeys {
-  static const prefix = 'final9_';
-  static const goal = '${prefix}goal';
-  static const injuries = '${prefix}injuries';
-  static const planType = '${prefix}plan_type';
-  static const medical = '${prefix}medical';
-  static const medicalConsent = '${prefix}medical_consent';
-  static const cardio = '${prefix}cardio';
-  static const outdoor = '${prefix}outdoor';
-  static const stretch = '${prefix}stretch';
-  static const safety = '${prefix}safety';
-  static const reminder = 'workout_reminders_enabled';
-  static const reminderHour = '${prefix}reminder_hour';
-  static const reminderMinute = '${prefix}reminder_minute';
-  static const weightUnit = '${prefix}weight_unit';
-  static const session = '${prefix}session_minutes';
-  static const setRest = 'workout_set_rest_seconds';
-  static const exerciseRest = 'workout_exercise_rest_seconds';
-  static const dontShow = '${prefix}dont_show_again';
-}
-
 class Final9PrefsStore {
+  Final9PrefsStore(this._repo);
+
+  final PocketMemberRepository _repo;
+
   Future<Final9Prefs> load() async {
-    final p = await SharedPreferences.getInstance();
-    final injuries = p.getStringList(Final9PrefsKeys.injuries) ?? const ['None'];
-    const canvasReminder = 'workout_reminders_canvas_default';
-    var reminderEnabled = p.getBool(Final9PrefsKeys.reminder) ?? true;
-    if (p.getBool(canvasReminder) != true) {
-      reminderEnabled = true;
-      await p.setBool(Final9PrefsKeys.reminder, true);
-      await p.setBool(canvasReminder, true);
+    try {
+      final runtime = await _repo.fetchRuntime();
+      var prefs = Final9Prefs.fromRuntimePayload(runtime);
+      try {
+        final ds = await _repo.memberApi.fetchDontShow();
+        final items = ds['items'] ?? ds['exercise_ids'] ?? ds['ids'];
+        if (items is List) {
+          prefs = prefs.copyWith(
+            dontShowAgainIds: [
+              for (final e in items) '$e'.trim(),
+            ].where((s) => s.isNotEmpty).toList(),
+          );
+        }
+      } catch (_) {}
+      return prefs;
+    } catch (_) {
+      return const Final9Prefs();
     }
-    return Final9Prefs(
-      goal: p.getString(Final9PrefsKeys.goal) ?? 'Stay Fit',
-      injuries: injuries.isEmpty ? const ['None'] : injuries,
-      planType: p.getString(Final9PrefsKeys.planType) ?? 'full_body',
-      medicalProblems: p.getStringList(Final9PrefsKeys.medical) ?? const [],
-      medicalConsent: p.getBool(Final9PrefsKeys.medicalConsent) ?? true,
-      cardioEnabled: p.getBool(Final9PrefsKeys.cardio) ?? true,
-      outdoorCardioEnabled: p.getBool(Final9PrefsKeys.outdoor) ?? true,
-      proWorkoutEnabled: p.getBool(Final9PrefsKeys.stretch) ?? true,
-      safetyWarningEnabled: p.getBool(Final9PrefsKeys.safety) ?? true,
-      reminderEnabled: reminderEnabled,
-      reminderHour: p.getInt(Final9PrefsKeys.reminderHour) ?? 6,
-      reminderMinute: p.getInt(Final9PrefsKeys.reminderMinute) ?? 30,
-      weightUnit: p.getString(Final9PrefsKeys.weightUnit) ?? 'kg',
-      sessionMinutes: p.getInt(Final9PrefsKeys.session) ?? 60,
-      setRestSeconds: clampSetRestSeconds(
-        p.getInt(Final9PrefsKeys.setRest) ?? setRestSecondsDefault,
-      ),
-      exerciseRestSeconds: clampExerciseRestSeconds(
-        p.getInt(Final9PrefsKeys.exerciseRest) ?? exerciseRestSecondsDefault,
-      ),
-      dontShowAgainIds: p.getStringList(Final9PrefsKeys.dontShow) ?? const [],
-    );
   }
 
   Future<void> save(Final9Prefs prefs) async {
-    final p = await SharedPreferences.getInstance();
-    await p.setString(Final9PrefsKeys.goal, prefs.goal);
-    await p.setStringList(Final9PrefsKeys.injuries, prefs.injuries);
-    await p.setString(Final9PrefsKeys.planType, prefs.planType);
-    await p.setStringList(Final9PrefsKeys.medical, prefs.medicalProblems);
-    await p.setBool(Final9PrefsKeys.medicalConsent, prefs.medicalConsent);
-    await p.setBool(Final9PrefsKeys.cardio, prefs.cardioEnabled);
-    await p.setBool(Final9PrefsKeys.outdoor, prefs.outdoorCardioEnabled);
-    await p.setBool(Final9PrefsKeys.stretch, prefs.proWorkoutEnabled);
-    await p.setBool(Final9PrefsKeys.safety, prefs.safetyWarningEnabled);
-    await p.setBool(Final9PrefsKeys.reminder, prefs.reminderEnabled);
-    await p.setInt(Final9PrefsKeys.reminderHour, prefs.reminderHour);
-    await p.setInt(Final9PrefsKeys.reminderMinute, prefs.reminderMinute);
-    await p.setString(Final9PrefsKeys.weightUnit, prefs.weightUnit);
-    await p.setInt(Final9PrefsKeys.session, prefs.sessionMinutes);
-    await p.setInt(Final9PrefsKeys.setRest, prefs.setRestSeconds);
-    await p.setInt(Final9PrefsKeys.exerciseRest, prefs.exerciseRestSeconds);
-    await p.setStringList(Final9PrefsKeys.dontShow, prefs.dontShowAgainIds);
+    try {
+      await _repo.updateRuntime(prefs.toRuntimePatch());
+    } catch (_) {}
   }
 }
 
 final final9PrefsStoreProvider = Provider<Final9PrefsStore>((ref) {
-  return Final9PrefsStore();
+  return Final9PrefsStore(ref.watch(pocketMemberRepositoryProvider));
 });
 
 class Final9PrefsController extends Notifier<Final9PrefsUi> {
-  Timer? _persistTimer;
   Timer? _runtimeTimer;
-  Final9Prefs? _pendingPersist;
   Final9Prefs? _pendingRuntime;
 
   @override
   Final9PrefsUi build() {
     ref.onDispose(() {
-      _persistTimer?.cancel();
       _runtimeTimer?.cancel();
     });
     Future.microtask(_hydrate);
@@ -230,17 +230,6 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
   Future<void> _hydrate() async {
     final loaded = await ref.read(final9PrefsStoreProvider).load();
     state = Final9PrefsUi(prefs: loaded, dirty: false, ready: true);
-  }
-
-  void _schedulePersist(Final9Prefs next) {
-    _pendingPersist = next;
-    _persistTimer?.cancel();
-    _persistTimer = Timer(const Duration(milliseconds: 350), () async {
-      final prefs = _pendingPersist;
-      if (prefs == null) return;
-      _pendingPersist = null;
-      await ref.read(final9PrefsStoreProvider).save(prefs);
-    });
   }
 
   void _scheduleRuntimeSync(Final9Prefs next) {
@@ -254,26 +243,19 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
         await ref
             .read(pocketMemberRepositoryProvider)
             .updateRuntime(prefs.toRuntimePatch());
-      } catch (_) {
-        // Local prefs kept; runtime sync best-effort for chip toggles.
-      }
+      } catch (_) {}
     });
   }
 
   Future<void> patch(Final9Prefs next, {bool markDirty = true}) async {
     state = state.copyWith(prefs: next, dirty: markDirty || state.dirty, ready: true);
-    _schedulePersist(next);
     _scheduleRuntimeSync(next);
   }
 
-  /// Explicit save: flush local + runtime now; return error if sync fails.
   Future<String?> patchExplicit(Final9Prefs next, {bool markDirty = true}) async {
-    _persistTimer?.cancel();
     _runtimeTimer?.cancel();
-    _pendingPersist = null;
     _pendingRuntime = null;
     state = state.copyWith(prefs: next, dirty: markDirty || state.dirty, ready: true);
-    await ref.read(final9PrefsStoreProvider).save(next);
     try {
       await ref
           .read(pocketMemberRepositoryProvider)
@@ -326,10 +308,8 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
       sessionMinutes: nextMinutes,
     );
     state = state.copyWith(prefs: next, dirty: false, ready: true);
-    await ref.read(final9PrefsStoreProvider).save(next);
   }
 
-  /// Source of truth is Nest. Local prefs are a cache after login/dashboard.
   Future<void> hydrateHealthFromNest() async {
     try {
       final repo = ref.read(pocketMemberRepositoryProvider);
@@ -362,10 +342,7 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
         medicalConsent: consent,
       );
       state = state.copyWith(prefs: next, dirty: false, ready: true);
-      await ref.read(final9PrefsStoreProvider).save(next);
-    } catch (_) {
-      // Keep last local cache if Nest is unreachable.
-    }
+    } catch (_) {}
   }
 }
 

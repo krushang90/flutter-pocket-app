@@ -11,7 +11,7 @@ Date: 2026-12-15. Scope: `flutter-pocket-app` only.
 | Nav | go_router + StatefulShell + **lazy tab gates** |
 | HTTP | Dio → Vercel API → Supabase |
 | Local | SecureStorage (JWT) + SharedPreferences (prefs/gates/session) |
-| Images | `cached_network_image` + mem cache sizes |
+| Images | `cached_network_image` + mem cache; equipment/exercise from API only (logo + Outfit bundled) |
 
 No second DB. Media from API URLs + bundled logo only.
 

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/catalog_api.dart';
+import '../../equipment/data/equipment_ui_rules.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
 
 final catalogRepositoryProvider = Provider<CatalogRepository>((ref) {
@@ -43,8 +44,21 @@ class CatalogRepository {
 
   Future<List<CatalogCategory>> fetchEquipmentCategories() async {
     if (!apiConfigured) return const [];
-    final rows = await _api.fetchEquipment();
-    return equipmentCategoriesFromApiRows(rows);
+  final payload = await _api.fetchEquipmentUi();
+    final rules = payload['rules'];
+    if (rules is Map) {
+      EquipmentUiRegistry.replace(
+        EquipmentUiRules.fromJson(Map<String, dynamic>.from(rules)),
+      );
+    }
+    final rows = payload['items'];
+    if (rows is List) {
+      return equipmentCategoriesFromApiRows(
+        rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList(),
+      );
+    }
+    final fallback = await _api.fetchEquipment();
+    return equipmentCategoriesFromApiRows(fallback);
   }
 
   Future<List<String>> fetchInjuryLabels() async {
@@ -201,20 +215,21 @@ List<CatalogCategory> equipmentCategoriesFromApiRows(
 ) {
   final byCategory = <String, List<CatalogItem>>{};
   final gymFixed = <String>{};
-  final legacyIdsByUuid = <String, String>{};
+  final slugByApiId = <String, String>{};
 
   for (final row in rows) {
     final id = '${row['id'] ?? ''}'.trim();
     final name = catalogItemLabel(row);
     if (id.isEmpty || name.isEmpty) continue;
 
-    final legacy = findCatalogItemByName(name);
-    final categoryId = _equipmentCategoryId(row, legacy?.categoryId);
+    final categoryId = uiCategoryFromEquipmentRow(row);
+    final slug = '${row['catalog_slug'] ?? ''}'.trim();
     final imageUrl = '${row['image_url'] ?? ''}'.trim();
     final item = CatalogItem(
       id: id,
       name: name,
       categoryId: categoryId,
+      catalogSlug: slug.isEmpty ? null : slug,
       gymFixed: row['gym_fixed'] == true,
       homeList: row['home_list'] == true,
       atGym: row['at_gym'] != false,
@@ -222,7 +237,7 @@ List<CatalogCategory> equipmentCategoriesFromApiRows(
     );
     byCategory.putIfAbsent(categoryId, () => []).add(item);
     if (item.gymFixed) gymFixed.add(id);
-    if (legacy != null) legacyIdsByUuid[id] = legacy.id;
+    if (slug.isNotEmpty) slugByApiId[id] = slug;
   }
 
   final categories = <CatalogCategory>[];
@@ -240,21 +255,7 @@ List<CatalogCategory> equipmentCategoriesFromApiRows(
   EquipmentCatalogRegistry.replace(
     categories: categories,
     gymFixedIds: gymFixed,
-    legacyIdByApiId: legacyIdsByUuid,
+    slugByApiId: slugByApiId,
   );
   return categories;
-}
-
-String _equipmentCategoryId(Map<String, dynamic> row, String? legacyCategory) {
-  if (row['is_cardio'] == true) return 'cardio';
-  if (row['is_accessory'] == true) return 'accessories';
-  if (legacyCategory != null && legacyCategory.isNotEmpty) {
-    return legacyCategory;
-  }
-  final group = row['equipment_groups'];
-  if (group is Map) {
-    final code = group['code']?.toString();
-    if (code != null && code.isNotEmpty) return code;
-  }
-  return 'benches_bars_rack';
 }

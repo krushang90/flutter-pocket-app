@@ -78,12 +78,20 @@ void main() {
     );
   });
 
-  test('ExerciseView drops placehold.co and uses equipment asset', () {
+  test('ExerciseView drops placehold.co URLs', () {
     final view = ExerciseView.fromMap({
       'name': 'AB Machine',
       'image_url': 'https://placehold.co/400x400/png?text=Bench',
     });
     expect(view.imageUrl, isNull);
-    expect(view.assetPath, contains('ab-machine'));
+  });
+
+  test('ExerciseView keeps real network image_url', () {
+    const url = 'https://example.supabase.co/storage/equipment/ab-machine.webp';
+    final view = ExerciseView.fromMap({
+      'name': 'AB Machine',
+      'image_url': url,
+    });
+    expect(view.imageUrl, url);
   });
 }

@@ -39,6 +39,7 @@ abstract final class ApiEndpoints {
 
   /// Public Pocket catalogs (no auth).
   static const catalogEquipment = '/catalog/equipment';
+  static const catalogEquipmentUi = '/catalog/equipment-ui';
   static const catalogExercises = '/catalog/exercises';
   static const catalogInjuries = '/catalog/injuries';
   static const catalogMedical = '/catalog/medical';

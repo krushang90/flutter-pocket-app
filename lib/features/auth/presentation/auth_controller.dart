@@ -351,12 +351,10 @@ class AuthController extends Notifier<AuthState> {
       if (!mock) {
         await _onboarding.submitHomeOnboarding(payload);
         final cardioNames = <String>[
-          for (final cat in homeEquipmentCatalog)
+          for (final cat in EquipmentCatalogRegistry.activeCategories)
             if (cat.id == 'cardio')
               for (final item in cat.items)
                 if (draft.cardioIds.contains(item.id)) item.name,
-          if (draft.cardioIds.contains('cardio__exercise_bike'))
-            'Exercise Bike Training',
         ];
         final rows = draft.trainPlace == 'none'
             ? <EquipmentPersistRow>[]
@@ -376,13 +374,12 @@ class AuthController extends Notifier<AuthState> {
       }
       await _seedFinal9PrefsFromOnboarding(payload);
       try {
-        final ui = await PocketUiStore().load();
-        await PocketUiStore().save(
-          ui.copyWith(
-            guardianConsent: draft.guardianConsent || !draft.isMinor,
-            heightUnit: draft.heightUnit,
-          ),
-        );
+        await ref.read(pocketUiProvider.notifier).patch(
+              ref.read(pocketUiProvider).copyWith(
+                    guardianConsent: draft.guardianConsent || !draft.isMinor,
+                    heightUnit: draft.heightUnit,
+                  ),
+            );
       } catch (_) {}
       final store = ref.read(final9PrefsStoreProvider);
       final current = await store.load();

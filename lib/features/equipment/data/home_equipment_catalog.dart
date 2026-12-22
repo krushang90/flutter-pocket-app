@@ -1,6 +1,7 @@
-// Equipment catalog — static fallback for offline dev; live data from GET /catalog/equipment.
+// Equipment catalog from GET /catalog/equipment-ui; rules from app_content equipment.ui.
 
 import '../../../core/constants/api_endpoints.dart';
+import 'equipment_ui_rules.dart';
 
 typedef CatalogCategoryId = String;
 
@@ -9,6 +10,7 @@ class CatalogItem {
     required this.id,
     required this.name,
     required this.categoryId,
+    this.catalogSlug,
     this.gymFixed = false,
     this.homeList = false,
     this.atGym = true,
@@ -18,45 +20,54 @@ class CatalogItem {
   final String id;
   final String name;
   final CatalogCategoryId categoryId;
+  /// Legacy slug from Nest (`category__item`) for canvas rules.
+  final String? catalogSlug;
   final bool gymFixed;
   final bool homeList;
   final bool atGym;
-  /// Public Supabase Storage URL from Nest `equipment_items.image_url`.
   final String? imageUrl;
 }
 
-/// Live catalog from API (when [ApiConfig.baseUrl] is set).
 abstract final class EquipmentCatalogRegistry {
   static List<CatalogCategory> _apiCategories = const [];
   static Set<String> _gymFixedIds = {};
-  static Map<String, String> _legacyIdByApiId = {};
+  static Map<String, String> _slugByApiId = {};
+  static Map<String, String> _apiIdBySlug = {};
 
   static void replace({
     required List<CatalogCategory> categories,
     Set<String>? gymFixedIds,
-    Map<String, String>? legacyIdByApiId,
+    Map<String, String>? slugByApiId,
   }) {
     _apiCategories = categories;
     _gymFixedIds = gymFixedIds ?? {};
-    _legacyIdByApiId = legacyIdByApiId ?? {};
+    _slugByApiId = slugByApiId ?? {};
+    _apiIdBySlug = {
+      for (final e in _slugByApiId.entries) e.value: e.key,
+    };
   }
 
   static void clear() {
     _apiCategories = const [];
     _gymFixedIds = {};
-    _legacyIdByApiId = {};
+    _slugByApiId = {};
+    _apiIdBySlug = {};
   }
 
-  static String? apiIdForLegacy(String legacyId) {
-    for (final entry in _legacyIdByApiId.entries) {
-      if (entry.value == legacyId) return entry.key;
+  static String? apiIdForLegacy(String legacyOrSlug) {
+    final resolved = resolveCatalogItemId(legacyOrSlug);
+    if (_apiIdBySlug.containsKey(resolved)) return _apiIdBySlug[resolved];
+    for (final cat in _apiCategories) {
+      for (final item in cat.items) {
+        if (item.id == resolved) return item.id;
+        if (item.catalogSlug == resolved) return item.id;
+      }
     }
     return null;
   }
 
-  /// Nest UUID → static catalog slug id (for local asset filenames).
   static String? legacyIdFor(String apiOrLegacyId) =>
-      _legacyIdByApiId[apiOrLegacyId] ??
+      _slugByApiId[apiOrLegacyId] ??
       (apiOrLegacyId.contains('__') ? apiOrLegacyId : null);
 
   static bool get usesLiveCatalog => ApiConfig.baseUrl.isNotEmpty;
@@ -66,14 +77,9 @@ abstract final class EquipmentCatalogRegistry {
     return _apiCategories;
   }
 
-  static Set<String> get gymFixedIds {
-    if (!usesLiveCatalog) return gymFixedItemIds.toSet();
-    if (_gymFixedIds.isNotEmpty) return _gymFixedIds;
-    return gymFixedItemIds.toSet();
-  }
+  static Set<String> get gymFixedIds => _gymFixedIds;
 }
 
-/// API-loaded categories only (empty until [EquipmentCatalogRegistry.replace] runs).
 List<CatalogCategory> get equipmentCatalogForUi =>
     EquipmentCatalogRegistry.activeCategories;
 
@@ -103,7 +109,6 @@ class EquipmentPersistRow {
   final String name;
   final String category;
   final String? notes;
-  /// Nest `equipment_items.id` UUID when live catalog is loaded.
   final String? id;
 
   Map<String, dynamic> toApiJson() => {
@@ -115,214 +120,14 @@ class EquipmentPersistRow {
       };
 }
 
-CatalogItem _item(CatalogCategoryId categoryId, String slug, String name) {
-  return CatalogItem(
-    id: '${categoryId}__$slug',
-    name: name,
-    categoryId: categoryId,
-  );
-}
-
-const catalogIdAliases = <String, String>{
-  'benches_bars_rack__back_extension_machine': 'glutes__back_extension_machine',
-  'benches_bars_rack__ghd_machine': 'legs__ghd_machine',
-};
-
-const gymFixedItemIds = <String>[
-  'benches_bars_rack__pull_up_bar',
-  'accessories__olympic_plate',
-];
-
-const alsoTickIds = <String, String>{
-  'cables__crossover_cable': 'cables__adjustable_cable_station',
-  'benches_bars_rack__adjustable_bench':
-      'benches_bars_rack__incline_bench_press_rack',
-};
-
-final List<CatalogCategory> homeEquipmentCatalog = [
-  CatalogCategory(
-    id: 'benches_bars_rack',
-    label: 'Benches, Bars, Rack',
-    items: [
-      _item('benches_bars_rack', 'flat_bench', 'Flat Bench'),
-      _item('benches_bars_rack', 'adjustable_bench', 'Adjustable Bench'),
-      _item('benches_bars_rack', 'seated_bench', 'Seated Bench'),
-      _item('benches_bars_rack', 'bench_press_rack', 'Bench Press Rack'),
-      _item('benches_bars_rack', 'incline_bench_press_rack',
-          'Incline Bench Press Rack'),
-      _item('benches_bars_rack', 'decline_bench_press_rack',
-          'Decline Bench Press Rack'),
-      _item('benches_bars_rack', 'shoulder_press_rack', 'Shoulder Press Rack'),
-      _item('benches_bars_rack', 'scott_bench', 'Scott Bench'),
-      _item('benches_bars_rack', 'smith_machine', 'Smith Machine'),
-      _item('benches_bars_rack', 'pull_up_bar', 'Pull Up Bar'),
-      _item('benches_bars_rack', 'dip_parallel_bar', 'Dip (Parallel) Bar'),
-      _item('benches_bars_rack', 'squat_rack', 'Squat Rack'),
-      _item('benches_bars_rack', 'back_extension', 'Back Extension'),
-      _item('benches_bars_rack', 'situp_bench', 'Situp Bench'),
-    ],
-  ),
-  CatalogCategory(
-    id: 'cables',
-    label: 'Cables',
-    items: [
-      _item('cables', 'crossover_cable', 'Crossover Cable'),
-      _item('cables', 'lat_pulldown_cable', 'Lat Pulldown Cable'),
-      _item('cables', 'row_cable', 'Row Cable'),
-      _item('cables', 'adjustable_cable_station', 'Adjustable Cable Station'),
-    ],
-  ),
-  CatalogCategory(
-    id: 'chest',
-    label: 'Chest Machines',
-    items: [
-      _item('chest', 'chest_press_plate', 'Chest Press Plate Loaded'),
-      _item('chest', 'incline_chest_press_plate',
-          'Incline Chest Press Plate Loaded'),
-      _item('chest', 'chest_press_selector', 'Chest Press Selector'),
-      _item('chest', 'bent_arm_pec_deck', 'Bent Arm Pec Deck Machine'),
-      _item('chest', 'pec_deck', 'Pec Deck Machine'),
-      _item('chest', 'supported_dip', 'Supported Dip Machine'),
-      _item('chest', 'pull_over_plate', 'Pull Over Machine Plate Loaded'),
-      _item('chest', 'lying_chest_press', 'Lying Chest Press Machine'),
-    ],
-  ),
-  CatalogCategory(
-    id: 'shoulders',
-    label: 'Shoulders Machines',
-    items: [
-      _item('shoulders', 'overhead_press_plate', 'Overhead Press Plate Loaded'),
-      _item('shoulders', 'overhead_press_selector', 'Overhead Press Selector'),
-      _item('shoulders', 'multi_shoulder_press', 'Multi Shoulder Press'),
-    ],
-  ),
-  CatalogCategory(
-    id: 'back',
-    label: 'Back Machines',
-    items: [
-      _item('back', 'lat_pulldown_plate', 'Lat Pulldown Plate Loaded'),
-      _item('back', 'chest_supported_row_plate',
-          'Chest Supported Row Plate Loaded'),
-      _item('back', 'select_seated_row', 'Select Seated Row'),
-      _item('back', 't_bar_rowing', 'T Bar Rowing Machine'),
-    ],
-  ),
-  CatalogCategory(
-    id: 'arms',
-    label: 'Arm Machines',
-    items: [
-      _item('arms', 'preacher_curl', 'Preacher Curl Machine'),
-      _item('arms', 'triceps_press', 'Triceps Press Machine'),
-      _item('arms', 'multi_forearm_machine', 'Multi Forearm Machine'),
-    ],
-  ),
-  CatalogCategory(
-    id: 'abs',
-    label: 'Abs Machines',
-    items: [
-      _item('abs', 'ab_machine', 'Ab Machine'),
-      _item('abs', 'ab_coaster', 'Ab Coaster Crunch'),
-      _item('abs', 'twister', 'Twister Machine'),
-    ],
-  ),
-  CatalogCategory(
-    id: 'glutes',
-    label: 'Glute Machines',
-    items: [
-      _item('glutes', 'hip_thrust', 'Hip Thrust Machine'),
-      _item('glutes', 'abduction', 'Abduction Machine'),
-      _item('glutes', 'standing_glute_kickback',
-          'Standing Glute Kickback Machine'),
-      _item('glutes', 'back_extension_machine', 'Back Extension Machine'),
-    ],
-  ),
-  CatalogCategory(
-    id: 'legs',
-    label: 'Leg Machines',
-    items: [
-      _item('legs', 'leg_press_45', '45° Leg Press'),
-      _item('legs', 'leg_press_selector', 'Leg Press Selector'),
-      _item('legs', 'vertical_leg_press', 'Vertical Leg Press'),
-      _item('legs', 'power_squat', 'Power Squat'),
-      _item('legs', 'hack_squat', 'Hack Squat'),
-      _item('legs', 'belt_squat_machine', 'Belt Squat Machine'),
-      _item('legs', 'sissy_squat_machine', 'Sissy Squat Machine'),
-      _item('legs', 'leg_extension', 'Leg Extension'),
-      _item('legs', 'seated_leg_curl', 'Seated leg Curl Machine'),
-      _item('legs', 'lying_leg_curl', 'Lying Leg Curl Machine'),
-      _item('legs', 'leg_curl_ext_combo', 'Leg Curl/Extension Combo'),
-      _item('legs', 'adduction', 'Adduction Machine'),
-      _item('legs', 'multi_hip_abductor', 'Multiple Hip Abductor Machine'),
-      _item('legs', 'seated_calf', 'Seated Calf Raises Machine'),
-      _item('legs', 'standing_calf', 'Standing Calf Raise Machine'),
-      _item('legs', 'horizontal_calf', 'Horizontal Calf Extension Machine'),
-      _item('legs', 'ghd_machine', 'GHD Machine'),
-    ],
-  ),
-  CatalogCategory(
-    id: 'cardio',
-    label: 'Cardio',
-    items: [
-      _item('cardio', 'treadmill', 'Treadmill'),
-      _item('cardio', 'bicycle', 'Bicycle Machine'),
-      _item('cardio', 'elliptical', 'Elliptical Machine'),
-      _item('cardio', 'step_machine', 'Step Machine'),
-      _item('cardio', 'rowing', 'Rowing Machine'),
-      _item('cardio', 'stair_climber', 'Stair Climber'),
-      _item('cardio', 'skierg', 'SkiErg Pull'),
-      _item('cardio', 'horizontal_cycle', 'Horizontal Cycle'),
-    ],
-  ),
-  CatalogCategory(
-    id: 'barbells_dumbbells',
-    label: 'Barbells & Dumbbells',
-    items: [
-      _item('barbells_dumbbells', 'olympic_barbell', 'Olympic Barbell'),
-      _item('barbells_dumbbells', 'ez_bar', 'EZ Bar'),
-      _item('barbells_dumbbells', 'h_bar', 'H Bar'),
-      _item('barbells_dumbbells', 'trap_bar', 'Trap Bar'),
-      _item('barbells_dumbbells', 'dumbbells', 'Dumbbells'),
-      _item('barbells_dumbbells', 'kettlebells', 'Kettlebells'),
-    ],
-  ),
-  CatalogCategory(
-    id: 'accessories',
-    label: 'Accessories',
-    items: [
-      _item('accessories', 'ab_wheel', 'Ab Wheel'),
-      _item('accessories', 'fitball', 'Fitball'),
-      _item('accessories', 'resistance_bands', 'Resistance Bands'),
-      _item('accessories', 'pull_up_bands', 'Pull Up Bands'),
-      _item('accessories', 'glute_bands', 'Glute Bands'),
-      _item('accessories', 'ankle_weights', 'Ankle Weights'),
-      _item('accessories', 'ankle_cable', 'Ankle Cable Attachment'),
-      _item('accessories', 'dip_pullup_belt', 'Dip/Pull Up Belt'),
-      _item('accessories', 'trx', 'TRX'),
-      _item('accessories', 'olympic_plate', 'Olympic Plate'),
-      _item('accessories', 'push_up_bars', 'Push Up Bars'),
-      _item('accessories', 'medicine_ball', 'Medicine Ball'),
-      _item('accessories', 'landmine', 'Landmine'),
-      _item('accessories', 'hand_gripper', 'Hand Gripper'),
-      _item('accessories', 'battle_rope', 'Battle Rope'),
-      _item('accessories', 'rope', 'Rope'),
-      _item('accessories', 'bosu_ball', 'Bosu Ball'),
-      _item('accessories', 'expander', 'Expander'),
-      _item('accessories', 'stick', 'Stick'),
-      _item('accessories', 'plyo_box', 'Plyo Box'),
-      _item('accessories', 'fitness_stepper', 'Fitness Stepper'),
-      _item('accessories', 'jump_rope', 'Jump Rope'),
-      _item('accessories', 'sled_push', 'Sled Push'),
-      _item('accessories', 'sledge_hammer', 'Sledge Hammer'),
-    ],
-  ),
-];
-
-String resolveCatalogItemId(String id) => catalogIdAliases[id] ?? id;
+String resolveCatalogItemId(String id) =>
+    EquipmentUiRegistry.rules.catalogIdAliases[id] ?? id;
 
 CatalogItem? _findInCatalog(List<CatalogCategory> catalog, String id) {
   for (final cat in catalog) {
     for (final item in cat.items) {
       if (item.id == id) return item;
+      if (item.catalogSlug == id) return item;
     }
   }
   return null;
@@ -330,22 +135,15 @@ CatalogItem? _findInCatalog(List<CatalogCategory> catalog, String id) {
 
 CatalogItem? findCatalogItem(String id) {
   final resolved = resolveCatalogItemId(id);
-  if (EquipmentCatalogRegistry.usesLiveCatalog) {
-    final live = _findInCatalog(EquipmentCatalogRegistry.activeCategories, resolved);
-    if (live != null) return live;
-    final apiId = EquipmentCatalogRegistry.apiIdForLegacy(resolved);
-    if (apiId != null) {
-      return _findInCatalog(EquipmentCatalogRegistry.activeCategories, apiId);
-    }
-    return null;
-  }
-  return _findInCatalog(homeEquipmentCatalog, resolved);
+  final apiHit = EquipmentCatalogRegistry.apiIdForLegacy(resolved);
+  final searchId = apiHit ?? resolved;
+  return _findInCatalog(EquipmentCatalogRegistry.activeCategories, searchId);
 }
 
 CatalogItem? findCatalogItemByName(String name) {
   final target = _normalizeEquipmentName(name);
   if (target.isEmpty) return null;
-  for (final cat in homeEquipmentCatalog) {
+  for (final cat in EquipmentCatalogRegistry.activeCategories) {
     for (final item in cat.items) {
       if (_normalizeEquipmentName(item.name) == target) return item;
     }
@@ -353,7 +151,6 @@ CatalogItem? findCatalogItemByName(String name) {
   return null;
 }
 
-/// Nest may use `45*` / `45°` / extra spaces — normalize for matching.
 String _normalizeEquipmentName(String name) {
   var s = name.trim().toLowerCase();
   s = s.replaceAll('°', 'deg');
@@ -386,25 +183,25 @@ String equipmentApiCategory(CatalogCategoryId categoryId) {
 }
 
 bool isGymFixedItemId(String id) {
-  final resolved = resolveCatalogItemId(id);
-  if (EquipmentCatalogRegistry.usesLiveCatalog) {
-    return EquipmentCatalogRegistry.gymFixedIds.contains(resolved);
-  }
-  return gymFixedItemIds.contains(resolved);
+  final item = findCatalogItem(id);
+  if (item != null) return item.gymFixed;
+  return EquipmentCatalogRegistry.gymFixedIds.contains(resolveCatalogItemId(id));
 }
 
 List<String> applyAlsoTickIds(Iterable<String> ids) {
   final out = ids.map(resolveCatalogItemId).toSet();
-  for (final entry in alsoTickIds.entries) {
-    if (out.contains(entry.key)) out.add(entry.value);
+  for (final pair in EquipmentUiRegistry.rules.alsoTick) {
+    if (pair.length >= 2 && out.contains(pair[0])) {
+      out.add(pair[1]);
+    }
   }
   return out.toList();
 }
 
 List<String> withGymFixedIds(Iterable<String> ids, {bool placeIsGym = true}) {
-  final out = ids.map(resolveCatalogItemId).toSet();
+  final out = ids.map((id) => catalogSelectionId(id)).toSet();
   if (placeIsGym) {
-    out.addAll(gymFixedItemIds);
+    out.addAll(EquipmentCatalogRegistry.gymFixedIds);
   }
   return applyAlsoTickIds(out);
 }
@@ -430,119 +227,69 @@ List<EquipmentPersistRow> selectionToEquipmentRows(
   return rows;
 }
 
-const canvasHomeEquipmentIds = <String>[
-  'benches_bars_rack__flat_bench',
-  'benches_bars_rack__adjustable_bench',
-  'benches_bars_rack__seated_bench',
-  'cables__lat_pulldown_cable',
-  'cables__adjustable_cable_station',
-  'barbells_dumbbells__dumbbells',
-  'barbells_dumbbells__kettlebells',
-  'legs__leg_extension',
-  'legs__lying_leg_curl',
-  'legs__seated_leg_curl',
-];
+List<CatalogCategory> _activeCatalog() =>
+    EquipmentCatalogRegistry.activeCategories;
 
-const canvasHomeAccessoryIds = <String>[
-  'accessories__olympic_plate',
-  'accessories__stick',
-  'accessories__fitness_stepper',
-  'accessories__jump_rope',
-];
+List<String> _resolveSlugList(Iterable<String> slugs) =>
+    resolveCatalogSelectionIds(slugs);
 
-const canvasGymBenchIds = <String>[
-  'benches_bars_rack__flat_bench',
-  'benches_bars_rack__adjustable_bench',
-  'benches_bars_rack__seated_bench',
-  'benches_bars_rack__smith_machine',
-  'benches_bars_rack__pull_up_bar',
-  'benches_bars_rack__squat_rack',
-];
+List<String> get canvasHomeEquipmentIds => _resolveSlugList(
+      EquipmentUiRegistry.rules.canvasHomeEquipmentIds,
+    );
 
-const canvasGymCableIds = <String>[
-  'cables__crossover_cable',
-  'cables__lat_pulldown_cable',
-  'cables__adjustable_cable_station',
-];
+List<String> get canvasHomeAccessoryIds => _resolveSlugList(
+      EquipmentUiRegistry.rules.canvasHomeAccessoryIds,
+    );
 
-const canvasGymAccessoryIds = <String>[
-  'accessories__ab_wheel',
-  'accessories__fitball',
-  'accessories__ankle_weights',
-  'accessories__ankle_cable',
-  'accessories__olympic_plate',
-  'accessories__push_up_bars',
-  'accessories__hand_gripper',
-  'accessories__stick',
-  'accessories__fitness_stepper',
-  'accessories__jump_rope',
-];
+List<String> get canvasGymBenchIds => _resolveSlugList(
+      EquipmentUiRegistry.rules.canvasGymBenchIds,
+    );
 
-const gymUsualCardioIds = <String>[
-  'cardio__treadmill',
-  'cardio__bicycle',
-  'cardio__step_machine',
-];
+List<String> get canvasGymCableIds => _resolveSlugList(
+      EquipmentUiRegistry.rules.canvasGymCableIds,
+    );
 
-const canvasGymCardioVisibleIds = <String>[
-  'cardio__treadmill',
-  'cardio__bicycle',
-  'cardio__step_machine',
-  'cardio__elliptical',
-  'cardio__rowing',
-];
+List<String> get canvasGymAccessoryIds => _resolveSlugList(
+      EquipmentUiRegistry.rules.canvasGymAccessoryIds,
+    );
 
-const canvasMachineTotals = <String, int>{
-  'chest': 7,
-  'shoulders': 4,
-  'back': 4,
-  'arms': 3,
-  'abs': 3,
-  'glutes': 4,
-  'legs': 18,
-};
+List<String> get canvasGymCardioVisibleIds => _resolveSlugList(
+      EquipmentUiRegistry.rules.canvasGymCardioVisibleIds,
+    );
 
-const canvasMachineUsualCounts = <String, int>{
-  'chest': 2,
-  'shoulders': 1,
-  'back': 0,
-  'arms': 2,
-  'abs': 2,
-  'glutes': 1,
-  'legs': 6,
-};
+List<String> get gymUsualCardioIds => _resolveSlugList(
+      EquipmentUiRegistry.rules.gymUsualCardioIds,
+    );
 
-List<CatalogCategory> _catalogForGymDefaults() {
-  if (EquipmentCatalogRegistry.usesLiveCatalog) {
-    return EquipmentCatalogRegistry.activeCategories;
-  }
-  return homeEquipmentCatalog;
-}
+Set<String> get gymFixedItemIds => EquipmentCatalogRegistry.gymFixedIds;
 
-List<String> gymUsualMachineIds() {
-  final catalog = _catalogForGymDefaults();
-  return [
-    for (final id in canvasMachineCategoryIds)
-      ...catalog
-          .where((cat) => cat.id == id)
-          .expand((cat) => cat.items)
-          .take(canvasMachineUsualCounts[id] ?? 0)
-          .map((item) => item.id),
-  ];
-}
+List<String> get canvasMachineCategoryIds =>
+    EquipmentUiRegistry.rules.canvasMachineCategoryIds;
 
-/// Prefer live catalog UUID when a legacy slug maps to an API row.
 String catalogSelectionId(String id) => findCatalogItem(id)?.id ?? id;
 
 List<String> resolveCatalogSelectionIds(Iterable<String> ids) {
   return [for (final id in ids) catalogSelectionId(id)];
 }
 
+List<String> gymUsualMachineIds() {
+  final catalog = _activeCatalog();
+  final counts = EquipmentUiRegistry.rules.canvasMachineUsualCounts;
+  return [
+    for (final catId in canvasMachineCategoryIds)
+      ...catalog
+          .where((cat) => cat.id == catId)
+          .expand((cat) => cat.items)
+          .take(counts[catId] ?? 0)
+          .map((item) => item.id),
+  ];
+}
+
 List<String> gymUsualEquipmentIds() {
   return resolveCatalogSelectionIds([
     ...canvasGymBenchIds,
     ...canvasGymCableIds,
-    for (final item in _catalogForGymDefaults()
+    for (final item in _activeCatalog()
         .where((cat) => cat.id == 'barbells_dumbbells')
         .expand((cat) => cat.items))
       item.id,
@@ -553,67 +300,47 @@ List<String> gymUsualEquipmentIds() {
 
 String canvasMachineSummary(Iterable<String> selectedIds) {
   final selected = selectedIds.toSet();
+  final totals = EquipmentUiRegistry.rules.canvasMachineTotals;
   final parts = <String>[];
   var ticked = 0;
   var total = 0;
-  for (final id in canvasMachineCategoryIds) {
-    final items = _catalogForGymDefaults()
-        .where((cat) => cat.id == id)
+  for (final catId in canvasMachineCategoryIds) {
+    final items = _activeCatalog()
+        .where((cat) => cat.id == catId)
         .expand((cat) => cat.items)
         .toList();
     final count = items.where((item) => selected.contains(item.id)).length;
-    final denom = canvasMachineTotals[id] ?? items.length;
+    final denom = totals[catId] ?? items.length;
     final shown = count > denom ? denom : count;
     ticked += shown;
     total += denom;
-    final label = switch (id) {
+    final label = switch (catId) {
       'arms' => 'Arm',
       'glutes' => 'Glute',
       'legs' => 'Leg',
-      _ => '${id[0].toUpperCase()}${id.substring(1)}',
+      _ => '${catId[0].toUpperCase()}${catId.substring(1)}',
     };
     parts.add('$label $shown of $denom');
   }
   return '$ticked of $total|${parts.join(' · ')}';
 }
 
-const canvasMachineCategoryIds = <String>[
-  'chest',
-  'shoulders',
-  'back',
-  'arms',
-  'abs',
-  'glutes',
-  'legs',
-];
-
 String canvasEquipmentLabel(CatalogItem item) {
-  return switch (item.id) {
-    'legs__leg_extension' => 'Seated leg Extension',
-    'cardio__skierg' => 'SkiErg Machine',
-    'cardio__horizontal_cycle' => 'Recumbent Machine',
-    _ => item.name,
-  };
+  final slug = item.catalogSlug ?? item.id;
+  final labels = EquipmentUiRegistry.rules.equipmentLabels;
+  return labels[slug] ?? item.name;
 }
 
 String canvasGroupTitle(String categoryId) {
-  return switch (categoryId) {
-    'benches_bars_rack' => 'BENCHES, BARS, RACK',
-    'cables' => 'CABLES',
-    'barbells_dumbbells' => 'BARBELLS AND DUMBBELLS',
-    'machines' => 'MACHINES',
-    'accessories' => 'ACCESSORIES',
-    'cardio' => 'CARDIO',
-    _ => categoryId.toUpperCase(),
-  };
+  final titles = EquipmentUiRegistry.rules.groupTitles;
+  return titles[categoryId] ?? categoryId.toUpperCase();
 }
 
-/// True when the list includes a gym machine or free weight.
 bool equipmentListHasStrength(Iterable<String> ids) {
   for (final raw in ids) {
     final id = raw.trim();
     if (id.isEmpty) continue;
-    final item = findCatalogItem(id) ?? findCatalogItem(resolveCatalogItemId(id));
+    final item = findCatalogItem(id);
     if (item != null) {
       if (item.categoryId != 'cardio' && item.categoryId != 'accessories') {
         return true;
@@ -642,7 +369,53 @@ List<CatalogItem> catalogItemsByIds(Iterable<String> ids) {
 
 List<CatalogItem> equipmentItemsExceptCardio() {
   return [
-    for (final cat in _catalogForGymDefaults())
+    for (final cat in _activeCatalog())
       if (cat.id != 'cardio' && cat.id != 'accessories') ...cat.items,
   ];
+}
+
+/// Nest group code → Flutter canvas category id.
+String uiCategoryFromEquipmentRow(Map<String, dynamic> row) {
+  if (row['is_cardio'] == true) return 'cardio';
+  if (row['is_accessory'] == true) return 'accessories';
+  final group = row['equipment_groups'];
+  final g = group is List && group.isNotEmpty
+      ? Map<String, dynamic>.from(group.first as Map)
+      : group is Map
+          ? Map<String, dynamic>.from(group)
+          : <String, dynamic>{};
+  final code = '${g['code'] ?? ''}'.toLowerCase();
+  const map = {
+    'benches_bars_rack': 'benches_bars_rack',
+    'cables': 'cables',
+    'chest_machines': 'chest',
+    'shoulder_machines': 'shoulders',
+    'shoulders_machines': 'shoulders',
+    'back_machines': 'back',
+    'arm_machines': 'arms',
+    'abs_machines': 'abs',
+    'glute_machines': 'glutes',
+    'leg_machines': 'legs',
+    'barbells_and_dumbbells': 'barbells_dumbbells',
+    'barbells_dumbbells': 'barbells_dumbbells',
+    'weights': 'barbells_dumbbells',
+    'cardio': 'cardio',
+    'accessories': 'accessories',
+  };
+  if (map.containsKey(code)) return map[code]!;
+  if (code.contains('chest')) return 'chest';
+  if (code.contains('shoulder')) return 'shoulders';
+  if (code.contains('back')) return 'back';
+  if (code.contains('arm')) return 'arms';
+  if (code.contains('abs')) return 'abs';
+  if (code.contains('glute')) return 'glutes';
+  if (code.contains('leg')) return 'legs';
+  if (code.contains('cable')) return 'cables';
+  if (code.contains('dumbbell') || code.contains('barbell')) {
+    return 'barbells_dumbbells';
+  }
+  if (code.contains('bench') || code.contains('rack')) {
+    return 'benches_bars_rack';
+  }
+  return code.isNotEmpty ? code : 'benches_bars_rack';
 }

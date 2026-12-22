@@ -1236,8 +1236,6 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
               if (!names.contains(stub['name'])) Map<String, dynamic>.from(stub),
           ];
         });
-        await (await SharedPreferences.getInstance())
-            .setString('pocket_custom_plans', jsonEncode(_plans));
         return;
       }
     } catch (e) {
@@ -1247,37 +1245,11 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
         );
       }
     }
-    final raw =
-        (await SharedPreferences.getInstance()).getString('pocket_custom_plans');
     if (!mounted) return;
-    if (raw == null || raw.isEmpty) {
-      setState(() => _plans = stubs.map(Map<String, dynamic>.from).toList());
-      return;
-    }
-    final decoded = jsonDecode(raw);
-    final loaded = decoded is List
-        ? [
-            for (final item in decoded)
-              item is Map
-                  ? Map<String, dynamic>.from(item)
-                  : {'name': '$item', 'designed': false},
-          ]
-        : <Map<String, dynamic>>[];
-    final names = {for (final plan in loaded) '${plan['name']}'};
-    setState(() {
-      _plans = [
-        ...loaded,
-        for (final stub in stubs)
-          if (!names.contains(stub['name'])) Map<String, dynamic>.from(stub),
-      ];
-    });
+    setState(() => _plans = stubs.map(Map<String, dynamic>.from).toList());
   }
 
-  Future<void> _persist() async {
-    // Persist only real / stub maps; generate ignores stubs without custom_days.
-    await (await SharedPreferences.getInstance())
-        .setString('pocket_custom_plans', jsonEncode(_plans));
-  }
+  Future<void> _persist() async {}
 
   Future<void> _markActive(int index) async {
     try {
@@ -1540,26 +1512,17 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
   }
 
   Future<void> _hydrateFromStore() async {
+    List<dynamic> decoded = const [];
     try {
       final res = await ref.read(pocketMemberRepositoryProvider).memberApi.fetchCustomPlans();
       final items = res['items'] ?? res['plans'];
-      if (items is List) {
-        await (await SharedPreferences.getInstance())
-            .setString('pocket_custom_plans', jsonEncode(items));
-      }
+      if (items is List) decoded = items;
     } catch (_) {}
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('pocket_custom_plans');
-    if (raw == null || raw.isEmpty) {
+    if (decoded.isEmpty) {
       if (mounted) setState(() => _loaded = true);
       return;
     }
     try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) {
-        if (mounted) setState(() => _loaded = true);
-        return;
-      }
       Map<String, dynamic>? match;
       for (final item in decoded.whereType<Map>()) {
         final map = Map<String, dynamic>.from(item);
@@ -1736,22 +1699,6 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
         }
       }
     }
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('pocket_custom_plans');
-    final list = <Map<String, dynamic>>[];
-    if (raw != null) {
-      final decoded = jsonDecode(raw);
-      if (decoded is List) {
-        for (final item in decoded) {
-          list.add(
-            item is Map
-                ? Map<String, dynamic>.from(item)
-                : {'name': '$item'},
-          );
-        }
-      }
-    }
-    list.removeWhere((item) => item['name'] == _planName);
     final customDays = <Map<String, dynamic>>[];
     final picksJson = <String, List<String>>{};
     for (var day = 1; day <= _days; day++) {
@@ -1772,22 +1719,6 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
         : _planName.toLowerCase().contains('lower')
             ? 'lower_body'
             : 'full_body';
-    for (final item in list) {
-      item['active'] = false;
-    }
-    list.add({
-      'name': _planName,
-      'days': _days,
-      'saved': savedLabel,
-      'designed': true,
-      'active': true,
-      'areas': [for (final set in _picks.values) ...set],
-      'picks': picksJson,
-      'custom_area': area,
-      'custom_days': customDays,
-      'custom_consent': false,
-    });
-    await prefs.setString('pocket_custom_plans', jsonEncode(list));
     try {
       await ref.read(pocketMemberRepositoryProvider).memberApi.putCustomPlan({
         'area': area,
@@ -1983,38 +1914,6 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
 
   Future<void> _acceptAndGenerate() async {
     if (!_agree) return;
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('pocket_custom_plans');
-    if (raw != null && raw.isNotEmpty) {
-      try {
-        final decoded = jsonDecode(raw);
-        if (decoded is List) {
-          final list = <Map<String, dynamic>>[];
-          for (final item in decoded.whereType<Map>()) {
-            final map = Map<String, dynamic>.from(item);
-            if (map['active'] == true || map['custom_days'] is List) {
-              map['custom_consent'] = true;
-              if (map['active'] == true) {
-                map['designed'] = true;
-              }
-            }
-            list.add(map);
-          }
-          // Prefer the last designed plan as active if none flagged.
-          final hasActive = list.any((m) => m['active'] == true);
-          if (!hasActive) {
-            for (var i = list.length - 1; i >= 0; i--) {
-              if (list[i]['custom_days'] is List) {
-                list[i]['active'] = true;
-                list[i]['custom_consent'] = true;
-                break;
-              }
-            }
-          }
-          await prefs.setString('pocket_custom_plans', jsonEncode(list));
-        }
-      } catch (_) {}
-    }
     try {
       await ref.read(final9PrefsProvider.notifier).patch(
             ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),

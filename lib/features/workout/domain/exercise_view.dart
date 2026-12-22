@@ -1,4 +1,4 @@
-import '../../equipment/data/equipment_image_resolve.dart';
+import '../../../core/widgets/pocket_network_image.dart';
 
 /// Typed view over API exercise maps — keeps UI off raw key strings.
 class ExerciseView {
@@ -9,7 +9,6 @@ class ExerciseView {
     required this.detailsLine,
     this.kcalLabel,
     this.imageUrl,
-    this.assetPath,
     this.demoUrl,
     this.muscle,
     this.block,
@@ -21,7 +20,6 @@ class ExerciseView {
   final String detailsLine;
   final String? kcalLabel;
   final String? imageUrl;
-  final String? assetPath;
   final String? demoUrl;
   final String? muscle;
   final String? block;
@@ -67,7 +65,6 @@ class ExerciseView {
     ]);
     final id =
         '${exercise['id'] ?? exercise['exercise_id'] ?? exercise['uuid'] ?? title}';
-    final asset = _localAssetFor(title, image);
     return ExerciseView(
       raw: exercise,
       id: id,
@@ -75,7 +72,6 @@ class ExerciseView {
       detailsLine: details,
       kcalLabel: kcal == null ? null : '$kcal',
       imageUrl: image,
-      assetPath: asset,
       demoUrl: demo,
       muscle: muscle == null ? null : '$muscle',
       block: block.isEmpty ? null : block,
@@ -132,11 +128,4 @@ class ExerciseView {
     return null;
   }
 
-  /// Bundled webp is offline fallback only; Nest `image_url` wins in the thumb.
-  static String? _localAssetFor(String title, String? networkUrl) {
-    if (networkUrl != null && networkUrl.isNotEmpty) return null;
-    final fromName = equipmentAssetForExerciseName(title);
-    if (fromName != null) return fromName;
-    return cardioAssetForId('cardio__${title.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '_')}', name: title);
-  }
 }
