@@ -231,8 +231,19 @@ GoRouter createAppRouter(Ref ref) {
         path: '/app/add-equipment',
         builder: (context, state) {
           final extra = state.extra;
+          if (extra is Map) {
+            final ids = extra['ids'];
+            return AddEquipmentScreen(
+              initialIds: ids is List
+                  ? ids.whereType<String>().toList()
+                  : const [],
+              expandMachineCategories:
+                  extra['expandMachineCategories'] == true,
+            );
+          }
           return AddEquipmentScreen(
-            initialIds: extra is List ? extra.whereType<String>().toList() : const [],
+            initialIds:
+                extra is List ? extra.whereType<String>().toList() : const [],
           );
         },
       ),

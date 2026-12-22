@@ -143,7 +143,10 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
             onPressed: () async {
               final next = await context.push<List<String>>(
                 '/app/add-equipment',
-                extra: _selected.toList(),
+                extra: addEquipmentRouteExtra(
+                  _selected.toList(),
+                  expandMachineCategories: true,
+                ),
               );
               if (next == null || !mounted) return;
               setState(() {
@@ -203,7 +206,10 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
           onPressed: () async {
             final next = await context.push<List<String>>(
               '/app/add-equipment',
-              extra: _selected.toList(),
+              extra: addEquipmentRouteExtra(
+                _selected.toList(),
+                expandMachineCategories: _place == 'gym',
+              ),
             );
             if (next == null || !mounted) return;
             setState(() {
@@ -954,10 +960,24 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   }
 }
 
+/// Extra for `/app/add-equipment`: `List<String>` or `{ids, expandMachineCategories}`.
+Map<String, dynamic> addEquipmentRouteExtra(
+  List<String> ids, {
+  bool expandMachineCategories = false,
+}) {
+  if (!expandMachineCategories) return {'ids': ids};
+  return {'ids': ids, 'expandMachineCategories': true};
+}
+
 class AddEquipmentScreen extends ConsumerStatefulWidget {
-  const AddEquipmentScreen({super.key, this.initialIds = const []});
+  const AddEquipmentScreen({
+    super.key,
+    this.initialIds = const [],
+    this.expandMachineCategories = false,
+  });
 
   final List<String> initialIds;
+  final bool expandMachineCategories;
 
   @override
   ConsumerState<AddEquipmentScreen> createState() => _AddEquipmentScreenState();
@@ -1128,7 +1148,9 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
           items: [
             for (final item in _equipmentCategoryOrEmpty(id).items)
               if (!shortIds.contains(item.id) &&
-                  (q.isNotEmpty || !summarized.contains(id)))
+                  (q.isNotEmpty ||
+                      widget.expandMachineCategories ||
+                      !summarized.contains(id)))
                 item,
           ],
         ),
