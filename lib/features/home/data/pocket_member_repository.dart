@@ -176,6 +176,11 @@ class PocketMemberRepository {
     return sessionApi.resolveMiss(dayIndex: dayIndex, shift: shift);
   }
 
+  Future<void> recordCheckIn(String answer) async {
+    if (await _isDemoSession()) return;
+    await sessionApi.recordCheckIn(answer);
+  }
+
   Future<Map<String, dynamic>> startReturnNestSession({
     bool continuePlan = false,
   }) async {
@@ -349,20 +354,27 @@ class PocketMemberRepository {
 
   Future<Map<String, dynamic>> buildGeneratePayloadFromServer({
     Final9Prefs? prefs,
+    Map<String, dynamic>? profile,
+    Map<String, dynamic>? runtime,
+    Map<String, dynamic>? customPlan,
   }) async {
-    Map<String, dynamic> profile = {};
-    Map<String, dynamic> runtime = {};
-    try {
-      profile = await fetchProfile();
-    } catch (_) {}
-    try {
-      runtime = await fetchRuntime();
-    } catch (_) {}
-    Map<String, dynamic>? customPlan;
+    var resolvedProfile = profile ?? const <String, dynamic>{};
+    var resolvedRuntime = runtime ?? const <String, dynamic>{};
+    if (resolvedProfile.isEmpty) {
+      try {
+        resolvedProfile = await fetchProfile();
+      } catch (_) {}
+    }
+    if (resolvedRuntime.isEmpty) {
+      try {
+        resolvedRuntime = await fetchRuntime();
+      } catch (_) {}
+    }
+    Map<String, dynamic>? resolvedCustom = customPlan;
     final effectivePrefs =
         prefs ??
-        (runtime.isNotEmpty
-            ? Final9Prefs.fromRuntimePayload(runtime)
+        (resolvedRuntime.isNotEmpty
+            ? Final9Prefs.fromRuntimePayload(resolvedRuntime)
             : await Final9PrefsStore(this).load());
     final favourites = <String>[];
     final favouriteDetails = <String, FavouriteSlot>{};
@@ -389,15 +401,15 @@ class PocketMemberRepository {
       favourites: favourites,
       favouriteDetails: favouriteDetails,
     );
-    if (effectivePrefs.planType == 'custom') {
-      customPlan = await _loadActiveCustomPlan();
+    if (effectivePrefs.planType == 'custom' && resolvedCustom == null) {
+      resolvedCustom = await _loadActiveCustomPlan();
     }
     return buildPlanGeneratePayload(
-      profile: profile,
+      profile: resolvedProfile,
       prefs: effectivePrefs,
-      runtime: runtime,
+      runtime: resolvedRuntime,
       favourites: ui.favourites,
-      customPlan: customPlan,
+      customPlan: resolvedCustom,
     );
   }
 

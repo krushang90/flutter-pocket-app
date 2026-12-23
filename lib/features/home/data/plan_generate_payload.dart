@@ -104,6 +104,61 @@ const kCustomMuscleLabels = <String>[
   'Forearms',
 ];
 
+/// Rule 24: main groups and sub-muscles the member can pick for an area.
+List<String> customMuscleLabelsForArea(String area) {
+  final key = area.trim().toLowerCase();
+  if (key.contains('upper')) {
+    return const [
+      'Shoulders',
+      'Chest',
+      'Arms',
+      'Biceps',
+      'Triceps',
+      'Forearms',
+      'Back',
+      'Lats',
+      'Traps Neck',
+      'Lower Back',
+      'Abs',
+      'Obliques',
+    ];
+  }
+  if (key.contains('lower')) {
+    return const [
+      'Legs',
+      'Quads',
+      'Hamstrings',
+      'Glutes',
+      'Adductors',
+      'Abductors',
+      'Calves',
+      'Abs',
+      'Obliques',
+    ];
+  }
+  return const [
+    'Shoulders',
+    'Chest',
+    'Arms',
+    'Biceps',
+    'Triceps',
+    'Forearms',
+    'Back',
+    'Lats',
+    'Traps Neck',
+    'Lower Back',
+    'Legs',
+    'Quads',
+    'Hamstrings',
+    'Glutes',
+    'Adductors',
+    'Abductors',
+    'Calves',
+    'Abs',
+    'Obliques',
+  ];
+}
+
 const _kBackFamily = {'back', 'lats', 'traps_neck', 'lower_back'};
 const _kArmFamily = {'arms', 'biceps', 'triceps', 'forearms'};
 
@@ -138,6 +193,13 @@ String muscleLabelToCode(String label) {
       return 'forearms';
     case 'arms':
       return 'arms';
+    case 'lats':
+      return 'lats';
+    case 'traps neck':
+    case 'traps & neck':
+      return 'traps_neck';
+    case 'lower back':
+      return 'lower_back';
     default:
       return label.trim().toLowerCase().replaceAll(' ', '_');
   }
@@ -163,6 +225,26 @@ String muscleCodeToLabel(String code) {
       return 'Forearms';
     case 'arms':
       return 'Arms';
+    case 'lats':
+      return 'Lats';
+    case 'traps_neck':
+      return 'Traps Neck';
+    case 'lower_back':
+      return 'Lower Back';
+    case 'glutes':
+      return 'Glutes';
+    case 'quads':
+      return 'Quads';
+    case 'hamstrings':
+      return 'Hamstrings';
+    case 'calves':
+      return 'Calves';
+    case 'adductors':
+      return 'Adductors';
+    case 'abductors':
+      return 'Abductors';
+    case 'obliques':
+      return 'Obliques';
     default:
       if (code.isEmpty) return 'Abs';
       return '${code[0].toUpperCase()}${code.substring(1)}';

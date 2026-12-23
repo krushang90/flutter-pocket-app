@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -33,19 +31,26 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   var _daysSheet = false;
   final _scroll = ScrollController();
   final _daysKey = GlobalKey();
+  var _saving = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (EquipmentCatalogRegistry.usesLiveCatalog) {
+      if (EquipmentCatalogRegistry.usesLiveCatalog &&
+          ref.read(equipmentCatalogProvider).value == null) {
         ref.read(equipmentCatalogProvider.notifier).refresh();
       }
-      ref.read(profileCatalogProvider.notifier).refresh();
-      ref.read(catalogOptionsProvider.notifier).refresh();
-      ref.read(goalOptionsProvider.notifier).refresh();
-      ref.read(memberDashboardProvider.notifier).refresh();
-      ref.read(equipmentListProvider.notifier).refresh();
+      if (ref.read(profileCatalogProvider).value == null) {
+        ref.read(profileCatalogProvider.notifier).refresh();
+      }
+      if (ref.read(catalogOptionsProvider).value == null) {
+        ref.read(catalogOptionsProvider.notifier).refresh();
+      }
+      ref.read(memberDashboardProvider.notifier).refreshIfStale();
+      if (ref.read(equipmentListProvider).value == null) {
+        ref.read(equipmentListProvider.notifier).refresh();
+      }
     });
     SharedPreferences.getInstance().then((prefs) async {
       if (!mounted) return;
@@ -460,7 +465,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             const SizedBox(height: 12),
             PocketPrimaryButton(
               label: 'Save & generate plan',
-              onPressed: () => _save(context),
+              busy: _saving,
+              onPressed: _saving ? null : () => _save(context),
             ),
             if (_daysPad) const SizedBox(height: 640),
             ],
@@ -677,6 +683,16 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   }
 
   Future<void> _save(BuildContext context) async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      await _saveInner(context);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _saveInner(BuildContext context) async {
     final prefs = ref.read(final9PrefsProvider).prefs;
     if (medicalListHasOther(prefs.medicalProblems)) {
       if (!context.mounted) return;

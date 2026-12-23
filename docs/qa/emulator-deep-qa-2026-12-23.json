@@ -1,0 +1,447 @@
+{
+  "date": "2026-12-23",
+  "device": "emulator-5554",
+  "api": "https://pocketgym-app-beige.vercel.app/api",
+  "summary": {
+    "pass": 17,
+    "fail": 38,
+    "blocked": 2,
+    "skip": 5
+  },
+  "rows": [
+    {
+      "screen_id": "prep",
+      "name": "Pocket in foreground",
+      "ok": true,
+      "status": "PASS",
+      "note": "com.pocket.pocket_app"
+    },
+    {
+      "screen_id": "S02",
+      "name": "Login (session)",
+      "ok": true,
+      "status": "PASS",
+      "note": "already on Home"
+    },
+    {
+      "screen_id": "S00",
+      "name": "Splash \u2192 app shell",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "H01",
+      "name": "Home today card",
+      "ok": true,
+      "status": "PASS",
+      "note": "                              good evening  demo\nbeginner \u00b7 guided\n?    today\nday 3 \u00b7 glutes \u00b7 abs\n6"
+    },
+    {
+      "screen_id": "H01",
+      "name": "View full week CTA",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "H01b",
+      "name": "Week plan list",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  this week's plan      day 1\nglutes \u00b7 legs\n15 exercises  day 2\n"
+    },
+    {
+      "screen_id": "H04",
+      "name": "Day detail",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  day 1      day 1 \u00b7 glutes \u00b7 legs  15 exercises  done 0 \u00b7 skipped 0 \u00b7 0 m"
+    },
+    {
+      "screen_id": "H02",
+      "name": "Muscle focus",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "H03",
+      "name": "Calendar focus",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "P01",
+      "name": "Plan Setup tab",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "P01",
+      "name": "Guided pill Full Body",
+      "ok": false,
+      "status": "FAIL",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P07",
+      "name": "Generate Full Body",
+      "ok": false,
+      "status": "FAIL",
+      "note": "                  building your plan\u2026  built from your latest plan setup. at least 60% of exercises "
+    },
+    {
+      "screen_id": "H01",
+      "name": "Home after Full Body",
+      "ok": false,
+      "status": "FAIL",
+      "note": "                  building your plan\u2026  built from your latest plan setup. at least 60% of "
+    },
+    {
+      "screen_id": "W01",
+      "name": "Workout after Full Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  building your plan\u2026  built from your latest plan setup. at least 60% of "
+    },
+    {
+      "screen_id": "P01",
+      "name": "Plan Setup tab",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "P01",
+      "name": "Guided pill Upper Body",
+      "ok": false,
+      "status": "FAIL",
+      "note": "                  building your plan\u2026  built from your latest plan setup. at lea"
+    },
+    {
+      "screen_id": "P07",
+      "name": "Generate Upper Body",
+      "ok": false,
+      "status": "BLOCKED",
+      "note": "Save & generate not found"
+    },
+    {
+      "screen_id": "H01",
+      "name": "Home after Upper Body",
+      "ok": false,
+      "status": "FAIL",
+      "note": "                  building your plan\u2026  built from your latest plan setup. at least 60% of "
+    },
+    {
+      "screen_id": "W01",
+      "name": "Workout after Upper Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  building your plan\u2026  built from your latest plan setup. at least 60% of "
+    },
+    {
+      "screen_id": "P01",
+      "name": "Plan Setup tab",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "P01",
+      "name": "Guided pill Lower Body",
+      "ok": false,
+      "status": "FAIL",
+      "note": "                  building your plan\u2026  built from your latest plan setup. at lea"
+    },
+    {
+      "screen_id": "P07",
+      "name": "Generate Lower Body",
+      "ok": false,
+      "status": "BLOCKED",
+      "note": "Save & generate not found"
+    },
+    {
+      "screen_id": "H01",
+      "name": "Home after Lower Body",
+      "ok": false,
+      "status": "FAIL",
+      "note": "                  building your plan\u2026  built from your latest plan setup. at least 60% of "
+    },
+    {
+      "screen_id": "W01",
+      "name": "Workout after Lower Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  building your plan\u2026  built from your latest plan setup. at least 60% of "
+    },
+    {
+      "screen_id": "P01",
+      "name": "Plan Setup tab",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "P01",
+      "name": "Training place Without equipment",
+      "ok": false,
+      "status": "FAIL",
+      "note": "Where do you train row not found"
+    },
+    {
+      "screen_id": "P07",
+      "name": "Generate Without equipment",
+      "ok": false,
+      "status": "FAIL",
+      "note": "No equipment was not selected"
+    },
+    {
+      "screen_id": "P09",
+      "name": "Restore At a Gym",
+      "ok": false,
+      "status": "FAIL",
+      "note": "Where do you train row not found"
+    },
+    {
+      "screen_id": "P02",
+      "name": "Custom plans list",
+      "ok": false,
+      "status": "FAIL",
+      "note": "                  building your plan\u2026  built from your latest plan setup. at least 60% of "
+    },
+    {
+      "screen_id": "P02",
+      "name": "Custom card Full Body",
+      "ok": false,
+      "status": "FAIL",
+      "note": ""
+    },
+    {
+      "screen_id": "P02",
+      "name": "Full Body Delete",
+      "ok": true,
+      "status": "SKIP",
+      "note": "already not designed yet"
+    },
+    {
+      "screen_id": "P03",
+      "name": "Full Body Design",
+      "ok": false,
+      "status": "FAIL",
+      "note": "Design/New not found"
+    },
+    {
+      "screen_id": "P02",
+      "name": "Custom card Upper Body",
+      "ok": false,
+      "status": "FAIL",
+      "note": ""
+    },
+    {
+      "screen_id": "P02",
+      "name": "Upper Body Delete",
+      "ok": true,
+      "status": "SKIP",
+      "note": "already not designed yet"
+    },
+    {
+      "screen_id": "P03",
+      "name": "Upper Body Design",
+      "ok": false,
+      "status": "FAIL",
+      "note": "Design/New not found"
+    },
+    {
+      "screen_id": "P02",
+      "name": "Custom card Lower Body",
+      "ok": false,
+      "status": "FAIL",
+      "note": ""
+    },
+    {
+      "screen_id": "P02",
+      "name": "Lower Body Delete",
+      "ok": true,
+      "status": "SKIP",
+      "note": "already not designed yet"
+    },
+    {
+      "screen_id": "P03",
+      "name": "Lower Body Design",
+      "ok": false,
+      "status": "FAIL",
+      "note": "Design/New not found"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Plan Setup tab",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "P04",
+      "name": "Health & safety",
+      "ok": false,
+      "status": "FAIL",
+      "note": "Injuries & medical problems not found"
+    },
+    {
+      "screen_id": "P05",
+      "name": "Guided day count",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row not found"
+    },
+    {
+      "screen_id": "P09",
+      "name": "Equipment list",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row not found"
+    },
+    {
+      "screen_id": "W01",
+      "name": "Start workout CTA",
+      "ok": false,
+      "status": "FAIL",
+      "note": "rest day or disabled"
+    },
+    {
+      "screen_id": "T00",
+      "name": "Settings hub",
+      "ok": false,
+      "status": "FAIL",
+      "note": ""
+    },
+    {
+      "screen_id": "T01",
+      "name": "Name",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row name not found"
+    },
+    {
+      "screen_id": "T03",
+      "name": "Mobile",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row mobile not found"
+    },
+    {
+      "screen_id": "T04",
+      "name": "Email",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row email not found"
+    },
+    {
+      "screen_id": "T05",
+      "name": "Date of birth",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row date of birth not found"
+    },
+    {
+      "screen_id": "T06",
+      "name": "Gender",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row gender not found"
+    },
+    {
+      "screen_id": "T02",
+      "name": "Address",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row address not found"
+    },
+    {
+      "screen_id": "T07",
+      "name": "My Body",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row my body not found"
+    },
+    {
+      "screen_id": "T15",
+      "name": "Favourites",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row favourites not found"
+    },
+    {
+      "screen_id": "T13",
+      "name": "Don't show again",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row don't show not found"
+    },
+    {
+      "screen_id": "T08",
+      "name": "Show safety warning during workouts",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row safety not found"
+    },
+    {
+      "screen_id": "T16",
+      "name": "Workout reminders",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row reminder not found"
+    },
+    {
+      "screen_id": "T08b",
+      "name": "Platform consent",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row platform consent not found"
+    },
+    {
+      "screen_id": "T17",
+      "name": "Terms and privacy",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row terms not found"
+    },
+    {
+      "screen_id": "T09",
+      "name": "Help",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row help not found"
+    },
+    {
+      "screen_id": "T18",
+      "name": "Delete account",
+      "ok": false,
+      "status": "FAIL",
+      "note": "row delete account not found"
+    },
+    {
+      "screen_id": "T09",
+      "name": "Help list",
+      "ok": false,
+      "status": "FAIL",
+      "note": "Help row not found"
+    },
+    {
+      "screen_id": "T19",
+      "name": "Delete account executed",
+      "ok": true,
+      "status": "SKIP",
+      "note": "opened T18 and backed out; delete not executed"
+    },
+    {
+      "screen_id": "S03",
+      "name": "Signup flow",
+      "ok": true,
+      "status": "SKIP",
+      "note": "skipped \u2014 account onboarded"
+    }
+  ]
+}

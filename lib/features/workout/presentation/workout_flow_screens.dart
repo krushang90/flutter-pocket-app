@@ -34,30 +34,39 @@ Future<void> offerDontShowAfterSkip(
   await ref.read(pocketUiProvider.notifier).patch(
         ui.copyWith(skipCounts: {...ui.skipCounts, exerciseId: nextCount}),
       );
-  if (nextCount < 3 || !context.mounted) return;
-  final hide = await showCanvasSheet<bool>(
+  final nestOffer =
+      ref.read(workoutSessionProvider.notifier).lastSkipOfferSwap;
+  if ((nextCount < 3 && !nestOffer) || !context.mounted) return;
+  final swap = await showCanvasSheet<bool>(
     context: context,
     child: CanvasSheetBody(
-      title: "Don't show again?",
+      title: 'Swap this exercise?',
       children: [
         const Text(
-          'You skipped this exercise 3 times. Hide it from future plans? You can Show again later in Settings.',
+          'You skipped this exercise 3 times. Swap it with the reason "I don\'t like it"? The swap is not automatic.',
           style: TextStyle(color: AppColors.muted, height: 1.35),
         ),
         const SizedBox(height: 14),
         PocketPrimaryButton(
-          label: "Don't show again",
+          label: "Swap · I don't like it",
           onPressed: () => Navigator.pop(context, true),
         ),
         const SizedBox(height: 8),
         PocketGhostButton(
-          label: 'Keep showing',
+          label: 'Keep it',
           onPressed: () => Navigator.pop(context, false),
         ),
       ],
     ),
   );
-  if (hide == true) {
+  if (swap == true && context.mounted) {
+    final err = await ref
+        .read(workoutSessionProvider.notifier)
+        .swapSkipped(exerciseId, reason: 'dont_like');
+    if (err != null && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      return;
+    }
     final prefs = ref.read(final9PrefsProvider).prefs;
     await ref.read(final9PrefsProvider.notifier).patch(
           prefs.copyWith(
@@ -89,6 +98,18 @@ bool _isCardio(Map<String, dynamic>? exercise) {
       title.contains('stair') ||
       title.contains('skierg') ||
       title.contains('bicycle');
+}
+
+bool _isFloor(Map<String, dynamic>? exercise) {
+  if (exercise == null) return false;
+  final cat =
+      '${exercise['category'] ?? exercise['block'] ?? exercise['plan_block'] ?? ''}'
+          .toLowerCase();
+  if (cat.contains('floor')) return true;
+  final title = ExerciseView.fromMap(exercise).title.toLowerCase();
+  return title.contains('skater') ||
+      title.contains('mountain climber') ||
+      title.contains('jumping jack');
 }
 
 bool _isPro(Map<String, dynamic>? exercise) {
@@ -123,8 +144,10 @@ int _exerciseKcal(Map<String, dynamic>? exercise) {
 List<(String, int)> _liveBurnRows(ActiveSession? session) {
   var equipment = 0;
   var core = 0;
+  var floor = 0;
   var cardio = 0;
   var pro = 0;
+  var mainDone = 0;
   for (final id in session?.exerciseIds ?? const <String>[]) {
     if (session?.outcomes[id] != ExerciseOutcome.completed) continue;
     final exercise = session?.exercisesById[id];
@@ -133,9 +156,12 @@ List<(String, int)> _liveBurnRows(ActiveSession? session) {
       cardio += kcal;
     } else if (_isPro(exercise)) {
       pro += kcal;
+    } else if (_isFloor(exercise)) {
+      floor += kcal;
     } else {
       final title = ExerciseView.fromMap(exercise ?? const {}).title.toLowerCase();
       final cat = '${exercise?['category'] ?? exercise?['block'] ?? ''}'.toLowerCase();
+      mainDone += 1;
       if (cat.contains('core') || cat.contains('abs') || title.contains('plank') || title.contains('crunch')) {
         core += kcal;
       } else {
@@ -143,9 +169,13 @@ List<(String, int)> _liveBurnRows(ActiveSession? session) {
       }
     }
   }
+  // Rule 20: 120 s rest MET 1.3 from the 2nd Equipment/Core exercise on.
+  final rest = mainDone >= 2 ? (mainDone - 1) * 3 : 0;
   return [
     ('Equipment', equipment),
     ('Core', core),
+    ('Rest between exercises', rest),
+    ('Floor Work', floor),
     ('Cardio', cardio),
     ('Pro Workout', pro),
   ];
@@ -2240,35 +2270,10 @@ class WorkoutSummaryScreen extends ConsumerWidget {
                 await ref.read(memberDashboardProvider.notifier).refresh();
                 if (!context.mounted) return;
                 final nestWeight = nestFlags['weight_check_due'] == true;
-                final checkIn = nestFlags['check_in'];
-                final nestCheckIn = checkIn is Map && checkIn['show'] == true;
                 final regenerated = nestFlags['plan_regenerated'] == true ||
                     nestFlags['needs_new_plan'] == true;
                 if (regenerated) {
                   await ref.read(memberDashboardProvider.notifier).refresh();
-                }
-                if (!context.mounted) return;
-                if (nestCheckIn) {
-                  await showCanvasSheet<void>(
-                    context: context,
-                    child: CanvasSheetBody(
-                      title: "We noticed your last few sessions weren't finished.",
-                      children: [
-                        Text(
-                          '${checkIn['message'] ?? 'Want to adjust your plan?'}',
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            height: 1.35,
-                          ),
-                        ),
-                        const SizedBox(height: 14),
-                        PocketPrimaryButton(
-                          label: 'OK',
-                          onPressed: () => Navigator.pop(context),
-                        ),
-                      ],
-                    ),
-                  );
                 }
                 if (!context.mounted) return;
                 final after = ref.read(pocketUiProvider);

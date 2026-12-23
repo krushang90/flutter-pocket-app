@@ -18,6 +18,26 @@ import '../../workout/presentation/exercise_thumb.dart';
 import '../../workout/presentation/favourite_actions.dart';
 import 'settings_screen.dart';
 
+String reminderPreviewCopy({required int hour, required bool emojis}) {
+  final greeting = hour >= 5 && hour < 12
+      ? 'Good morning'
+      : hour >= 12 && hour < 17
+          ? 'Good afternoon'
+          : hour >= 17 && hour < 22
+              ? 'Good evening'
+              : 'Hi';
+  final sun = emojis
+      ? (hour >= 5 && hour < 12
+          ? ' ☀️'
+          : hour >= 12 && hour < 17
+              ? ' 🌤️'
+              : hour >= 17 && hour < 22
+                  ? ' 🌙'
+                  : ' 👋')
+      : '';
+  return '$greeting$sun · Time for your workout 💪. Variants: New week, fresh start; Last workout this week, finish strong; Day X is waiting; Welcome back return session; Section 4 No gym needed today. Reminders stay off on rest days and during a medical hold. Snooze 15 min sends once.';
+}
+
 String _plainBody(dynamic value, String fallback) {
   final n = num.tryParse('${value ?? ''}');
   if (n == null) return fallback;
@@ -1194,6 +1214,14 @@ class WorkoutRemindersScreen extends ConsumerWidget {
               ),
             ),
           ],
+          const SizedBox(height: 12),
+          Text(
+            reminderPreviewCopy(
+              hour: prefs.reminderHour,
+              emojis: ui.reminderEmojis,
+            ),
+            style: const TextStyle(color: AppColors.muted, height: 1.35),
+          ),
           const SizedBox(height: 12),
           _CheckLine(
             title: 'Emojis in messages',

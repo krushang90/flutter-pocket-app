@@ -10,6 +10,7 @@ import '../../../core/widgets/async_body.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
+import '../../home/presentation/miss_day_prompt.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../plan_setup/data/medical_copy.dart';
 import '../domain/exercise_view.dart';
@@ -24,21 +25,30 @@ class WorkoutScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
+  var _starting = false;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       ref.read(workoutSessionProvider.notifier).bootstrap();
       try {
-        await ref.read(memberDashboardProvider.notifier).refresh();
+        await ref.read(memberDashboardProvider.notifier).refreshIfStale();
       } catch (_) {}
     });
   }
 
   Future<void> _start(List<Map<String, dynamic>> exercises) async {
+    if (_starting) return;
+    setState(() => _starting = true);
     try {
-      await ref.read(memberDashboardProvider.notifier).refresh();
-    } catch (_) {}
+      await _startInner(exercises);
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  Future<void> _startInner(List<Map<String, dynamic>> exercises) async {
     if (!mounted) return;
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
     final nested = profile['member'] is Map
@@ -106,6 +116,13 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
             );
       }
     }
+
+    if (mounted) await promptMissedDayIfNeeded(ref, context);
+    if (!mounted) return;
+    if (dashboardCheckInDue(ref) && mounted) {
+      await promptCheckInIfNeeded(ref, context);
+    }
+    if (!mounted) return;
 
     final prefsStore = await SharedPreferences.getInstance();
     final lastIso = prefsStore.getString('final9_last_workout_iso');
@@ -451,7 +468,8 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
               else
                 PocketPrimaryButton(
                   label: 'Start workout',
-                  onPressed: empty ? null : () => _start(visible),
+                  busy: _starting,
+                  onPressed: empty || _starting ? null : () => _start(visible),
                 ),
               const SizedBox(height: 18),
               for (final group in groups) ...[

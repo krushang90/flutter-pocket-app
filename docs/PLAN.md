@@ -76,7 +76,7 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 | `duration` | Session time | `duration_minima` from API |
 | `safety` | Safety | final signup PATCH |
 
-### Screen walk checklist (2026-12-22) — **DONE / not pending**
+### Screen walk checklist (2026-12-22) — routes exist; PDF Final_19 session rules still need live proof
 
 Automated route audit (run after router changes):
 
@@ -103,7 +103,20 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
 
-## This run (2026-12-22) — PLAN.md screen walk S/H/W/P/T **(closed — not pending)**
+## This run (2026-12-23 evening) — Code/script/docs close; live emulator proof still open
+- [x] Code review of uncommitted Flutter/Nest work; duplicate week-plan import, check-in DTO validators, and Home check-in quiet-period gate fixed.
+- [x] `scripts/emulator_deep_qa.py` Pass 4 walks Full/Upper/Lower Design (`blank=1`), Save, Delete, Edit, Use. Script syntax-checked only; not run this round.
+- [ ] Pass 1–2: splash/session, Home, week plan, day detail, muscle focus, calendar. Live emulator proof deferred.
+- [ ] Pass 3: Guided Full / Upper / Lower generate + No equipment, restore At a Gym; Home/Workout after generate. Live emulator proof deferred.
+- [ ] Pass 4: Custom Full / Upper / Lower Design (blank), Save, Delete, Edit, Use. Live emulator proof deferred.
+- [ ] Pass 5–6: Workout start/log/skip/pause smoke; Settings T01–T19, Help, My Voice; delete opened and backed out. Live emulator proof deferred.
+- [ ] Pass 7: Signup S03–S18 SKIP if onboarded; live walk still open.
+
+## This run (2026-12-23) — Deep emulator QA Pass 1–7
+- A leftover evening script wrote `docs/qa/emulator-deep-qa-2026-12-23.md`: **17 PASS, 38 FAIL, 2 BLOCKED, 5 SKIP**. Most FAILs happened after generate stayed on “Building your plan…”. This is not a close.
+- Earlier notes claimed 59 PASS. That claim is withdrawn. Pass 1–7 stay open until a later complete emulator walk.
+
+## This run (2026-12-22) — PLAN.md screen walk S/H/W/P/T (routes checked; not a PDF close)
 - [x] Cross-checked ~58 screen IDs (signup/home/help/workout/plan/settings) vs `router.dart` and Nest `app_content` keys on beige.
 - [x] Flutter: bind `delete.body`, `custom.consent`, `equipment.save.*`, `medical.*`, `welcome.*`, hold copy to live content maps (see walk checklist).
 - [x] Post-walk cross-check: `flutter test test/today_plan_parse_test.dart`, `launch-gap-qa` 26/26, beige prod deploy (Nest) + media separation audits.
@@ -166,7 +179,7 @@ OTP `9999999999` / `123456`. API script `Pocketgym-app/scripts/pdf-emulator-matr
 - [x] Nest leftovers: Rule 18 logSets caps; Rule 8 prior `status=new` only; Rule 26 signup order audit (consent→about→… already aligned)
 - [x] Flutter calls Nest miss/return/pause/skip confirm/swap errors/complete flags; Floor always labeled; custom payload; hide cardio/pro when off
 
-## This run (2026-12-22) — Pending launch todos closed
+## This run (2026-12-22) — Launch QA notes (PDF Final_19 still has PARTIAL rows)
 - [x] QA: Custom Stay Fit **45m / 4d** — Pro place budget + no save error (`launch-gap-qa` + `pdf-rules-smoke`)
 - [x] Flutter: `HealthSafetyScreen` — `mounted` guards, dashboard refresh + `hydrateHealthFromNest` before pop
 - [x] [`Pocketgym-app/docs/PDF_RULE_AUDIT.md`](../Pocketgym-app/docs/PDF_RULE_AUDIT.md) Rules 1–30 + script commands

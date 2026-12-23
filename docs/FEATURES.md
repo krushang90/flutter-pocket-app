@@ -13,8 +13,8 @@ Status: `Done` | `Partial` | `WIP` | `Planned` | `Skip`
 | S03–S18 | Signup + equipment + first plan | Done | `/members/me`, catalogs, `/plans/generate` |
 | H01–H04 | Home, muscle, calendar, day detail | Done | today/stats/progress/week |
 | T09–T12 | Help + My Voice | Done | `/catalog/help`, `/catalog/voice-topics` |
-| W01–W13 | Workout session flow | Done | `/sessions/*` + media URLs |
-| P01–P15 | Plan Setup + Custom + equipment | Done | `/plans/active`, custom-plans, equipment |
+| W01–W13 | Workout session flow | Partial | `/sessions/*` + media URLs; PDF Rules 9–17 still need live proof |
+| P01–P15 | Plan Setup + Custom + equipment | Partial | `/plans/active`, custom-plans, equipment; Rule 24 picker help in UI, live walk still open |
 | T01–T08 T13 T15–T19 | Settings except membership | Done | profile, favourites, reminders, delete |
 | — | Partner gym / membership / FCM | Skip | out of this round |
 

@@ -62,6 +62,7 @@ final workoutSessionProvider =
 class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   Timer? _persistDebounce;
   ActiveSession? _pendingPersist;
+  var lastSkipOfferSwap = false;
 
   @override
   WorkoutSessionUi build() {
@@ -483,13 +484,15 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     if (id == null) return false;
     final remote = session.remoteSessionId;
     final sexId = session.sessionExerciseIdFor(id);
+    Map<String, dynamic> skipRes = const {};
     if (remote != null && sexId != null) {
-      await ref.read(pocketMemberRepositoryProvider).skipNestExercise(
+      skipRes = await ref.read(pocketMemberRepositoryProvider).skipNestExercise(
             remote,
             sexId,
             confirmHalf: confirmHalf,
           );
     }
+    lastSkipOfferSwap = skipRes['offer_swap'] == true;
     session.outcomes[id] = ExerciseOutcome.skipped;
     if (session.currentIndex < session.exerciseIds.length - 1) {
       session.currentIndex += 1;
@@ -497,6 +500,25 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     await _persist(session);
     state = state.copyWith(session: session, clearRest: true);
     return session.outcomes.values.every((o) => o != ExerciseOutcome.pending);
+  }
+
+  /// Rule 15: swap a just-skipped exercise with "I don't like it".
+  Future<String?> swapSkipped(String exerciseId, {String reason = 'dont_like'}) async {
+    final session = state.session;
+    if (session == null) return 'No active session';
+    final remote = session.remoteSessionId;
+    final sexId = session.sessionExerciseIdFor(exerciseId);
+    if (remote == null || sexId == null) return 'Swap needs a live session';
+    try {
+      await ref.read(pocketMemberRepositoryProvider).swapNestExercise(
+            remote,
+            sexId,
+            reason: reason,
+          );
+      return null;
+    } on ApiFailure catch (e) {
+      return e.message;
+    }
   }
 
   /// Returns null on success, or Nest/local error message (swap-cap / floor-lock).

@@ -30,6 +30,10 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
   @override
   Widget build(BuildContext context) {
     final ui = ref.watch(pocketUiProvider);
+    final dash = ref.watch(memberDashboardProvider).value;
+    final calendarRows = (dash?.calendarDays.isNotEmpty == true)
+        ? dash!.calendarDays
+        : (dash?.weekDays ?? const <Map<String, dynamic>>[]);
     final daysInMonth = DateTime(_month.year, _month.month + 1, 0).day;
     final firstWeekday = DateTime(_month.year, _month.month, 1).weekday;
     return Scaffold(
@@ -80,7 +84,6 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
                   const SizedBox(height: 12),
                   Builder(
                     builder: (context) {
-                      final dash = ref.watch(memberDashboardProvider).value;
                       final rows = dash?.calendarDays ?? const <Map<String, dynamic>>[];
                       var workouts = 0, partly = 0, rest = 0, absent = 0;
                       for (final row in rows) {
@@ -132,10 +135,7 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
                       final selected = day == _selected;
                       final now = DateTime.now();
                       final date = DateTime(_month.year, _month.month, day);
-                      final dash = ref.watch(memberDashboardProvider).value;
-                      final weekDays = (dash?.calendarDays.isNotEmpty == true)
-                          ? dash!.calendarDays
-                          : (dash?.weekDays ?? const <Map<String, dynamic>>[]);
+                      final weekDays = calendarRows;
                       final iso =
                           '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
                       Map<String, dynamic>? hit;

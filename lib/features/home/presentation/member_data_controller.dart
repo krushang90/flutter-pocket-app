@@ -59,6 +59,9 @@ final memberDashboardProvider =
 );
 
 class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
+  DateTime? _loadedAt;
+  static const _ttl = Duration(seconds: 25);
+
   @override
   Future<MemberDashboard> build() => _load();
 
@@ -204,6 +207,7 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
         !medicalHold &&
         (today['can_start'] == true ||
             (hasPlan && !isRest && exercises.isNotEmpty));
+    _loadedAt = DateTime.now();
     return MemberDashboard(
       stats: stats,
       runtime: runtime,
@@ -226,6 +230,19 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
       welcomeBack: today['welcome_back'] == true,
       daysAway: today['days_away'] is num ? (today['days_away'] as num).toInt() : 0,
     );
+  }
+
+  bool get isFresh {
+    final at = _loadedAt;
+    return at != null &&
+        DateTime.now().difference(at) < _ttl &&
+        state.hasValue;
+  }
+
+  /// Skip the 8-call bundle when Home already loaded a recent dashboard.
+  Future<void> refreshIfStale() async {
+    if (isFresh) return;
+    await refresh();
   }
 
   Future<void> refresh() async {
@@ -315,7 +332,7 @@ class EquipmentListController
   }
 
   Future<void> refresh() async {
-    state = const AsyncLoading();
+    // Keep previous ticks visible while reloading.
     state = await AsyncValue.guard(_load);
   }
 

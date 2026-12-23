@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-23 — Member plan/session wiring; live emulator QA still open
+- **What:** Flutter now records Rule 17 check-in answers, shows the miss-day prompt on Home and Workout, offers Rule 15 swap after 3 skips, and keeps Custom Design/Save/Delete/Edit helpers plus generate busy states. Nest check-in, ordered due day, stale-session close, 3-skip swap, hold seconds, and Custom cardio gaps are in the backend. `scripts/emulator_deep_qa.py` walks Custom Full/Upper/Lower Design (`blank=1`) through Use. Live Pass 1–7 is still open. The leftover evening report `docs/qa/emulator-deep-qa-2026-12-23.md` is 17 PASS / 38 FAIL, not a close.
+- **Why:** Finish the remaining code, script, and docs work without another emulator walk.
+- **Risk:** medium — beige is not redeployed this round; PDF session rules stay Partial until a later live walk.
+
 ## 2026-12-21 — Final PDF launch-gap close
 - **What:** Heart condition and medical hold flow, full platform consent + S18, Nest catalog options/minima/body map, Custom Active badge, weekly medical reminder PDF copy, store listing, delete OTP. Beige now serves the PDF labels. Knee-pain days fall back to safe Core/equipment when bands are missing. Plan Setup lists injuries with medical problems. Unticked consent saves the hold. Saturday day detail shows rest copy. I've recovered rebuilds the plan when abs/back return.
 - **Why:** 18-12-2026 PDFs require Rule 7 medical flow and catalog-driven member screens before launch.

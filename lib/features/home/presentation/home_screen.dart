@@ -18,6 +18,7 @@ import '../../workout/domain/exercise_view.dart';
 import '../../workout/presentation/exercise_thumb.dart';
 import '../../workout/presentation/workout_session_controller.dart';
 import 'member_data_controller.dart';
+import 'miss_day_prompt.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
@@ -77,7 +78,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         return;
       }
       if (resume == false) {
-        await ref.read(workoutSessionProvider.notifier).finishWorkout(discarded: true);
+        await ref
+            .read(workoutSessionProvider.notifier)
+            .finishWorkout(discarded: true);
       }
     }
 
@@ -157,66 +160,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       }
     }
 
-    var ui = ref.read(pocketUiProvider);
-    final missed = dash?.today['missed_day_index'];
-    if (ui.pendingRepeatDay == null &&
-        missed is num &&
-        dash?.today['can_shift'] == true) {
-      await ref.read(pocketUiProvider.notifier).patch(
-            ui.copyWith(pendingRepeatDay: missed.toInt()),
-          );
-      ui = ref.read(pocketUiProvider);
-    }
-    if (ui.pendingRepeatDay != null) {
-      if (!mounted) return;
-      final dayIndex = ui.pendingRepeatDay!;
-      final repeat = await showCanvasSheet<bool>(
-        context: context,
-        child: CanvasSheetBody(
-          title: 'Do you want to do Day $dayIndex today?',
-          children: [
-            const Text(
-              'Yes repeats that day. No marks it absent. Two shifts in a week already used means the day is absent with no question.',
-              style: TextStyle(color: AppColors.muted, height: 1.35),
-            ),
-            const SizedBox(height: 14),
-            PocketPrimaryButton(
-              label: 'Yes',
-              onPressed: () => Navigator.pop(context, true),
-            ),
-            const SizedBox(height: 8),
-            PocketGhostButton(
-              label: 'No',
-              onPressed: () => Navigator.pop(context, false),
-            ),
-          ],
-        ),
-      );
-      var shiftsUsed = ui.weekShiftsUsed;
-      if (repeat != null) {
-        try {
-          final miss = await ref.read(pocketMemberRepositoryProvider).resolveMissDay(
-                dayIndex: dayIndex,
-                shift: repeat == true,
-              );
-          final apiShifts = miss['shifts_used'];
-          if (apiShifts is num) {
-            shiftsUsed = apiShifts.toInt();
-          } else if (repeat == true) {
-            shiftsUsed = ui.weekShiftsUsed + 1;
-          }
-        } catch (_) {
-          if (repeat == true) shiftsUsed = ui.weekShiftsUsed + 1;
-        }
-      }
-      await ref.read(pocketUiProvider.notifier).patch(
-            ui.copyWith(
-              clearPendingRepeat: true,
-              weekShiftsUsed: shiftsUsed,
-            ),
-          );
-      ui = ref.read(pocketUiProvider);
-    }
+    if (!mounted) return;
+    await promptMissedDayIfNeeded(ref, context);
 
     if (!mounted) return;
     if (days >= 10) {
@@ -227,7 +172,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       await _returnFlow(days);
     }
     if (!mounted) return;
-    if (ui.unfinishedRecent >= 2) await _rule17();
+    if (dashboardCheckInDue(ref)) {
+      await promptCheckInIfNeeded(ref, context);
+    }
   }
 
   Future<void> _returnFlow(int days) async {
@@ -313,9 +260,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       );
       if (choice == null) return;
       try {
-        await ref.read(pocketMemberRepositoryProvider).startReturnNestSession(
-              continuePlan: choice == 'continue',
-            );
+        await ref
+            .read(pocketMemberRepositoryProvider)
+            .startReturnNestSession(continuePlan: choice == 'continue');
       } catch (_) {}
     }
   }
@@ -323,7 +270,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _maybeDropLevel() async {
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
     final nested = memberProfileMap(profile);
-    final experience = '${nested['experience_level'] ?? nested['experience'] ?? ''}'.toLowerCase();
+    final experience =
+        '${nested['experience_level'] ?? nested['experience'] ?? ''}'
+            .toLowerCase();
     if (experience.contains('begin')) return;
     final drop = await showCanvasSheet<bool>(
       context: context,
@@ -394,41 +343,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     weight.dispose();
   }
 
-  Future<void> _rule17() async {
-    if (!mounted) return;
-    final choice = await showCanvasSheet<String>(
-      context: context,
-      child: CanvasSheetBody(
-        title: "We noticed your last few sessions weren't finished.",
-        children: [
-          const Text(
-            "That's okay! Want to adjust your plan?",
-            style: TextStyle(color: AppColors.muted, height: 1.35),
-          ),
-          const SizedBox(height: 12),
-          for (final answer in const [
-            'sessions too long',
-            'too tiring',
-            'pain',
-            'machines busy',
-            "I'm fine, just busy",
-          ])
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: PocketGhostButton(
-                label: answer,
-                onPressed: () => Navigator.pop(context, answer),
-              ),
-            ),
-        ],
-      ),
-    );
-    final ui = ref.read(pocketUiProvider);
-    await ref.read(pocketUiProvider.notifier).patch(
-          ui.copyWith(unfinishedRecent: choice == null ? ui.unfinishedRecent : 0),
-        );
-  }
-
   @override
   Widget build(BuildContext context) {
     final dashboard = ref.watch(memberDashboardProvider);
@@ -439,7 +353,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final day = data != null && todayIdx >= 0 && todayIdx < data.planDays.length
         ? data.planDays[todayIdx]
         : null;
-    final dayName = planDayFocus(day, fallback: data?.isRestDay == true ? 'Rest day' : 'Today');
+    final dayName = planDayFocus(
+      day,
+      fallback: data?.isRestDay == true ? 'Rest day' : 'Today',
+    );
     final exercises = data?.exercises ?? const <Map<String, dynamic>>[];
     final hasPlan = data?.hasActivePlan == true;
     final isRest = data?.isRestDay == true;
@@ -451,9 +368,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     ];
     final name = memberFirstName(data?.profile);
     final level = memberLevelLabel(data?.profile);
-    final nestKind = '${data?.activePlan['plan_kind'] ?? ''}'.trim().toLowerCase();
-    final planLabel = nestKind == 'custom' ||
-            (nestKind.isEmpty && prefs.planType == 'custom')
+    final nestKind = '${data?.activePlan['plan_kind'] ?? ''}'
+        .trim()
+        .toLowerCase();
+    final planLabel =
+        nestKind == 'custom' || (nestKind.isEmpty && prefs.planType == 'custom')
         ? 'Custom'
         : 'Guided';
 
@@ -465,21 +384,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           error: dashboard.hasError && data == null ? dashboard.error : null,
           onRetry: () => ref.read(memberDashboardProvider.notifier).refresh(),
           child: RefreshIndicator(
-            onRefresh: () => ref.read(memberDashboardProvider.notifier).refresh(),
+            onRefresh: () =>
+                ref.read(memberDashboardProvider.notifier).refresh(),
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
               children: [
-                Row(
-                  children: [
-                    const PocketLogo(height: 28),
-                    const Spacer(),
-                  ],
-                ),
+                Row(children: [const PocketLogo(height: 28), const Spacer()]),
                 const SizedBox(height: 4),
                 Text(
                   greetingForNow(),
-                  style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600),
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 Row(
                   children: [
@@ -494,7 +412,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.peach,
                         borderRadius: BorderRadius.circular(99),
@@ -571,8 +492,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         !hasPlan
                             ? 'No active plan yet'
                             : isRest
-                                ? 'Day ${todayIdx + 1} · Rest day'
-                                : 'Day ${todayIdx + 1} · $dayName',
+                            ? 'Day ${todayIdx + 1} · Rest day'
+                            : 'Day ${todayIdx + 1} · $dayName',
                         style: const TextStyle(
                           color: AppColors.onNavy,
                           fontSize: 22,
@@ -588,19 +509,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 'Generate a plan to see today’s workout.',
                               )
                             : isRest
-                                ? contentCopy(
-                                    data?.content ?? const {},
-                                    'rest.body',
-                                    'Today is a rest day in your plan. Come back on a workout day.',
-                                  )
-                                : '${prefs.sessionMinutes} min · ${strength.length} exercises · + 15 min cardio · + Pro Workout',
-                        style: const TextStyle(color: AppColors.whiteMuted, height: 1.3),
+                            ? contentCopy(
+                                data?.content ?? const {},
+                                'rest.body',
+                                'Today is a rest day in your plan. Come back on a workout day.',
+                              )
+                            : '${prefs.sessionMinutes} min · ${strength.length} exercises · + 15 min cardio · + Pro Workout',
+                        style: const TextStyle(
+                          color: AppColors.whiteMuted,
+                          height: 1.3,
+                        ),
                       ),
-                      if ('${data?.activePlan['message'] ?? ''}'.trim().isNotEmpty) ...[
+                      if ('${data?.activePlan['message'] ?? ''}'
+                          .trim()
+                          .isNotEmpty) ...[
                         const SizedBox(height: 6),
                         Text(
                           '${data!.activePlan['message']}'.trim(),
-                          style: const TextStyle(color: AppColors.whiteMuted, height: 1.3),
+                          style: const TextStyle(
+                            color: AppColors.whiteMuted,
+                            height: 1.3,
+                          ),
                         ),
                       ],
                       if (strength.isNotEmpty) ...[
@@ -621,8 +550,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       PocketPrimaryButton(
                         label: data?.today['medical_hold'] == true
                             ? 'Check with your doctor first'
-                            : (strength.isEmpty ? 'Open workout' : 'Start workout'),
-                        onPressed: data?.canStartWorkout == true ||
+                            : (strength.isEmpty
+                                  ? 'Open workout'
+                                  : 'Start workout'),
+                        onPressed:
+                            data?.canStartWorkout == true ||
                                 (data?.isRestDay == true &&
                                     data?.today['medical_hold'] != true)
                             ? _goWorkoutTab
@@ -652,8 +584,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 if (!(ui.showMuscleGroups || ui.showCalories))
                   _OffCard(
                     text: 'Muscle focus is off · Turn on ›',
-                    onTap: () => ref.read(pocketUiProvider.notifier).patch(
-                          ui.copyWith(showMuscleGroups: true, showCalories: true),
+                    onTap: () => ref
+                        .read(pocketUiProvider.notifier)
+                        .patch(
+                          ui.copyWith(
+                            showMuscleGroups: true,
+                            showCalories: true,
+                          ),
                         ),
                   )
                 else if (!ui.showMuscleGroups && ui.showCalories)
@@ -668,7 +605,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       await ref
                           .read(pocketUiProvider.notifier)
                           .patch(ui.copyWith(statsRange: range));
-                      await ref.read(memberDashboardProvider.notifier).refresh();
+                      await ref
+                          .read(memberDashboardProvider.notifier)
+                          .refresh();
                     },
                     onOpen: () => context.push('/app/muscle-focus'),
                   ),
@@ -729,7 +668,10 @@ class _OffCard extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           child: Text(
             text,
-            style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w700),
+            style: const TextStyle(
+              color: AppColors.navy,
+              fontWeight: FontWeight.w700,
+            ),
           ),
         ),
       ),
@@ -873,7 +815,7 @@ class _MuscleCard extends StatelessWidget {
                     Expanded(
                       child: Padding(
                         padding: const EdgeInsets.only(right: 4),
-                          child: PocketPill(
+                        child: PocketPill(
                           label: item.$2,
                           selected: range == item.$1,
                           maxLines: 2,
@@ -889,11 +831,18 @@ class _MuscleCard extends StatelessWidget {
                   Expanded(
                     child: _StatBox(
                       label: 'Total burned',
-                      value: showCalories ? '≈ ${statsKcal(stats)} kcal' : '100%',
+                      value: showCalories
+                          ? '≈ ${statsKcal(stats)} kcal'
+                          : '100%',
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Expanded(child: _StatBox(label: 'Workouts', value: '${statsWorkouts(stats)}')),
+                  Expanded(
+                    child: _StatBox(
+                      label: 'Workouts',
+                      value: '${statsWorkouts(stats)}',
+                    ),
+                  ),
                 ],
               ),
               if (showGroups) ...[
@@ -935,7 +884,10 @@ class _MuscleCard extends StatelessWidget {
                             showCalories
                                 ? '${(row.$2 * 100).round()}% · ≈ ${row.$3} kcal'
                                 : '${(row.$2 * 100).round()}%',
-                            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                            style: const TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 12,
+                            ),
                           ),
                         ],
                       ),
@@ -945,7 +897,10 @@ class _MuscleCard extends StatelessWidget {
                   padding: EdgeInsets.only(top: 8),
                   child: Text(
                     'Calories burned',
-                    style: TextStyle(color: AppColors.navy, fontWeight: FontWeight.w800),
+                    style: TextStyle(
+                      color: AppColors.navy,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
             ],
@@ -1037,8 +992,9 @@ class _StatBox extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
-        crossAxisAlignment:
-            valueFirst ? CrossAxisAlignment.center : CrossAxisAlignment.start,
+        crossAxisAlignment: valueFirst
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start,
         children: valueFirst ? [valueText, labelText] : [labelText, valueText],
       ),
     );
@@ -1115,13 +1071,37 @@ class _CalendarCard extends StatelessWidget {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  Expanded(child: _StatBox(label: 'Workouts', value: '$workouts', valueFirst: true)),
+                  Expanded(
+                    child: _StatBox(
+                      label: 'Workouts',
+                      value: '$workouts',
+                      valueFirst: true,
+                    ),
+                  ),
                   const SizedBox(width: 6),
-                  Expanded(child: _StatBox(label: 'Partly done', value: '$partly', valueFirst: true)),
+                  Expanded(
+                    child: _StatBox(
+                      label: 'Partly done',
+                      value: '$partly',
+                      valueFirst: true,
+                    ),
+                  ),
                   const SizedBox(width: 6),
-                  Expanded(child: _StatBox(label: 'Rest', value: '$rest', valueFirst: true)),
+                  Expanded(
+                    child: _StatBox(
+                      label: 'Rest',
+                      value: '$rest',
+                      valueFirst: true,
+                    ),
+                  ),
                   const SizedBox(width: 6),
-                  Expanded(child: _StatBox(label: 'Absent', value: '$absent', valueFirst: true)),
+                  Expanded(
+                    child: _StatBox(
+                      label: 'Absent',
+                      value: '$absent',
+                      valueFirst: true,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
@@ -1147,9 +1127,13 @@ class _CalendarCard extends StatelessWidget {
                     if ('${row['date']}' == iso) hit = row;
                   }
                   final status = hit == null
-                      ? (DateTime(now.year, now.month, day).isAfter(DateTime(now.year, now.month, now.day))
-                          ? CanvasDayStatus.upcoming
-                          : CanvasDayStatus.upcoming)
+                      ? (DateTime(
+                              now.year,
+                              now.month,
+                              day,
+                            ).isAfter(DateTime(now.year, now.month, now.day))
+                            ? CanvasDayStatus.upcoming
+                            : CanvasDayStatus.upcoming)
                       : canvasDayStatusFromApi('${hit['status']}');
                   return GestureDetector(
                     onTap: () => onDay(day),
@@ -1227,7 +1211,10 @@ class _NewConsentScreenState extends ConsumerState<NewConsentScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            Text(body, style: const TextStyle(color: AppColors.muted, height: 1.4)),
+            Text(
+              body,
+              style: const TextStyle(color: AppColors.muted, height: 1.4),
+            ),
             const SizedBox(height: 16),
             PocketCheckRow(
               label: 'I have read and agree to the above.',
@@ -1243,10 +1230,14 @@ class _NewConsentScreenState extends ConsumerState<NewConsentScreen> {
                   : () async {
                       setState(() => _busy = true);
                       try {
-                        await ref.read(pocketMemberRepositoryProvider).updateProfile({
-                          'platform_consent_version': version,
-                        });
-                        await ref.read(memberDashboardProvider.notifier).refresh();
+                        await ref
+                            .read(pocketMemberRepositoryProvider)
+                            .updateProfile({
+                              'platform_consent_version': version,
+                            });
+                        await ref
+                            .read(memberDashboardProvider.notifier)
+                            .refresh();
                         if (context.mounted) context.pop(true);
                       } catch (_) {
                         if (mounted) setState(() => _busy = false);
@@ -1267,8 +1258,9 @@ class DeletionRequestedScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final label =
-        deletionDate.trim().isEmpty ? '30 days from today' : deletionDate;
+    final label = deletionDate.trim().isEmpty
+        ? '30 days from today'
+        : deletionDate;
     final content = ref.watch(catalogContentProvider).value ?? const {};
     final body = contentCopy(
       content,

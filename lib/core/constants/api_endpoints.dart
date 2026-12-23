@@ -28,6 +28,7 @@ abstract final class ApiEndpoints {
   static const sessionsWeek = '/sessions/week';
   static const sessionsReturnStart = '/sessions/return/start';
   static const sessionsMissResolve = '/sessions/miss/resolve';
+  static const sessionsCheckIn = '/sessions/check-in';
   static String sessionComplete(String id) => '/sessions/$id/complete';
   static String sessionPause(String id) => '/sessions/$id/pause';
   static String sessionExerciseSkip(String id, String sessionExerciseId) =>

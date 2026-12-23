@@ -43,7 +43,6 @@ class CatalogOptionsNotifier extends AsyncNotifier<CatalogOptions> {
   }
 
   Future<void> refresh() async {
-    state = const AsyncLoading();
     state = await AsyncValue.guard(_load);
   }
 }
@@ -53,15 +52,15 @@ class GoalOptionsNotifier extends AsyncNotifier<List<CatalogChoice>> {
   Future<List<CatalogChoice>> build() => _load();
 
   Future<List<CatalogChoice>> _load() async {
+    final options = await ref.watch(catalogOptionsProvider.future);
+    if (options.goals.isNotEmpty) return options.goals;
     final repo = ref.read(catalogRepositoryProvider);
     if (!repo.apiConfigured) return const [];
-    final options = await repo.fetchOptions();
-    if (options.goals.isNotEmpty) return options.goals;
     return repo.fetchGoalOptions();
   }
 
   Future<void> refresh() async {
-    state = const AsyncLoading();
+    await ref.read(catalogOptionsProvider.notifier).refresh();
     state = await AsyncValue.guard(_load);
   }
 }
@@ -77,7 +76,6 @@ class HelpCatalogNotifier extends AsyncNotifier<List<HelpTopic>> {
   }
 
   Future<void> refresh() async {
-    state = const AsyncLoading();
     state = await AsyncValue.guard(_load);
   }
 }
@@ -96,7 +94,6 @@ class EquipmentCatalogNotifier extends AsyncNotifier<List<CatalogCategory>> {
   }
 
   Future<void> refresh() async {
-    state = const AsyncLoading();
     state = await AsyncValue.guard(_load);
   }
 }
@@ -153,7 +150,6 @@ class ProfileCatalogNotifier extends AsyncNotifier<ProfileCatalogLists> {
   }
 
   Future<void> refresh() async {
-    state = const AsyncLoading();
     state = await AsyncValue.guard(_load);
   }
 }

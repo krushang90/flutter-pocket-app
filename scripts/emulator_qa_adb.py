@@ -6,7 +6,12 @@ import time
 import xml.etree.ElementTree as ET
 
 DEVICE = "emulator-5554"
+PACKAGE = "com.pocket.pocket_app"
 UI_PATH = r"C:\Users\hp\AppData\Local\Temp\ui.xml"
+TAB_HOME = (151, 2256)
+TAB_WORKOUT = (410, 2256)
+TAB_PLAN = (670, 2256)
+TAB_SETTINGS = (930, 2256)
 
 
 def adb(*args: str) -> None:
@@ -48,6 +53,57 @@ def swipe_up() -> None:
     adb("shell", "input", "swipe", "540", "1600", "540", "700", "350")
 
 
+def foreground_package() -> str:
+    out = subprocess.run(
+        ["adb", "-s", DEVICE, "shell", "dumpsys", "activity", "activities"],
+        capture_output=True,
+        text=True,
+    )
+    m = re.search(r"mResumedActivity:.*? ([\w.]+)/", out.stdout or "")
+    return m.group(1) if m else ""
+
+
+def dismiss_anr(root: ET.Element) -> ET.Element:
+    hay = " ".join(
+        ((n.get("content-desc") or "") + " " + (n.get("text") or "")).lower()
+        for n in root.iter("node")
+    )
+    if "isn't responding" in hay or "google isn" in hay:
+        wait = find(root, "wait") or find(root, "close app")
+        if wait:
+            tap(wait[0], wait[1])
+        else:
+            tap(540, 1205)
+        time.sleep(1.2)
+        return dump()
+    return root
+
+
+def tap_tab(name: str, fallback: tuple[int, int]) -> None:
+    root = dump()
+    hit = find(root, name)
+    if hit:
+        tap(hit[0], hit[1])
+    else:
+        tap(fallback[0], fallback[1])
+
+
+def ensure_pocket() -> None:
+    adb("shell", "am", "force-stop", "com.google.android.googlequicksearchbox")
+    if foreground_package() != PACKAGE:
+        adb(
+            "shell",
+            "monkey",
+            "-p",
+            PACKAGE,
+            "-c",
+            "android.intent.category.LAUNCHER",
+            "1",
+        )
+        time.sleep(2.5)
+    dismiss_anr(dump())
+
+
 def main() -> int:
     results: list[tuple[str, bool, str]] = []
 
@@ -55,6 +111,7 @@ def main() -> int:
         results.append((name, ok, note))
         print("PASS" if ok else "FAIL", name, note)
 
+    ensure_pocket()
     time.sleep(0.5)
     root = dump()
     if find(root, "google isn"):
@@ -62,8 +119,9 @@ def main() -> int:
         time.sleep(1)
         root = dump()
 
-    back()
-    time.sleep(1.5)
+    step("Pocket foreground", foreground_package() == PACKAGE, foreground_package())
+    tap_tab("Home", TAB_HOME)
+    time.sleep(2)
     root = dump()
 
     step("Home screen", find(root, "start workout") or find(root, "good evening") is not None)
@@ -78,7 +136,7 @@ def main() -> int:
         back()
         time.sleep(1.5)
 
-    tap(670, 2256)
+    tap_tab("Plan Setup", TAB_PLAN)
     time.sleep(3)
     root = dump()
     step("Plan Setup tab", find(root, "plan type") or find(root, "guided") is not None)
@@ -113,7 +171,7 @@ def main() -> int:
 
     back()
     time.sleep(1)
-    tap(670, 2256)
+    tap_tab("Plan Setup", TAB_PLAN)
     time.sleep(2)
     root = dump()
     gp = find(root, "guided plan")
@@ -126,7 +184,7 @@ def main() -> int:
         find(root, "full body") is not None or find(root, "upper") is not None,
     )
 
-    tap(410, 2256)
+    tap_tab("Workout", TAB_WORKOUT)
     time.sleep(2)
     root = dump()
     step(

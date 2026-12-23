@@ -12,7 +12,6 @@ import '../features/home/presentation/day_detail_screen.dart';
 import '../features/home/presentation/home_screen.dart';
 import '../features/home/presentation/muscle_focus_screen.dart';
 import '../features/home/presentation/week_plan_screen.dart';
-import '../features/home/presentation/week_plan_screen.dart';
 import '../features/onboarding/presentation/plan_ready_screen.dart';
 import '../features/onboarding/presentation/signup_flow_screen.dart';
 import '../features/plan_setup/presentation/plan_flow_screens.dart';
@@ -37,10 +36,7 @@ GoRouter createAppRouter(Ref ref) {
 
   final tabs = registry.tabs;
 
-  const openPaths = {
-    '/signup',
-    '/signup/plan',
-  };
+  const openPaths = {'/signup', '/signup/plan'};
 
   return GoRouter(
     initialLocation: '/splash',
@@ -57,7 +53,8 @@ GoRouter createAppRouter(Ref ref) {
 
       if (auth.status == AuthStatus.unauthenticated) {
         if (loc == '/deletion-requested') return null;
-        if (loc.startsWith('/app') || loc.startsWith('/signup')) return '/login';
+        if (loc.startsWith('/app') || loc.startsWith('/signup'))
+          return '/login';
         return null;
       }
 
@@ -83,20 +80,25 @@ GoRouter createAppRouter(Ref ref) {
       return target == loc ? null : null;
     },
     routes: [
-      GoRoute(path: '/splash', builder: (context, state) => const SplashScreen()),
+      GoRoute(
+        path: '/splash',
+        builder: (context, state) => const SplashScreen(),
+      ),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
       GoRoute(
         path: '/deletion-requested',
-        builder: (context, state) => DeletionRequestedScreen(
-          deletionDate: '${state.extra ?? ''}',
-        ),
+        builder: (context, state) =>
+            DeletionRequestedScreen(deletionDate: '${state.extra ?? ''}'),
       ),
       GoRoute(
         path: '/app/new-consent',
         builder: (context, state) => const NewConsentScreen(),
       ),
       GoRoute(path: '/otp', builder: (context, state) => const OtpScreen()),
-      GoRoute(path: '/signup', builder: (context, state) => const SignupFlowScreen()),
+      GoRoute(
+        path: '/signup',
+        builder: (context, state) => const SignupFlowScreen(),
+      ),
       GoRoute(
         path: '/signup/plan',
         builder: (context, state) => const PlanReadyScreen(),
@@ -109,8 +111,12 @@ GoRouter createAppRouter(Ref ref) {
         path: '/app/help-answer',
         builder: (context, state) {
           final extra = state.extra;
-          final data = extra is Map ? Map<String, dynamic>.from(extra) : const {};
-          return HelpAnswerScreen(topic: '${data['topic'] ?? data['title'] ?? 'My plan'}');
+          final data = extra is Map
+              ? Map<String, dynamic>.from(extra)
+              : const {};
+          return HelpAnswerScreen(
+            topic: '${data['topic'] ?? data['title'] ?? 'My plan'}',
+          );
         },
       ),
       GoRoute(
@@ -215,7 +221,8 @@ GoRouter createAppRouter(Ref ref) {
       GoRoute(
         path: '/app/custom-setup',
         builder: (context, state) {
-          final name = state.uri.queryParameters['name'] ??
+          final name =
+              state.uri.queryParameters['name'] ??
               (state.extra is String ? state.extra as String : null);
           final blank = state.uri.queryParameters['blank'] == '1';
           final daysParam = int.tryParse(
@@ -256,13 +263,13 @@ GoRouter createAppRouter(Ref ref) {
               initialIds: ids is List
                   ? ids.whereType<String>().toList()
                   : const [],
-              expandMachineCategories:
-                  extra['expandMachineCategories'] == true,
+              expandMachineCategories: extra['expandMachineCategories'] == true,
             );
           }
           return AddEquipmentScreen(
-            initialIds:
-                extra is List ? extra.whereType<String>().toList() : const [],
+            initialIds: extra is List
+                ? extra.whereType<String>().toList()
+                : const [],
           );
         },
       ),
