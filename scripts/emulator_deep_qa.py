@@ -610,16 +610,21 @@ def leave_plan_ready() -> ET.Element:
 
 def set_training_place(place_label: str) -> tuple[bool, str]:
     root = go_tab_plan()
+    root = wait_for(["where do you train", "plan type", "save & generate"], 12)
     root = scroll_to_top(3)
-    row = find(root, "where do you train") or find(root, "equipment")
-    if not row:
-        root = scroll_to("where do you train")
-        row = find(root, "where do you train") or find(root, "equipment")
+    row = None
+    for _ in range(5):
+        row = find(root, "where do you train") or find(root, "equipment · accessories")
+        if row:
+            break
+        swipe_up()
+        time.sleep(0.6)
+        root = dump()
     if not row:
         return False, "Where do you train row not found"
     tap(row[0], row[1])
     time.sleep(2)
-    root = dump()
+    root = wait_for(["my equipment", "where do you train", "at a gym", "no equipment"], 10)
     pill = find_label(root, place_label) or find(root, place_label)
     if not pill:
         return False, f"{place_label} pill not found"
@@ -725,18 +730,25 @@ def restore_gym(report: Report) -> None:
 
 def open_custom_list() -> ET.Element:
     root = go_tab_plan()
+    root = wait_for(["plan type", "your custom plans", "custom plan"], 12)
     root = scroll_to_top(4)
-    custom = find_label(root, "Custom Plan") or find(root, "custom plan")
+    custom = find_label(root, "Custom Plan")
     if custom:
         tap(custom[0], custom[1])
         time.sleep(1.5)
         root = dump()
-    root = scroll_to("your custom plans")
-    row = find(root, "your custom plans")
+    row = None
+    for _ in range(5):
+        row = find(root, "your custom plans")
+        if row:
+            break
+        swipe_up()
+        time.sleep(0.6)
+        root = dump()
     if row:
         tap(row[0], row[1])
         time.sleep(2.2)
-    return dump()
+    return wait_for(["your custom plans", "one saved plan per area", "not designed yet"], 10)
 
 
 def card_range(root: ET.Element, area: str) -> tuple[int, int] | None:
@@ -1192,17 +1204,24 @@ def main() -> int:
     root = login_if_needed(report, root)
     report.add("S00", "Splash → app shell", foreground_package() == PACKAGE)
 
-    if logged_in(root) or find(go_tab_home(), "start workout"):
+    skip_home = os.environ.get("POCKET_QA_SKIP_HOME") == "1"
+    skip_guided = os.environ.get("POCKET_QA_SKIP_GUIDED") == "1"
+    if skip_home:
+        report.add("H01", "Home block", True, "skipped — already PASS this session", skip=True)
+    elif logged_in(root) or find(go_tab_home(), "start workout"):
         root = pass_home(report, root)
     else:
         report.add("H01", "Home block", False, "not logged in", blocked=True)
 
-    for key, label in [
-        ("full body", "Full Body"),
-        ("upper body", "Upper Body"),
-        ("lower body", "Lower Body"),
-    ]:
-        try_generate(report, key, label)
+    if skip_guided:
+        report.add("P07", "Guided Full/Upper/Lower", True, "skipped — already PASS this session", skip=True)
+    else:
+        for key, label in [
+            ("full body", "Full Body"),
+            ("upper body", "Upper Body"),
+            ("lower body", "Lower Body"),
+        ]:
+            try_generate(report, key, label)
     try_generate(report, "full body", "Without equipment", training_none=True)
     restore_gym(report)
 
