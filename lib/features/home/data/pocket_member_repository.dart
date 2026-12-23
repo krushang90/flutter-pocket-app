@@ -251,6 +251,7 @@ class PocketMemberRepository {
       'training_place': nestPlace,
       'cardio_extra_on': prefs.cardioEnabled,
       'pro_workout_on': prefs.proWorkoutEnabled,
+      'outdoor_cardio_on': prefs.outdoorCardioEnabled,
     });
 
     final injuryLabels = prefs.injuries

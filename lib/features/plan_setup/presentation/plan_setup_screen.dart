@@ -388,7 +388,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                 final hasStrength = equipmentListHasStrength([
                   for (final row
                       in ref.watch(equipmentListProvider).value ?? const [])
-                    '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+                    if (row['selected'] == true)
+                      '${row['equipment_item_id'] ?? row['id'] ?? ''}',
                 ]);
                 final minima =
                     ref.watch(catalogOptionsProvider).value?.durationMinima ??
@@ -526,7 +527,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}';
     final liveIds = [
       for (final row in ref.read(equipmentListProvider).value ?? const [])
-        '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+        if (row['selected'] == true)
+          '${row['equipment_item_id'] ?? row['id'] ?? ''}',
     ];
     final hasStrength = trainPlace != 'none' && equipmentListHasStrength(liveIds);
     final minima =
@@ -599,7 +601,64 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       await ref.read(final9PrefsProvider.notifier).patch(
             ref.read(final9PrefsProvider).prefs.copyWith(planType: guided),
           );
+      return;
     }
+    if (choice != 'other' || !mounted) return;
+
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+    final nested = memberProfileMap(profile);
+    final place =
+        '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}'
+            .trim();
+    final liveIds = [
+      for (final row in ref.read(equipmentListProvider).value ?? const [])
+        if (row['selected'] == true)
+          '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+    ];
+    final hasStrength = place != 'none' && equipmentListHasStrength(liveIds);
+    if (!hasStrength) {
+      await ref.read(final9PrefsProvider.notifier).patch(
+            prefs.copyWith(planType: 'without_equipment'),
+          );
+      return;
+    }
+    if (normalizeProfileGoal(prefs.goal) == 'fat_loss') {
+      await ref.read(final9PrefsProvider.notifier).patch(
+            prefs.copyWith(planType: 'full_body'),
+          );
+      return;
+    }
+
+    final options = ref.read(catalogOptionsProvider).value?.planTypes ?? const [];
+    final guidedTypes = [
+      for (final item in options)
+        if (item.value != 'without_equipment' && item.value != 'custom') item,
+    ];
+    final choices = guidedTypes.isNotEmpty
+        ? guidedTypes
+        : const [
+            (value: 'full_body', label: 'Full Body'),
+            (value: 'upper_body', label: 'Upper Body'),
+            (value: 'lower_body', label: 'Lower Body'),
+          ];
+    final picked = await showCanvasSheet<String>(
+      context: context,
+      child: CanvasSheetBody(
+        title: 'Choose a Guided Plan type',
+        children: [
+          for (final item in choices) ...[
+            PocketPrimaryButton(
+              label: item.label,
+              onPressed: () => Navigator.pop(context, item.value),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ],
+      ),
+    );
+    if (picked == null || picked.isEmpty) return;
+    await _setPlanType(picked);
   }
 
   Future<void> _pickDays(int day, String planType) async {
@@ -729,7 +788,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     final liveEquipment = ref.read(equipmentListProvider).value ?? const [];
     final liveIds = [
       for (final row in liveEquipment)
-        '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+        if (row['selected'] == true)
+          '${row['equipment_item_id'] ?? row['id'] ?? ''}',
     ];
 
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
@@ -741,10 +801,12 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         place == 'home' || place == 'none' || place == 'gym' ? place : 'gym';
     final experience =
         '${nested['experience_level'] ?? nested['experience'] ?? 'intermediate'}';
-    final hasStrength = nestPlace != 'none' &&
-        equipmentListHasStrength(
-          liveIds.any((id) => id.trim().isNotEmpty) ? liveIds : equipmentIds,
-        );
+    final nestEquipmentLoaded = liveEquipment.isNotEmpty;
+    final strengthIds = liveIds.any((id) => id.trim().isNotEmpty)
+        ? liveIds
+        : (nestEquipmentLoaded ? liveIds : equipmentIds);
+    final hasStrength =
+        nestPlace != 'none' && equipmentListHasStrength(strengthIds);
     Map<String, dynamic>? customPlan;
     if (prefs.planType == 'custom') {
       customPlan =

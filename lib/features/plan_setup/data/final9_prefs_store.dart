@@ -3,7 +3,11 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/network/api_client.dart';
+import '../../../core/profile/member_profile.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../catalog/data/catalog_providers.dart';
+import '../../catalog/data/catalog_repository.dart';
+import '../../equipment/data/home_equipment_catalog.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../workout/domain/exercise_timer.dart';
 import 'home_profile_options.dart';
@@ -218,6 +222,10 @@ final final9PrefsStoreProvider = Provider<Final9PrefsStore>((ref) {
 class Final9PrefsController extends Notifier<Final9PrefsUi> {
   Timer? _runtimeTimer;
   Final9Prefs? _pendingRuntime;
+  String? _lastExperience;
+  String? _lastTrainPlace;
+  bool? _lastHasStrength;
+  Map<String, int> _lastMinima = const {};
 
   @override
   Final9PrefsUi build() {
@@ -298,25 +306,113 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
     final rawMinutes = duration is num
         ? duration.toInt()
         : int.tryParse('$duration') ?? state.prefs.sessionMinutes;
+    final snap = await _durationSnapContext();
     final nextMinutes = snapPlanSetupDuration(
       rawMinutes,
       goal: nextGoal,
-      experience: 'intermediate',
-      trainPlace: 'gym',
-      hasStrengthEquipment: true,
-      minima: const {},
+      experience: snap.experience,
+      trainPlace: snap.trainPlace,
+      hasStrengthEquipment: snap.hasStrengthEquipment,
+      minima: snap.minima,
     );
+    final nextCardio = _asBool(plan['cardio_extra_on']);
+    final nextPro = _asBool(plan['pro_on'] ?? plan['pro_workout_on']);
+    final nextOutdoor = await _outdoorCardioFromNest();
     if (nextType == state.prefs.planType &&
         nextGoal == state.prefs.goal &&
-        nextMinutes == state.prefs.sessionMinutes) {
+        nextMinutes == state.prefs.sessionMinutes &&
+        (nextCardio == null || nextCardio == state.prefs.cardioEnabled) &&
+        (nextPro == null || nextPro == state.prefs.proWorkoutEnabled) &&
+        (nextOutdoor == null ||
+            nextOutdoor == state.prefs.outdoorCardioEnabled)) {
       return;
     }
     final next = state.prefs.copyWith(
       planType: nextType,
       goal: nextGoal,
       sessionMinutes: nextMinutes,
+      cardioEnabled: nextCardio ?? state.prefs.cardioEnabled,
+      outdoorCardioEnabled: nextOutdoor ?? state.prefs.outdoorCardioEnabled,
+      proWorkoutEnabled: nextPro ?? state.prefs.proWorkoutEnabled,
     );
     state = state.copyWith(prefs: next, dirty: false, ready: true);
+  }
+
+  Future<({
+    String experience,
+    String trainPlace,
+    bool hasStrengthEquipment,
+    Map<String, int> minima,
+  })> _durationSnapContext() async {
+    var experience = _lastExperience ?? '';
+    var trainPlace = _lastTrainPlace ?? '';
+    var hasStrength = _lastHasStrength ?? false;
+    var minima = _lastMinima.isNotEmpty
+        ? _lastMinima
+        : (ref.read(catalogOptionsProvider).value?.durationMinima ??
+            const <String, int>{});
+    try {
+      final repo = ref.read(pocketMemberRepositoryProvider);
+      final nested = memberProfileMap(await repo.fetchProfile());
+      final nextExperience =
+          '${nested['experience_level'] ?? nested['experience'] ?? ''}'.trim();
+      final nextPlace =
+          '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? ''}'
+              .trim();
+      if (nextExperience.isNotEmpty) experience = nextExperience;
+      if (nextPlace.isNotEmpty) trainPlace = nextPlace;
+      final equipment = await repo.fetchEquipment();
+      final rows = equipment['equipment'];
+      final liveIds = <String>[
+        if (rows is List)
+          for (final row in rows.whereType<Map>())
+            if (row['selected'] == true)
+              '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+      ].where((id) => id.trim().isNotEmpty).toList();
+      hasStrength = trainPlace != 'none' && equipmentListHasStrength(liveIds);
+      _lastExperience = experience;
+      _lastTrainPlace = trainPlace;
+      _lastHasStrength = hasStrength;
+    } catch (_) {}
+    try {
+      final fetched =
+          (await ref.read(catalogRepositoryProvider).fetchOptions()).durationMinima;
+      if (fetched.isNotEmpty) {
+        minima = fetched;
+        _lastMinima = fetched;
+      }
+    } catch (_) {}
+    return (
+      experience: experience.isEmpty ? 'intermediate' : experience,
+      trainPlace: trainPlace.isEmpty ? 'gym' : trainPlace,
+      hasStrengthEquipment: hasStrength,
+      minima: minima,
+    );
+  }
+
+  Future<bool?> _outdoorCardioFromNest() async {
+    try {
+      final repo = ref.read(pocketMemberRepositoryProvider);
+      final nested = memberProfileMap(await repo.fetchProfile());
+      final fromProfile = _asBool(nested['outdoor_cardio_on']);
+      if (fromProfile != null) return fromProfile;
+      final runtime = await repo.fetchRuntime();
+      final row = runtime['runtime'] is Map
+          ? Map<String, dynamic>.from(runtime['runtime'] as Map)
+          : runtime;
+      return _asBool(row['outdoor_cardio_enabled'] ?? row['outdoor_cardio_on']);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool? _asBool(Object? value) {
+    if (value is bool) return value;
+    if (value == null) return null;
+    final raw = '$value'.trim().toLowerCase();
+    if (raw == 'true' || raw == '1') return true;
+    if (raw == 'false' || raw == '0') return false;
+    return null;
   }
 
   Future<void> hydrateHealthFromNest() async {
@@ -350,7 +446,7 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
         medicalProblems: medicalNames,
         medicalConsent: consent,
       );
-      state = state.copyWith(prefs: next, dirty: false, ready: true);
+      state = state.copyWith(prefs: next, dirty: state.dirty, ready: true);
     } catch (_) {}
   }
 }

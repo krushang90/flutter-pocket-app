@@ -3074,7 +3074,8 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
       if (cachedEquipment != null && cachedEquipment.isNotEmpty) {
         liveIds = [
           for (final row in cachedEquipment)
-            '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+            if (row['selected'] == true)
+              '${row['equipment_item_id'] ?? row['id'] ?? ''}',
         ].where((id) => id.trim().isNotEmpty).toList();
       } else {
         try {
@@ -3083,7 +3084,8 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
           if (rows is List) {
             final fetched = [
               for (final row in rows.whereType<Map>())
-                '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+                if (row['selected'] == true)
+                  '${row['equipment_item_id'] ?? row['id'] ?? ''}',
             ].where((id) => id.trim().isNotEmpty).toList();
             // Nest list is source of truth after a successful save.
             // Keep local ticks if Nest is still empty on first generate.
