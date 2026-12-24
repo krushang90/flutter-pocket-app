@@ -32,6 +32,13 @@ final bodyMapCatalogProvider =
   return repo.fetchBodyMap();
 });
 
+final musclesCatalogProvider =
+    FutureProvider<List<Map<String, dynamic>>>((ref) async {
+  final repo = ref.read(catalogRepositoryProvider);
+  if (!repo.apiConfigured) return const [];
+  return repo.fetchMuscles();
+});
+
 class CatalogOptionsNotifier extends AsyncNotifier<CatalogOptions> {
   @override
   Future<CatalogOptions> build() => _load();

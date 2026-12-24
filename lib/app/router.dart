@@ -19,7 +19,9 @@ import '../features/plan_setup/presentation/plan_setup_screen.dart';
 import '../features/settings/presentation/help_screen.dart';
 import '../features/settings/presentation/my_voice_screen.dart';
 import '../features/settings/presentation/settings_flow_screens.dart';
+import '../features/settings/presentation/membership_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
+import '../features/plan_setup/presentation/partner_gym_screen.dart';
 import '../features/workout/presentation/workout_flow_screens.dart';
 import '../features/workout/presentation/workout_screen.dart';
 import 'module_registry.dart';
@@ -320,6 +322,14 @@ GoRouter createAppRouter(Ref ref) {
       GoRoute(
         path: '/app/safety-off',
         builder: (context, state) => const SafetyWarningScreen(),
+      ),
+      GoRoute(
+        path: '/app/membership',
+        builder: (context, state) => const MembershipScreen(),
+      ),
+      GoRoute(
+        path: '/app/partner-gym',
+        builder: (context, state) => const PartnerGymScreen(),
       ),
       GoRoute(
         path: '/app/legal',

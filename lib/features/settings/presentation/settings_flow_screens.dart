@@ -35,7 +35,7 @@ String reminderPreviewCopy({required int hour, required bool emojis}) {
                   ? ' 🌙'
                   : ' 👋')
       : '';
-  return '$greeting$sun · Time for your workout 💪. Variants: New week, fresh start; Last workout this week, finish strong; Day X is waiting; Welcome back return session; Section 4 No gym needed today. Reminders stay off on rest days and during a medical hold. Snooze 15 min sends once.';
+  return '$greeting$sun · Time for your workout.';
 }
 
 String _plainBody(dynamic value, String fallback) {

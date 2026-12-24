@@ -82,16 +82,12 @@ class OnboardingRepository {
     await gates.setSignupDone(phone);
 
     if (await _hasActivePlan()) {
-      await gates.setPlanDone(phone);
       try {
         await memberApi.updateHomeGymRuntime({'plan_generation_complete': true});
       } catch (_) {}
       return AuthStatus.authenticated;
     }
 
-    if (!await gates.isPlanDone(phone)) {
-      return AuthStatus.needsPlanGeneration;
-    }
     return AuthStatus.needsPlanGeneration;
   }
 

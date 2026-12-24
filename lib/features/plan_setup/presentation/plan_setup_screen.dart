@@ -2,17 +2,18 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../app/tab_activation.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../home/data/plan_generate_payload.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
+import '../data/equipment_draft_store.dart';
 import '../data/final9_prefs_store.dart';
 import '../data/home_profile_options.dart';
 import '../data/medical_copy.dart';
@@ -26,12 +27,16 @@ class PlanSetupScreen extends ConsumerStatefulWidget {
 
 class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   int _days = 5;
+  String _lastGuidedType = 'full_body';
   var _showDays = false;
   var _daysPad = false;
   var _daysSheet = false;
   final _scroll = ScrollController();
   final _daysKey = GlobalKey();
   var _saving = false;
+  String _savedPlace = 'gym';
+  String? _tabPath;
+  var _handlingTabLeave = false;
 
   @override
   void initState() {
@@ -52,23 +57,201 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         ref.read(equipmentListProvider.notifier).refresh();
       }
     });
-    SharedPreferences.getInstance().then((prefs) async {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
-      var days = prefs.getInt('pocket_days_per_week') ?? 5;
+      var days = 5;
       final planType = ref.read(final9PrefsProvider).prefs.planType;
-      if (planType == 'custom') {
-        try {
+      if (planType != 'custom') _lastGuidedType = planType;
+      try {
+        if (planType == 'custom') {
           final custom = await ref
               .read(pocketMemberRepositoryProvider)
               .loadActiveCustomPlan();
           if (custom != null) {
             days = customPlanDayCount(custom, fallback: days);
           }
-        } catch (_) {}
-      }
+        } else {
+          final dash = ref.read(memberDashboardProvider).value;
+          final workoutDays = dash?.planDays
+                  .where((d) => d['is_rest'] != true)
+                  .length ??
+              0;
+          if (workoutDays >= 3 && workoutDays <= 7) days = workoutDays;
+        }
+      } catch (_) {}
       if (!mounted) return;
       setState(() => _days = days);
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+      final nested = memberProfileMap(profile);
+      setState(() {
+        _savedPlace = normalizeTrainingPlace(
+          '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
+        );
+      });
+    });
+  }
+
+  Future<List<String>> _savedIdsForPlace(String place) async {
+    try {
+      final live = await ref
+          .read(pocketMemberRepositoryProvider)
+          .fetchEquipment(place: place);
+      final rows = live['equipment'];
+      if (rows is! List) return const [];
+      return [
+        for (final row in rows.whereType<Map>())
+          if (row['selected'] != false)
+            '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+      ].where((id) => id.isNotEmpty).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _changeTrainingPlace(String next) async {
+    final draft = ref.read(equipmentDraftProvider);
+    final current = draft.place ?? _savedPlace;
+    if (next == current) return;
+    var saved = const <String>[];
+    var useSaved = false;
+    if (next == 'gym' || next == 'home') {
+      saved = await _savedIdsForPlace(next);
+      if (!mounted) return;
+      if (saved.isNotEmpty) {
+        final use = await showCanvasSheet<bool>(
+          context: context,
+          child: CanvasSheetBody(
+            title: 'Use your saved ${trainingPlaceLabel(next)} list?',
+            children: [
+              const Text(
+                'Saved list from your account',
+                style: TextStyle(color: AppColors.muted),
+              ),
+              Text(
+                '${saved.length} items · ${saved.where((id) => id.startsWith('cardio__')).length} cardio machines',
+                style: const TextStyle(
+                  color: AppColors.navy,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Use saved list opens your saved ticks. Start fresh clears all ticks so you pick machines yourself. Nothing is saved until you save.',
+                style: TextStyle(color: AppColors.muted, height: 1.35),
+              ),
+              const SizedBox(height: 14),
+              PocketPrimaryButton(
+                label: 'Use saved list',
+                onPressed: () => Navigator.pop(context, true),
+              ),
+              const SizedBox(height: 8),
+              PocketGhostButton(
+                label: 'Start fresh',
+                onPressed: () => Navigator.pop(context, false),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Saving builds a new plan from the list you keep.',
+                style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
+              ),
+            ],
+          ),
+        );
+        if (use == null || !mounted) return;
+        useSaved = use == true;
+      }
+    }
+    ref.read(equipmentDraftProvider.notifier).setDraft(
+          place: next,
+          selectedIds: useSaved ? saved : const <String>[],
+          useSavedList: useSaved,
+        );
+  }
+
+  Future<bool> _confirmDiscardDraft() async {
+    final draft = ref.read(equipmentDraftProvider);
+    if (!draft.dirty) return true;
+    final discard = await showCanvasSheet<bool>(
+      context: context,
+      child: CanvasSheetBody(
+        title: 'Discard your changes?',
+        children: [
+          const Text(
+            "You changed where you train or your equipment but didn't save. Discard keeps your current plan and your saved lists exactly as they were.",
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          PocketPrimaryButton(
+            label: 'Discard',
+            onPressed: () => Navigator.pop(context, true),
+          ),
+          const SizedBox(height: 8),
+          PocketGhostButton(
+            label: 'Keep editing',
+            onPressed: () => Navigator.pop(context, false),
+          ),
+        ],
+      ),
+    );
+    if (discard == true) {
+      ref.read(equipmentDraftProvider.notifier).clear();
+      return true;
+    }
+    return false;
+  }
+
+  Future<bool> _persistPlaceDraft() async {
+    final draft = ref.read(equipmentDraftProvider);
+    if (!draft.dirty || draft.place == null) return true;
+    final place = draft.place!;
+    if (place != _savedPlace) {
+      final save = await showCanvasSheet<bool>(
+        context: context,
+        child: CanvasSheetBody(
+          title: 'Saving builds a new plan.',
+          children: [
+            const Text(
+              'You changed where you train (or went from no strength equipment to some, or back), so Pocket builds a new plan from your new list. Your level and workout days stay the same; at least 60% of exercises are new.',
+              style: TextStyle(color: AppColors.muted, height: 1.35),
+            ),
+            const SizedBox(height: 14),
+            PocketPrimaryButton(
+              label: 'Save',
+              onPressed: () => Navigator.pop(context, true),
+            ),
+            const SizedBox(height: 8),
+            PocketGhostButton(
+              label: 'Cancel',
+              onPressed: () => Navigator.pop(context, false),
+            ),
+            const SizedBox(height: 8),
+            const Text(
+              'Cancel keeps you on Plan Setup with your changes. If a removed item leaves an exercise with no replacement, Pocket asks to build a new plan. A cardio-only change saves without this question and keeps your plan.',
+              style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
+            ),
+          ],
+        ),
+      );
+      if (save != true) return false;
+    }
+    final rows = selectionToEquipmentRows(
+      draft.selectedIds,
+      placeIsGym: place == 'gym',
+    );
+    await ref.read(pocketMemberRepositoryProvider).updateProfile({
+      'training_place': place,
+    });
+    await ref.read(equipmentListProvider.notifier).replaceAll(
+          rows.map((r) => r.toApiJson()).toList(),
+          place: place,
+        );
+    ref.read(equipmentDraftProvider.notifier).clear();
+    _savedPlace = place;
+    await ref.read(memberDashboardProvider.notifier).refresh();
+    return true;
   }
 
   @override
@@ -95,11 +278,40 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     ];
     final medical = healthBits.isEmpty ? 'None of these' : healthBits.join(', ');
     final nestEquipment = ref.watch(equipmentListProvider).value ?? const [];
-    final ticked = nestEquipment
-        .where((row) => row['selected'] == true)
-        .length;
+    final draft = ref.watch(equipmentDraftProvider);
+    final ticked = draft.dirty
+        ? draft.selectedIds.length
+        : nestEquipment.where((row) => row['selected'] == true).length;
+    final place = draft.place ??
+        normalizeTrainingPlace(
+          '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
+        );
+    final tabPath = TabShellScope.of(context)?.currentPath;
+    if (_tabPath == '/app/plan-setup' &&
+        tabPath != null &&
+        tabPath != '/app/plan-setup' &&
+        draft.dirty &&
+        !_handlingTabLeave) {
+      _handlingTabLeave = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final leave = await _confirmDiscardDraft();
+        if (!context.mounted) {
+          _handlingTabLeave = false;
+          return;
+        }
+        if (!leave) context.go('/app/plan-setup');
+        _handlingTabLeave = false;
+      });
+    }
+    _tabPath = tabPath;
 
-    return Scaffold(
+    return PopScope(
+      canPop: !draft.dirty,
+      onPopInvokedWithResult: (didPop, _) async {
+        if (didPop) return;
+        await _confirmDiscardDraft();
+      },
+      child: Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
         child: Column(
@@ -176,20 +388,56 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             ),
             const SizedBox(height: 16),
             const _Section('MY EQUIPMENT'),
+            const Text(
+              'Where do you train?',
+              style: TextStyle(
+                color: AppColors.navy,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              key: ValueKey(place),
+              initialValue: place,
+              decoration: InputDecoration(
+                filled: true,
+                fillColor: AppColors.card,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: AppColors.border),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: const BorderSide(color: AppColors.border),
+                ),
+              ),
+              items: const [
+                DropdownMenuItem(value: 'gym', child: Text('At a Gym')),
+                DropdownMenuItem(
+                  value: 'home',
+                  child: Text('Home with equipment'),
+                ),
+                DropdownMenuItem(value: 'none', child: Text('No equipment')),
+              ],
+              onChanged: (next) {
+                if (next == null) return;
+                _changeTrainingPlace(next);
+              },
+            ),
+            const SizedBox(height: 8),
             _LinkRow(
-              title: 'Where do you train?',
-              value:
-                  '${switch ('${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}') {
-                    'home' => 'Home with equipment',
-                    'none' => 'No equipment',
-                    _ => 'At a Gym',
-                  }} ›',
+              title: 'Equipment',
+              value: '$ticked ticked ›',
               onTap: () => context.push('/app/equipment'),
             ),
             _LinkRow(
-              title: 'Equipment · Accessories · Cardio',
-              value: '$ticked ticked ›',
-              onTap: () => context.push('/app/equipment'),
+              title: 'Select my gym',
+              value: 'Partner gym ›',
+              onTap: () => context.push('/app/partner-gym'),
             ),
             const SizedBox(height: 12),
             const _Section('GOAL'),
@@ -261,9 +509,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                     label: 'Custom Plan',
                     selected: prefs.planType == 'custom',
                     onTap: () async {
-                      final prefsStore = await SharedPreferences.getInstance();
                       if (prefs.planType != 'custom') {
-                        await prefsStore.setString('pocket_last_guided_type', prefs.planType);
+                        _lastGuidedType = prefs.planType;
                       }
                       await ref.read(final9PrefsProvider.notifier).patch(
                             prefs.copyWith(planType: 'custom'),
@@ -382,7 +629,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             const _Section('DURATION'),
             Builder(
               builder: (context) {
-                final chips = planSetupDurationChips();
+                final options = ref.watch(catalogOptionsProvider).value;
                 final trainPlace =
                     '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}';
                 final hasStrength = equipmentListHasStrength([
@@ -391,9 +638,15 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                     if (row['selected'] == true)
                       '${row['equipment_item_id'] ?? row['id'] ?? ''}',
                 ]);
-                final minima =
-                    ref.watch(catalogOptionsProvider).value?.durationMinima ??
-                        const {};
+                final minima = options?.durationMinima ?? const {};
+                final chips = planSetupDurationChips(
+                  presets: options?.sessionMinutes ?? const [],
+                  goal: prefs.goal,
+                  experience: experience,
+                  trainPlace: trainPlace,
+                  hasStrengthEquipment: hasStrength,
+                  minima: minima,
+                );
                 final snapped = snapPlanSetupDuration(
                   prefs.sessionMinutes,
                   goal: prefs.goal,
@@ -401,6 +654,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                   trainPlace: trainPlace,
                   hasStrengthEquipment: hasStrength,
                   minima: minima,
+                  presets: options?.sessionMinutes ?? const [],
                 );
                 if (snapped != prefs.sessionMinutes) {
                   WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -477,6 +731,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
           ],
         ),
       ),
+    ),
     );
   }
 
@@ -567,8 +822,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
 
   Future<void> _switchToGuided(String planType) async {
     if (planType != 'custom') return;
-    final store = await SharedPreferences.getInstance();
-    final guided = store.getString('pocket_last_guided_type') ?? 'full_body';
+    final guided = _lastGuidedType;
     final label = guided == 'upper_body'
         ? 'Upper Body'
         : guided == 'lower_body'
@@ -737,8 +991,6 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       return;
     }
     setState(() => _days = day);
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt('pocket_days_per_week', day);
   }
 
   Future<void> _save(BuildContext context) async {
@@ -752,6 +1004,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   }
 
   Future<void> _saveInner(BuildContext context) async {
+    if (!await _persistPlaceDraft()) return;
+    if (!context.mounted) return;
     final prefs = ref.read(final9PrefsProvider).prefs;
     if (medicalListHasOther(prefs.medicalProblems)) {
       if (!context.mounted) return;
@@ -782,9 +1036,6 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
           );
       if (!context.mounted) return;
     }
-    final saved = await SharedPreferences.getInstance();
-    final equipmentIds =
-        saved.getStringList('pocket_saved_equipment') ?? const <String>[];
     final liveEquipment = ref.read(equipmentListProvider).value ?? const [];
     final liveIds = [
       for (final row in liveEquipment)
@@ -794,17 +1045,12 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
 
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
     final nested = memberProfileMap(profile);
-    final place =
-        '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}'
-            .trim();
-    final nestPlace =
-        place == 'home' || place == 'none' || place == 'gym' ? place : 'gym';
+    final nestPlace = normalizeTrainingPlace(
+      '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
+    );
     final experience =
         '${nested['experience_level'] ?? nested['experience'] ?? 'intermediate'}';
-    final nestEquipmentLoaded = liveEquipment.isNotEmpty;
-    final strengthIds = liveIds.any((id) => id.trim().isNotEmpty)
-        ? liveIds
-        : (nestEquipmentLoaded ? liveIds : equipmentIds);
+    final strengthIds = liveIds;
     final hasStrength =
         nestPlace != 'none' && equipmentListHasStrength(strengthIds);
     Map<String, dynamic>? customPlan;

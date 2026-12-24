@@ -1,9 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/network/api_exception_mapper.dart';
+import '../../../core/network/member_api.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/async_body.dart';
@@ -26,6 +26,7 @@ class WorkoutScreen extends ConsumerStatefulWidget {
 
 class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
   var _starting = false;
+  List<Map<String, dynamic>> _gymClasses = const [];
 
   @override
   void initState() {
@@ -34,6 +35,21 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
       ref.read(workoutSessionProvider.notifier).bootstrap();
       try {
         await ref.read(memberDashboardProvider.notifier).refreshIfStale();
+      } catch (_) {}
+      try {
+        final linked = await ref.read(memberApiProvider).fetchPartnerGym();
+        final activities = linked['activities'];
+        final today = DateTime.now().weekday;
+        if (!mounted) return;
+        setState(() {
+          _gymClasses = activities is List
+              ? activities
+                  .whereType<Map>()
+                  .map((row) => Map<String, dynamic>.from(row))
+                  .where((row) => int.tryParse('${row['weekday'] ?? ''}') == today)
+                  .toList()
+              : const [];
+        });
       } catch (_) {}
     });
   }
@@ -124,10 +140,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
     }
     if (!mounted) return;
 
-    final prefsStore = await SharedPreferences.getInstance();
-    final lastIso = prefsStore.getString('final9_last_workout_iso');
-    final last = lastIso == null ? null : DateTime.tryParse(lastIso);
-    final days = last == null ? 0 : DateTime.now().difference(last).inDays;
+    final days = ref.read(memberDashboardProvider).value?.daysAway ?? 0;
     var medicalShown = false;
     final today = ref.read(memberDashboardProvider).value?.today ?? {};
     final weeklyDue = today['weekly_medical_due'] == true;
@@ -452,6 +465,17 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                       }(),
                 style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
+              if (_gymClasses.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                for (final cls in _gymClasses)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Text(
+                      '${cls['name'] ?? 'Class'} · ${cls['start_time'] ?? ''}',
+                      style: const TextStyle(color: AppColors.muted, height: 1.35),
+                    ),
+                  ),
+              ],
               if ('${dashboard?.activePlan['message'] ?? ''}'.trim().isNotEmpty) ...[
                 const SizedBox(height: 8),
                 Text(

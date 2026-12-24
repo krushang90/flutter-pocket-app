@@ -1,7 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:pocket_app/core/widgets/pocket_canvas.dart';
-import 'package:pocket_app/features/plan_setup/data/home_profile_options.dart';
 
 /// Device/emulator: `flutter test integration_test/plan_setup_duration_test.dart`
 ///
@@ -10,14 +9,28 @@ import 'package:pocket_app/features/plan_setup/data/home_profile_options.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
-  test('Plan Setup uses fixed 45–120 minute chips', () {
-    final chips = planSetupDurationChips();
-    expect(chips, kPlanSetupDurationMinutes);
-    expect(chips, [45, 60, 75, 90, 120]);
+  test('Plan Setup chips come from catalog minutes at or above the minimum', () {
+    final chips = planSetupDurationChips(
+      presets: const [15, 20, 30, 45, 60, 75, 90, 120],
+      goal: 'Fat Loss',
+      experience: 'intermediate',
+      trainPlace: 'gym',
+      hasStrengthEquipment: true,
+    );
+    expect(chips.contains(15), isFalse);
+    expect(chips.contains(30), isTrue);
+    expect(chips.contains(120), isTrue);
   });
 
-  test('API catalog extras (15/20/30) are not part of Plan Setup chips', () {
-    expect(planSetupDurationChips().contains(15), isFalse);
-    expect(planSetupDurationChips().contains(30), isFalse);
+  test('Stay Fit beginner chips hide 30 because the minimum is 40', () {
+    expect(
+      planSetupDurationChips(
+        goal: 'Stay Fit',
+        experience: 'beginner',
+        trainPlace: 'gym',
+        hasStrengthEquipment: true,
+      ).contains(30),
+      isFalse,
+    );
   });
 }

@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/network/api_client.dart';
@@ -654,13 +653,6 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       } catch (_) {
         synced = false;
       }
-      try {
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(
-          'final9_last_workout_iso',
-          DateTime.now().toIso8601String(),
-        );
-      } catch (_) {}
     }
     await _store.clear();
     state = WorkoutSessionUi(

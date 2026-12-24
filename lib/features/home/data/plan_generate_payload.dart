@@ -92,6 +92,40 @@ String coerceNestPlanType(String raw) {
   }
 }
 
+/// Custom Setup labels from `/catalog/muscles`, filtered to the plan area.
+List<String> customMuscleLabelsFromCatalog(
+  List<Map<String, dynamic>> items,
+  String area,
+) {
+  const upper = {'shoulders', 'chest', 'arms', 'abs', 'back'};
+  const lower = {'legs', 'abs'};
+  final key = area.trim().toLowerCase();
+  final out = <String>[];
+  void add(String name) {
+    final label = name.trim();
+    if (label.isEmpty || out.contains(label)) return;
+    out.add(label);
+  }
+
+  for (final row in items) {
+    final code = '${row['code'] ?? ''}'.trim().toLowerCase();
+    final inArea = key.contains('upper')
+        ? upper.contains(code)
+        : key.contains('lower')
+            ? lower.contains(code)
+            : code.isNotEmpty;
+    if (!inArea) continue;
+    add('${row['name'] ?? ''}');
+    final subs = row['sub_muscles'];
+    if (subs is List) {
+      for (final sub in subs.whereType<Map>()) {
+        add('${sub['name'] ?? ''}');
+      }
+    }
+  }
+  return out;
+}
+
 /// Muscle labels shown in Custom Setup picker.
 const kCustomMuscleLabels = <String>[
   'Chest',

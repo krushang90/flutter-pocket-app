@@ -145,11 +145,30 @@ List<int> sessionChipsFor({
   return [for (final minutes in presets) if (minutes >= min) minutes];
 }
 
-/// Plan Setup always shows exactly [kPlanSetupDurationMinutes] (ignore API presets).
-List<int> planSetupDurationChips() =>
-    List<int>.from(kPlanSetupDurationMinutes);
+/// Plan Setup chips from catalog session minutes, at or above the plan minimum.
+List<int> planSetupDurationChips({
+  List<int> presets = const [],
+  String goal = 'Stay Fit',
+  String experience = 'beginner',
+  String trainPlace = 'gym',
+  bool? hasStrengthEquipment,
+  Map<String, int> minima = const {},
+}) {
+  final source = [
+    for (final minutes in (presets.isEmpty ? kPlanSetupDurationMinutes : presets))
+      if (minutes >= 30) minutes,
+  ];
+  return sessionChipsFor(
+    goal: goal,
+    experience: experience,
+    trainPlace: trainPlace,
+    presets: source.isEmpty ? kPlanSetupDurationMinutes : source,
+    hasStrengthEquipment: hasStrengthEquipment,
+    minima: minima,
+  );
+}
 
-/// Snap into fixed Plan Setup chips: smallest value ≥ max([current], PDF minimum).
+/// Snap into Plan Setup chips: smallest value ≥ max([current], PDF minimum).
 int snapPlanSetupDuration(
   int current, {
   required String goal,
@@ -157,7 +176,16 @@ int snapPlanSetupDuration(
   required String trainPlace,
   bool? hasStrengthEquipment,
   Map<String, int> minima = const {},
+  List<int> presets = const [],
 }) {
+  final chips = planSetupDurationChips(
+    presets: presets,
+    goal: goal,
+    experience: experience,
+    trainPlace: trainPlace,
+    hasStrengthEquipment: hasStrengthEquipment,
+    minima: minima,
+  );
   final min = sessionMinimumMinutes(
     goal: goal,
     experience: experience,
@@ -166,12 +194,10 @@ int snapPlanSetupDuration(
     minima: minima,
   );
   final target = current < min ? min : current;
-  for (final minutes in kPlanSetupDurationMinutes) {
+  for (final minutes in chips) {
     if (minutes >= target) return minutes;
   }
-  for (final minutes in kPlanSetupDurationMinutes) {
-    if (minutes >= min) return minutes;
-  }
+  if (chips.isNotEmpty) return chips.last;
   return 120;
 }
 

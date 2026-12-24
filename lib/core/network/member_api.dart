@@ -165,7 +165,7 @@ class MemberApi {
     return _post(
       ApiEndpoints.plansGenerate,
       data: body,
-      receiveTimeout: const Duration(seconds: 60),
+      receiveTimeout: const Duration(seconds: 120),
     );
   }
 
@@ -350,6 +350,9 @@ class MemberApi {
   Future<Map<String, dynamic>> fetchMedical() =>
       _get(ApiEndpoints.membersMedical);
 
+  Future<Map<String, dynamic>> fetchVoice() =>
+      _get(ApiEndpoints.membersVoice);
+
   Future<Map<String, dynamic>> postVoice(Map<String, dynamic> body) =>
       _post(ApiEndpoints.membersVoice, data: body);
 
@@ -502,6 +505,21 @@ class MemberApi {
 
   Future<Map<String, dynamic>> fetchNotifications() =>
       _get(ApiEndpoints.notifications);
+
+  Future<Map<String, dynamic>> fetchMembership() =>
+      _get(ApiEndpoints.membersMembership);
+
+  Future<Map<String, dynamic>> setMembershipAutoRenew(bool autoRenew) =>
+      _patch(ApiEndpoints.membersMembership, data: {'auto_renew': autoRenew});
+
+  Future<Map<String, dynamic>> renewMembership() =>
+      _post(ApiEndpoints.membersMembershipRenew, data: {});
+
+  Future<Map<String, dynamic>> fetchPartnerGym() =>
+      _get(ApiEndpoints.membersPartnerGym);
+
+  Future<Map<String, dynamic>> linkPartnerGym(String? gymId) =>
+      _put(ApiEndpoints.membersPartnerGym, data: {'gym_id': gymId});
 
   Future<void> markNotificationRead(String id) async {
     await _post(ApiEndpoints.notificationRead(id), data: {});

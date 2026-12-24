@@ -489,9 +489,9 @@ class PocketMemberRepository {
     return generated;
   }
 
-  Future<Map<String, dynamic>> fetchEquipment() async {
+  Future<Map<String, dynamic>> fetchEquipment({String? place}) async {
     if (await _isDemoSession()) return DemoMemberData.equipment();
-    return memberApi.fetchHomeGymEquipment();
+    return memberApi.fetchHomeGymEquipment(place: place);
   }
 
   Future<void> addEquipment({

@@ -94,6 +94,9 @@ class CatalogApi {
   Future<List<Map<String, dynamic>>> fetchMuscles() =>
       _fetchList(ApiEndpoints.catalogMuscles);
 
+  Future<List<Map<String, dynamic>>> fetchPartnerGyms() =>
+      _fetchList(ApiEndpoints.catalogPartnerGyms);
+
   /// Nest `GET /catalog/options` — goals, plan_types, session_minutes, etc.
   Future<Map<String, dynamic>> fetchOptions() async {
     try {

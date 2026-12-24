@@ -84,17 +84,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       }
     }
 
-    final prefs = await SharedPreferences.getInstance();
-    final lastIso = prefs.getString('final9_last_workout_iso');
-    final last = lastIso == null ? null : DateTime.tryParse(lastIso);
-    final days = last == null ? 0 : DateTime.now().difference(last).inDays;
-    if (!mounted) return;
-
     try {
       await ref.read(memberDashboardProvider.future);
     } catch (_) {}
     if (!mounted) return;
     final dash = ref.read(memberDashboardProvider).value;
+    final days = dash?.daysAway ?? 0;
     final nested = memberProfileMap(dash?.profile ?? {});
     final content = dash?.content ?? const <String, String>{};
     final currentVersion = (content['legal.consent.version'] ?? '').trim();

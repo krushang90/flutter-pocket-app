@@ -164,6 +164,11 @@ class SettingsScreen extends ConsumerWidget {
                   onTap: () => context.push('/app/legal', extra: 'terms'),
                 ),
                 _Row(
+                  title: 'Membership',
+                  value: '›',
+                  onTap: () => context.push('/app/membership'),
+                ),
+                _Row(
                   title: 'Rate the app',
                   value: '›',
                   subtitle: "Opens Pocket's page in the App Store / Google Play",

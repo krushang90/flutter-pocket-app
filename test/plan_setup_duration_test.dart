@@ -3,9 +3,23 @@ import 'package:pocket_app/core/widgets/pocket_canvas.dart';
 import 'package:pocket_app/features/plan_setup/data/home_profile_options.dart';
 
 void main() {
-  test('planSetupDurationChips is always 45–120', () {
-    expect(planSetupDurationChips(), kPlanSetupDurationMinutes);
-    expect(planSetupDurationChips().length, 5);
+  test('planSetupDurationChips includes 30 when the plan minimum allows it', () {
+    final fatLoss = planSetupDurationChips(
+      goal: 'Fat Loss',
+      experience: 'intermediate',
+      trainPlace: 'gym',
+      hasStrengthEquipment: true,
+    );
+    expect(fatLoss.contains(30), isTrue);
+    expect(fatLoss.contains(15), isFalse);
+    final stayFit = planSetupDurationChips(
+      goal: 'Stay Fit',
+      experience: 'beginner',
+      trainPlace: 'gym',
+      hasStrengthEquipment: true,
+    );
+    expect(stayFit.contains(30), isFalse);
+    expect(stayFit.first, greaterThanOrEqualTo(40));
   });
 
   test('goal labels round-trip', () {
@@ -52,7 +66,7 @@ void main() {
         trainPlace: gym,
         hasStrengthEquipment: strength,
       );
-      expect(snapped, greaterThanOrEqualTo(45));
+      expect(snapped, 30);
       expect(kPlanSetupDurationMinutes.contains(snapped), isTrue);
     });
 

@@ -460,7 +460,30 @@ class WorkoutMedicalScreen extends ConsumerWidget {
           const SizedBox(height: 14),
           PocketPrimaryButton(
             label: 'OK',
-            onPressed: () => context.pushReplacement('/app/workout-log'),
+            onPressed: () async {
+              final dash = ref.read(memberDashboardProvider).value;
+              final exercises = dash?.exercises ?? const <Map<String, dynamic>>[];
+              try {
+                await ref
+                    .read(workoutSessionProvider.notifier)
+                    .startWorkout(exercises);
+                if (context.mounted) {
+                  context.pushReplacement('/app/workout-log');
+                }
+              } catch (e) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      memberFacingError(
+                        e,
+                        'Could not start this workout. Try again.',
+                      ),
+                    ),
+                  ),
+                );
+              }
+            },
           ),
           const SizedBox(height: 8),
           PocketGhostButton(
@@ -656,8 +679,13 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                 title: 'Exercise',
                 onBack: () => pocketBack(context, fallback: '/app/workout'),
               ),
-              const Expanded(
-                child: Center(child: Text('Start a workout from the Workout tab.')),
+              Expanded(
+                child: Center(
+                  child: TextButton(
+                    onPressed: () => context.go('/app/workout'),
+                    child: const Text("Open Workout to start today's session."),
+                  ),
+                ),
               ),
             ],
           ),

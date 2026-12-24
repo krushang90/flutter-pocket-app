@@ -50,10 +50,14 @@ abstract final class ApiEndpoints {
   static const catalogContent = '/catalog/content';
   static const catalogVoiceTopics = '/catalog/voice-topics';
   static const catalogMuscles = '/catalog/muscles';
+  static const catalogPartnerGyms = '/catalog/partner-gyms';
   static const catalogBodyMap = '/catalog/body-map';
 
   /// Member profile (Pocket Nest)
   static const membersMe = '/members/me';
+  static const membersMembership = '/members/me/membership';
+  static const membersMembershipRenew = '/members/me/membership/renew';
+  static const membersPartnerGym = '/members/me/partner-gym';
   static const membersEquipment = '/members/me/equipment';
   static const membersInjuries = '/members/me/injuries';
   static const membersMedical = '/members/me/medical';

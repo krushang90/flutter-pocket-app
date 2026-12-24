@@ -1,10 +1,7 @@
-import 'dart:convert';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/profile/member_profile.dart';
@@ -87,21 +84,6 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
       _busy = true;
       _error = null;
     });
-    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['member'] is Map
-        ? Map<String, dynamic>.from(profile['member'] as Map)
-        : profile['profile'] is Map
-            ? Map<String, dynamic>.from(profile['profile'] as Map)
-            : profile;
-    final email = '${nested['email'] ?? ''}'.trim();
-    final entry = {
-      'topic': _topic,
-      'message': message,
-      'screenshot': _screenshotName,
-      'app_version': _includeInfo ? '0.1.0' : null,
-      'reply_path': email.isNotEmpty ? 'email' : 'sms',
-      'sent_at': DateTime.now().toIso8601String(),
-    };
     try {
       await ref.read(pocketMemberRepositoryProvider).memberApi.postVoice({
         'topic_code': _topicCode ?? _topic,
@@ -109,10 +91,6 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
         if (_screenshotName != null) 'screenshot_path': _screenshotName,
         if (_includeInfo) 'app_version': '0.1.2',
       });
-      final prefs = await SharedPreferences.getInstance();
-      final existing = prefs.getStringList('pocket_my_voice') ?? <String>[];
-      existing.add(jsonEncode(entry));
-      await prefs.setStringList('pocket_my_voice', existing);
       if (!mounted) return;
       context.go('/app/my-voice-sent');
     } catch (e) {
@@ -330,16 +308,15 @@ class _MyVoiceSentScreenState extends ConsumerState<MyVoiceSentScreen> {
   @override
   void initState() {
     super.initState();
-    SharedPreferences.getInstance().then((prefs) {
-      final items = prefs.getStringList('pocket_my_voice') ?? const <String>[];
-      if (items.isEmpty || !mounted) return;
-      try {
-        final last = jsonDecode(items.last);
-        if (last is Map && last['topic'] != null) {
-          setState(() => _topic = '${last['topic']}');
-        }
-      } catch (_) {}
-    });
+    ref.read(pocketMemberRepositoryProvider).memberApi.fetchVoice().then((data) {
+      final items = data['items'];
+      if (items is! List || items.isEmpty || !mounted) return;
+      final last = items.first;
+      if (last is! Map) return;
+      final topic = last['my_voice_topics'];
+      final title = topic is Map ? topic['title'] : last['topic'];
+      if (title != null) setState(() => _topic = '$title');
+    }).catchError((_) {});
   }
 
   @override

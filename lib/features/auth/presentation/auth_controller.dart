@@ -205,8 +205,9 @@ class AuthController extends Notifier<AuthState> {
         return true;
       } on ApiFailure catch (e) {
         // Only fall back to offline demo for the known mock OTP/phone.
-        final allowOfflineDemo =
-            MockAuth.isMockPhone(phone) && MockAuth.isMockOtp(code);
+        final allowOfflineDemo = ApiConfig.baseUrl.isEmpty &&
+            MockAuth.isMockPhone(phone) &&
+            MockAuth.isMockOtp(code);
         if (!allowOfflineDemo) {
           state = state.copyWith(
             busy: false,
@@ -218,8 +219,9 @@ class AuthController extends Notifier<AuthState> {
           return false;
         }
       } catch (e) {
-        final allowOfflineDemo =
-            MockAuth.isMockPhone(phone) && MockAuth.isMockOtp(code);
+        final allowOfflineDemo = ApiConfig.baseUrl.isEmpty &&
+            MockAuth.isMockPhone(phone) &&
+            MockAuth.isMockOtp(code);
         if (!allowOfflineDemo) {
           state = state.copyWith(
             busy: false,

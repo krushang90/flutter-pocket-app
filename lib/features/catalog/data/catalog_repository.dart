@@ -87,6 +87,11 @@ class CatalogRepository {
     );
   }
 
+  Future<List<Map<String, dynamic>>> fetchMuscles() async {
+    if (!apiConfigured) return const [];
+    return _api.fetchMuscles();
+  }
+
   Future<List<Map<String, dynamic>>> fetchBodyMap() async {
     if (!apiConfigured) return const [];
     return _api.fetchBodyMap().then((payload) {

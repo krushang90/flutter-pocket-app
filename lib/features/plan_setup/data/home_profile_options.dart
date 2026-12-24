@@ -54,5 +54,5 @@ String goalApiFromLabel(String label) => normalizeProfileGoal(label);
 
 const homeWeightUnits = <String>['kg', 'lb'];
 
-/// Plan Setup DURATION row — fixed PDF session lengths (not signup catalog).
-const kPlanSetupDurationMinutes = <int>[45, 60, 75, 90, 120];
+/// Plan Setup DURATION fallback when catalog options are empty.
+const kPlanSetupDurationMinutes = <int>[30, 45, 60, 75, 90, 120];
