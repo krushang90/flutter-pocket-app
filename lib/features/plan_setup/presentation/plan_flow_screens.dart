@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
+import '../../../core/profile/member_profile.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../catalog/data/catalog_providers.dart';
@@ -62,12 +63,15 @@ class MyEquipmentScreen extends ConsumerStatefulWidget {
 }
 
 class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
+  static const _openCardHeight = 380.0;
+
   var _place = 'gym';
   var _originalPlace = 'gym';
   final _selected = <String>{};
   final _original = <String>{};
   final _opened = <String>{};
   final _scroll = ScrollController();
+  final _expandedGroups = <String>{};
   var _asked = false;
   var _saving = false;
 
@@ -83,25 +87,128 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     super.dispose();
   }
 
-  List<Widget> _groupBlock(String title, List<CatalogItem> items) {
-    return [
-      const SizedBox(height: 12),
-      EquipmentCategoryList(
-        initiallyExpanded: true,
-        sections: [EquipmentCategorySection(title: title, items: items)],
-        selectedIds: _selected,
-        isLocked: (_) => false,
-        lockedLabel: (_) => '',
-        onToggle: (id) => setState(() {
-          if (_selected.contains(id)) {
-            _selected.remove(id);
-          } else {
-            _selected.add(id);
-          }
-          _syncDraft();
-        }),
+  Widget _groupCard(String title, List<CatalogItem> items) {
+    final selectedCount =
+        items.where((item) => _selected.contains(item.id)).length;
+    final open = _expandedGroups.contains(title);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Container(
+        height: open ? _openCardHeight : null,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: AppColors.card,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => setState(() {
+                if (open) {
+                  _expandedGroups.remove(title);
+                } else {
+                  _expandedGroups.add(title);
+                }
+              }),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
+                        style: const TextStyle(
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: selectedCount > 0
+                            ? AppColors.peach
+                            : AppColors.canvasGrey,
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: Text(
+                        '$selectedCount of ${items.length}',
+                        style: TextStyle(
+                          color: selectedCount > 0
+                              ? AppColors.orangeDeep
+                              : AppColors.muted,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+                      color: AppColors.navy,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (open) ...[
+              const Divider(height: 1, color: AppColors.border),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: PocketGhostButton(
+                        label: 'Select all',
+                        onPressed: () => _selectGroup(items),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: PocketGhostButton(
+                        label: 'Unselect all',
+                        onPressed: () => _unselectGroup(items),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: ListView.separated(
+                  primary: false,
+                  padding: EdgeInsets.zero,
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) =>
+                      const Divider(height: 1, color: AppColors.border),
+                  itemBuilder: (context, i) {
+                    return EquipmentListTile(
+                      item: items[i],
+                      selected: _selected.contains(items[i].id),
+                      onTap: () => setState(() {
+                        if (_selected.contains(items[i].id)) {
+                          _selected.remove(items[i].id);
+                        } else {
+                          _selected.add(items[i].id);
+                        }
+                        _syncDraft();
+                      }),
+                      onImageTap: () =>
+                          showEquipmentImagePopup(context, items[i]),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ],
+        ),
       ),
-    ];
+    );
   }
 
   Future<void> _askSaved() async {
@@ -157,33 +264,22 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     });
   }
 
-  List<String> _allVisibleIds() {
-    return [
-      for (final group in _canvasGroups())
-        for (final item in group.$2) item.id,
-    ];
-  }
-
-  void _selectAll() {
+  void _selectGroup(List<CatalogItem> items) {
     setState(() {
-      _selected
-        ..clear()
-        ..addAll(_allVisibleIds());
+      for (final item in items) {
+        _selected.add(item.id);
+      }
     });
-    ref.read(equipmentDraftProvider.notifier).setDraft(
-          place: _place,
-          selectedIds: _selected.toList(),
-          useSavedList: ref.read(equipmentDraftProvider).useSavedList,
-        );
+    _syncDraft();
   }
 
-  void _unselectAll() {
-    setState(() => _selected.clear());
-    ref.read(equipmentDraftProvider.notifier).setDraft(
-          place: _place,
-          selectedIds: const [],
-          useSavedList: false,
-        );
+  void _unselectGroup(List<CatalogItem> items) {
+    setState(() {
+      for (final item in items) {
+        _selected.remove(item.id);
+      }
+    });
+    _syncDraft();
   }
 
   void _syncDraft() {
@@ -492,55 +588,28 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                       'Tick the equipment you have. Nothing changes until you tap Save changes.',
                       style: TextStyle(color: AppColors.muted, height: 1.35),
                     ),
-                    if (_place != 'none') ...[
-                      const SizedBox(height: 10),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: PocketGhostButton(
-                              label: 'Select all',
-                              onPressed: _selectAll,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: PocketGhostButton(
-                              label: 'Unselect all',
-                              onPressed: _unselectAll,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
                   ],
                 ),
               ),
               Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: AppColors.card,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: _place == 'none'
-                        ? const Center(
-                            child: Padding(
-                              padding: EdgeInsets.all(16),
-                              child: Text(
-                                'No equipment is needed for this place.',
-                                style: TextStyle(color: AppColors.muted),
-                              ),
-                            ),
-                          )
-                        : ListView(
-                            controller: _scroll,
-                            padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                            children: [
-                              for (final group in _canvasGroups())
-                                ..._groupBlock(group.$1, group.$2),
-                              if (_place == 'gym')
+                child: _place == 'none'
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(16),
+                          child: Text(
+                            'No equipment is needed for this place.',
+                            style: TextStyle(color: AppColors.muted),
+                          ),
+                        ),
+                      )
+                    : ListView(
+                        controller: _scroll,
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                        children: [
+                          for (final group in _canvasGroups())
+                            if (group.$2.isNotEmpty)
+                              _groupCard(group.$1, group.$2),
+                          if (_place == 'gym')
                                 InkWell(
                                   onTap: () => ref
                                       .read(final9PrefsProvider.notifier)
@@ -606,10 +675,8 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                                     ),
                                   ),
                                 ),
-                            ],
-                          ),
-                  ),
-                ),
+                        ],
+                      ),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -1016,34 +1083,36 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
 
   bool _isDesigned(Map<String, dynamic> plan) => customPlanIsDesigned(plan);
 
+  static const _areaCards = [
+    {'name': 'Full Body', 'designed': false, 'custom_area': 'full_body'},
+    {'name': 'Upper Body', 'designed': false, 'custom_area': 'upper_body'},
+    {'name': 'Lower Body', 'designed': false, 'custom_area': 'lower_body'},
+  ];
+
   Future<void> _load() async {
-    const stubs = [
-      {'name': 'Full Body', 'designed': false, 'custom_area': 'full_body'},
-      {'name': 'Upper Body', 'designed': false, 'custom_area': 'upper_body'},
-      {'name': 'Lower Body', 'designed': false, 'custom_area': 'lower_body'},
-    ];
+    final byArea = {
+      for (final stub in _areaCards)
+        '${stub['custom_area']}': Map<String, dynamic>.from(stub),
+    };
     try {
       final res = await ref
           .read(pocketMemberRepositoryProvider)
           .memberApi
           .fetchCustomPlans();
       final items = res['items'] ?? res['plans'];
-      if (items is List && items.isNotEmpty) {
-        final loaded = [
-          for (final item in items)
-            if (item is Map) Map<String, dynamic>.from(item),
-        ];
-        final names = {for (final plan in loaded) '${plan['name']}'};
-        if (!mounted) return;
-        setState(() {
-          _plans = [
-            ...loaded,
-            for (final stub in stubs)
-              if (!names.contains(stub['name']))
-                Map<String, dynamic>.from(stub),
-          ];
-        });
-        return;
+      if (items is List) {
+        for (final item in items.whereType<Map>()) {
+          final map = normalizeCustomPlanMap(item);
+          final area = _customPlanArea(map);
+          if (!byArea.containsKey(area)) continue;
+          if (!customPlanIsDesigned(map)) continue;
+          byArea[area] = {
+            ...map,
+            'name': byArea[area]!['name'],
+            'custom_area': area,
+            'area': area,
+          };
+        }
       }
     } catch (e) {
       if (mounted) {
@@ -1052,7 +1121,18 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
       }
     }
     if (!mounted) return;
-    setState(() => _plans = stubs.map(Map<String, dynamic>.from).toList());
+    setState(() {
+      _plans = [
+        byArea['full_body']!,
+        byArea['upper_body']!,
+        byArea['lower_body']!,
+      ];
+    });
+  }
+
+  Future<void> _openSetup(String location) async {
+    await context.push(location);
+    if (mounted) await _load();
   }
 
   String _customPlanArea(Map<String, dynamic> plan) {
@@ -1078,10 +1158,33 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
   Future<void> _deletePlan(int index) async {
     final busy = '$index:Delete';
     if (_busyKey != null) return;
-    setState(() => _busyKey = busy);
     final plan = Map<String, dynamic>.from(_plans[index]);
     final name = '${plan['name']}';
     final area = _customPlanArea(plan);
+    final confirmed = await showCanvasSheet<bool>(
+      context: context,
+      child: CanvasSheetBody(
+        title: 'Delete your $name plan?',
+        children: [
+          const Text(
+            'This removes the saved muscle picks for this area. You can Design it again later.',
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          PocketPrimaryButton(
+            label: 'Delete',
+            onPressed: () => Navigator.pop(context, true),
+          ),
+          const SizedBox(height: 8),
+          PocketGhostButton(
+            label: 'Cancel',
+            onPressed: () => Navigator.pop(context, false),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _busyKey = busy);
     try {
       if (_isDesigned(plan)) {
         await ref
@@ -1127,14 +1230,81 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
       return;
     }
     if (action == 'Edit') {
-      context.push('/app/custom-setup?name=${Uri.encodeComponent(name)}');
+      await _openSetup('/app/custom-setup?name=${Uri.encodeComponent(name)}');
       return;
     }
     if (action == 'New') {
-      context.push(
+      await _openSetup(
         '/app/custom-setup?name=${Uri.encodeComponent(name)}&blank=1',
       );
     }
+  }
+
+  Future<void> _showEditPlanSheet(String goalLabel, String planName) async {
+    if (!mounted) return;
+    final edit = await showCanvasSheet<bool>(
+      context: context,
+      child: CanvasSheetBody(
+        title: 'Edit this plan for $goalLabel',
+        children: [
+          const Text(
+            'This saved Custom plan does not match your current goal or equipment. Edit the muscle picks, then Use it again.',
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          PocketPrimaryButton(
+            label: 'Edit plan',
+            onPressed: () => Navigator.pop(context, true),
+          ),
+        ],
+      ),
+    );
+    if (edit == true && mounted) {
+      await _openSetup(
+        '/app/custom-setup?name=${Uri.encodeComponent(planName)}',
+      );
+    }
+  }
+
+  String? _customUseMismatch(Map<String, dynamic> plan) {
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    final days = plan['custom_days'];
+    if (days is! List) return 'This Custom plan is missing workout days.';
+    final customDays = [
+      for (final day in days)
+        if (day is Map) Map<String, dynamic>.from(day),
+    ];
+    final area = _customPlanArea(plan);
+    final validation = validateCustomDaysBeforeSave(
+      customDays: customDays,
+      goalLabel: prefs.goal,
+      area: area,
+    );
+    if (validation != null) return validation;
+    if (prefs.goal.toLowerCase().contains('fat')) {
+      for (final day in customDays) {
+        final codes = day['muscle_codes'];
+        if (codes is List && codes.length > 2) {
+          return 'Fat Loss Custom days allow up to 2 muscles.';
+        }
+      }
+    }
+    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+    final nested = memberProfileMap(profile);
+    final place =
+        '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}'
+            .trim();
+    final liveIds = [
+      for (final row in ref.read(equipmentListProvider).value ?? const [])
+        if (row['selected'] == true)
+          '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+    ];
+    final hasStrength = place != 'none' && equipmentListHasStrength(liveIds);
+    final savedStrength = plan['has_strength_equipment'];
+    if (savedStrength == true && !hasStrength) {
+      return 'This Custom plan needs strength equipment that is not ticked.';
+    }
+    return null;
   }
 
   Future<void> _markActive(int index) async {
@@ -1144,44 +1314,27 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
       );
       if (!customPlanIsDesigned(plan)) return;
 
-      final repo = ref.read(pocketMemberRepositoryProvider);
       final days = plan['custom_days'];
       if (days is! List || days.length < 3) return;
-      final hasConsent =
-          plan['custom_consent'] == true || plan['consent'] == true;
       final area = _customPlanArea(plan);
-
-      await repo.memberApi.putCustomPlan({
-        'area': area,
-        'days_per_week': days.length,
-        'name': '${plan['name'] ?? 'Full Body'}',
-        'active': true,
-        'consent': hasConsent,
-        'custom_days': days,
-      });
-
-      await _load();
-
-      final refreshed = normalizeCustomPlanMap(
-        Map<String, dynamic>.from(
-          _plans.firstWhere(
-            (p) => _customPlanArea(Map<String, dynamic>.from(p)) == area,
-            orElse: () => plan,
-          ),
-        ),
-      );
-
-      await ref
-          .read(final9PrefsProvider.notifier)
-          .patch(
-            ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
-          );
-      if (!mounted) return;
-      if (!customPlanIsGenerateReady(refreshed)) {
-        context.push('/app/replace-consent');
+      final mismatch = _customUseMismatch(plan);
+      if (mismatch != null) {
+        final goalLabel = ref.read(final9PrefsProvider).prefs.goal;
+        await _showEditPlanSheet(goalLabel, '${plan['name'] ?? 'Full Body'}');
         return;
       }
-      context.push('/app/plan-ready-new');
+
+      await CustomPlanDraftStore().savePending({
+        'area': area,
+        'custom_area': area,
+        'days_per_week': days.length,
+        'name': '${plan['name'] ?? 'Full Body'}',
+        'custom_days': days,
+        'firstSave': true,
+        'source': 'use',
+      });
+      if (!mounted) return;
+      await _openSetup('/app/replace-consent?fresh=1');
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -1279,7 +1432,7 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
                               label: 'Design',
                               onPressed: _busyKey != null
                                   ? null
-                                  : () => context.push(
+                                  : () => _openSetup(
                                       '/app/custom-setup?name=${Uri.encodeComponent('${_plans[i]['name']}')}&blank=1',
                                     ),
                             )
@@ -1415,10 +1568,12 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
       });
       return;
     }
+    if (widget.startBlank) return;
     try {
+      final area = CustomPlanDraftStore.areaFromPlanName(_planName);
       final custom = await ref
           .read(pocketMemberRepositoryProvider)
-          .loadActiveCustomPlan();
+          .loadCustomPlanForArea(area);
       final stored = customPlanDayCount(custom, fallback: 0);
       if (stored < 3 || stored > 7) return;
       if (!mounted) return;
@@ -1486,20 +1641,9 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
 
     Map<String, dynamic>? match;
     try {
-      final res = await ref
+      match = await ref
           .read(pocketMemberRepositoryProvider)
-          .memberApi
-          .fetchCustomPlans();
-      final items = res['items'] ?? res['plans'];
-      if (items is List) {
-        for (final item in items.whereType<Map>()) {
-          final map = Map<String, dynamic>.from(item);
-          if ('${map['name']}' == _planName && customPlanIsDesigned(map)) {
-            match = map;
-            break;
-          }
-        }
-      }
+          .loadCustomPlanForArea(area);
     } catch (_) {}
 
     if (match != null) {
@@ -1637,7 +1781,9 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
 
   List<String> _catalogMuscleLabels() {
     final items = ref.watch(musclesCatalogProvider).value ?? const [];
-    return customMuscleLabelsFromCatalog(items, _planName);
+    final fromCatalog = customMuscleLabelsFromCatalog(items, _planName);
+    if (fromCatalog.isNotEmpty) return fromCatalog;
+    return customMuscleLabelsForArea(_planName);
   }
 
   bool _labelInArea(String label) {
@@ -1859,28 +2005,18 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
     }
 
     final repo = ref.read(pocketMemberRepositoryProvider);
-    final hadDesigned = customPlanIsDesigned(await repo.loadActiveCustomPlan());
-    try {
-      await repo.memberApi.putCustomPlan({
-        'area': area,
-        'days_per_week': _days,
-        'name': _planName,
-        'active': true,
-        'consent': false,
-        'custom_days': customDays,
-      });
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(memberFacingError(e))));
-      return;
-    }
-    await ref
-        .read(final9PrefsProvider.notifier)
-        .patch(
-          ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
-        );
-    await _draftStore.clear(area);
+    final hadDesigned = customPlanIsDesigned(
+      await repo.loadCustomPlanForArea(area),
+    );
+    await _draftStore.savePending({
+      'area': area,
+      'custom_area': area,
+      'days_per_week': _days,
+      'name': _planName,
+      'custom_days': customDays,
+      'firstSave': !hadDesigned,
+      'source': 'save',
+    });
     _captureBaseline();
     if (!mounted) return;
     context.push(
@@ -2158,14 +2294,17 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
           .patch(
             ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
           );
-      final custom = await ref
-          .read(pocketMemberRepositoryProvider)
-          .loadActiveCustomPlan();
+      final store = CustomPlanDraftStore();
+      final pending = await store.loadPending();
+      final repo = ref.read(pocketMemberRepositoryProvider);
+      final custom = pending ?? await repo.loadActiveCustomPlan();
       if (custom != null) {
-        await ref
-            .read(pocketMemberRepositoryProvider)
-            .saveCustomConsent(custom);
+        await repo.saveCustomConsent(custom);
+        final area =
+            '${custom['custom_area'] ?? custom['area'] ?? 'full_body'}'.trim();
+        await store.clear(area.isEmpty ? 'full_body' : area);
       }
+      await store.clearPending();
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
@@ -2176,6 +2315,12 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
     if (!mounted) return;
     setState(() => _busy = false);
     context.push('/app/plan-ready-new');
+  }
+
+  Future<void> _keepOldOrBack() async {
+    await CustomPlanDraftStore().clearPending();
+    if (!mounted) return;
+    context.pop();
   }
 
   @override
@@ -2250,7 +2395,7 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
                       const SizedBox(height: 8),
                       PocketGhostButton(
                         label: firstSave ? 'Back to edit' : 'Keep old',
-                        onPressed: () => context.pop(),
+                        onPressed: _keepOldOrBack,
                       ),
                     ],
                   ),
@@ -2281,6 +2426,9 @@ class HealthSafetyScreen extends ConsumerStatefulWidget {
 }
 
 class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
+  static const _noneInjuries = 'None';
+  static const _noneMedical = '__none__';
+
   var _saving = false;
 
   Future<void> _saveHealth() async {
@@ -2291,6 +2439,81 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  String _selectLabel(List<String> values, String emptyLabel) {
+    final names = [
+      for (final value in values)
+        if (value.trim().isNotEmpty && value != _noneInjuries) value,
+    ];
+    if (names.isEmpty) return emptyLabel;
+    return names.join(', ');
+  }
+
+  Future<void> _pickInjuries(List<String> options) async {
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    final current = [
+      for (final injury in prefs.injuries)
+        if (injury.trim().isNotEmpty && injury != _noneInjuries) injury,
+    ];
+    final picked = await showPocketMultiSelectSheet(
+      context: context,
+      title: 'Injuries',
+      selected: current.isEmpty ? const [_noneInjuries] : current,
+      exclusiveValue: _noneInjuries,
+      options: [
+        for (final injury in options) (value: injury, label: injury),
+        (value: _noneInjuries, label: 'No injuries'),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    final next = [
+      for (final injury in picked)
+        if (injury.trim().isNotEmpty && injury != _noneInjuries) injury,
+    ];
+    final normalized = next.isEmpty ? const [_noneInjuries] : next;
+    if (normalized.length == current.length &&
+        normalized.toSet().containsAll(current) &&
+        (current.isNotEmpty ||
+            prefs.injuries.isEmpty ||
+            prefs.injuries.contains(_noneInjuries))) {
+      return;
+    }
+    await ref.read(final9PrefsProvider.notifier).patch(
+          prefs.copyWith(injuries: normalized),
+        );
+  }
+
+  Future<void> _pickMedical(List<String> options) async {
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    final current = [
+      for (final problem in prefs.medicalProblems)
+        if (problem.trim().isNotEmpty) problem,
+    ];
+    final picked = await showPocketMultiSelectSheet(
+      context: context,
+      title: 'Medical problems',
+      selected: current.isEmpty ? const [_noneMedical] : current,
+      exclusiveValue: _noneMedical,
+      options: [
+        for (final problem in options) (value: problem, label: problem),
+        (value: _noneMedical, label: 'None of these'),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    final next = [
+      for (final problem in picked)
+        if (problem.trim().isNotEmpty && problem != _noneMedical) problem,
+    ];
+    if (next.length == current.length && next.toSet().containsAll(current)) {
+      return;
+    }
+    await ref.read(final9PrefsProvider.notifier).patch(
+          prefs.copyWith(
+            medicalProblems: next,
+            medicalConsent: next.isEmpty,
+          ),
+        );
   }
 
   @override
@@ -2371,36 +2594,11 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final injury in injuryOptions)
-                          PocketChip(
-                            label: injury,
-                            showCheck: false,
-                            selected: prefs.injuries.contains(injury),
-                            onTap: () {
-                              final next = [...prefs.injuries]..remove('None');
-                              if (next.contains(injury)) {
-                                next.remove(injury);
-                              } else {
-                                next.add(injury);
-                              }
-                              ref
-                                  .read(final9PrefsProvider.notifier)
-                                  .patch(prefs.copyWith(injuries: next));
-                            },
-                          ),
-                        PocketChip(
-                          label: 'No injuries',
-                          showCheck: false,
-                          selected: injuriesNone,
-                          onTap: () => ref
-                              .read(final9PrefsProvider.notifier)
-                              .patch(prefs.copyWith(injuries: const ['None'])),
-                        ),
-                      ],
+                    PocketSelectField(
+                      value: injuriesNone
+                          ? 'No injuries'
+                          : _selectLabel(prefs.injuries, 'No injuries'),
+                      onTap: () => _pickInjuries(injuryOptions),
                     ),
                     const SizedBox(height: 16),
                     const Text(
@@ -2412,46 +2610,12 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
                       ),
                     ),
                     const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final problem in medicalOptions)
-                          PocketChip(
-                            label: problem,
-                            showCheck: false,
-                            selected: prefs.medicalProblems.contains(problem),
-                            onTap: () {
-                              final next = [...prefs.medicalProblems];
-                              if (next.contains(problem)) {
-                                next.remove(problem);
-                              } else {
-                                next.add(problem);
-                              }
-                              ref
-                                  .read(final9PrefsProvider.notifier)
-                                  .patch(
-                                    prefs.copyWith(
-                                      medicalProblems: next,
-                                      medicalConsent: next.isEmpty,
-                                    ),
-                                  );
-                            },
-                          ),
-                        PocketChip(
-                          label: 'None of these',
-                          showCheck: false,
-                          selected: prefs.medicalProblems.isEmpty,
-                          onTap: () => ref
-                              .read(final9PrefsProvider.notifier)
-                              .patch(
-                                prefs.copyWith(
-                                  medicalProblems: const [],
-                                  medicalConsent: true,
-                                ),
-                              ),
-                        ),
-                      ],
+                    PocketSelectField(
+                      value: _selectLabel(
+                        prefs.medicalProblems,
+                        'None of these',
+                      ),
+                      onTap: () => _pickMedical(medicalOptions),
                     ),
                     const SizedBox(height: 12),
                     const Text(

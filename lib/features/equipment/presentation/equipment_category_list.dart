@@ -148,6 +148,7 @@ class EquipmentListTile extends StatelessWidget {
     required this.onTap,
     this.locked = false,
     this.lockedLabel,
+    this.onImageTap,
   });
 
   final CatalogItem item;
@@ -155,10 +156,12 @@ class EquipmentListTile extends StatelessWidget {
   final VoidCallback onTap;
   final bool locked;
   final String? lockedLabel;
+  final VoidCallback? onImageTap;
 
   @override
   Widget build(BuildContext context) {
     final resolved = resolveEquipmentImage(item);
+    final thumb = _EquipmentThumb(networkUrl: resolved.networkUrl);
     return InkWell(
       onTap: locked ? null : onTap,
       child: Padding(
@@ -203,12 +206,93 @@ class EquipmentListTile extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            _EquipmentThumb(networkUrl: resolved.networkUrl),
+            if (onImageTap == null)
+              thumb
+            else
+              GestureDetector(
+                onTap: onImageTap,
+                child: thumb,
+              ),
           ],
         ),
       ),
     );
   }
+}
+
+Future<void> showEquipmentImagePopup(
+  BuildContext context,
+  CatalogItem item,
+) {
+  final resolved = resolveEquipmentImage(item);
+  final url = resolved.networkUrl;
+  return showDialog<void>(
+    context: context,
+    builder: (ctx) {
+      return Dialog(
+        backgroundColor: AppColors.card,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Align(
+                alignment: Alignment.topRight,
+                child: IconButton(
+                  tooltip: 'Close',
+                  onPressed: () => Navigator.pop(ctx),
+                  icon: const Icon(Icons.close, color: AppColors.navy),
+                ),
+              ),
+              SizedBox(
+                width: 220,
+                height: 220,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(16),
+                  child: ColoredBox(
+                    color: AppColors.canvasGrey,
+                    child: url != null && url.isNotEmpty
+                        ? PocketNetworkImage(
+                            url: url,
+                            size: 220,
+                            placeholder: const Center(
+                              child: Icon(
+                                Icons.fitness_center,
+                                color: AppColors.muted,
+                                size: 48,
+                              ),
+                            ),
+                          )
+                        : const Center(
+                            child: Icon(
+                              Icons.fitness_center,
+                              color: AppColors.muted,
+                              size: 48,
+                            ),
+                          ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text(
+                  item.name,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: AppColors.navy,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 18,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }
 
 /// Fixed 64×64 thumb from Nest `image_url`.

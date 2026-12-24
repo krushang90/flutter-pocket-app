@@ -414,24 +414,17 @@ class PocketMemberRepository {
     );
   }
 
-  /// Active / latest designed custom plan from Custom Setup.
-  /// Ignores canvas stubs that lack Nest-shaped `custom_days`.
+  /// Designed custom plan with `active == true`. No latest-row fallback.
   Future<Map<String, dynamic>?> _loadActiveCustomPlan() async {
     try {
       final res = await memberApi.fetchCustomPlans();
       final list = res['items'] ?? res['plans'];
       if (list is List) {
-        Map<String, dynamic>? active;
-        Map<String, dynamic>? latest;
         for (final item in list.whereType<Map>()) {
           final map = normalizeCustomPlanMap(item);
-          final days = map['custom_days'];
-          if (days is! List || days.isEmpty) continue;
-          latest = map;
-          if (map['active'] == true) active = map;
-        }
-        if (active != null || latest != null) {
-          return active ?? latest;
+          if (map['active'] == true && customPlanIsDesigned(map)) {
+            return map;
+          }
         }
       }
     } catch (_) {}
@@ -441,6 +434,27 @@ class PocketMemberRepository {
   /// Public read for Plan Setup / ready-screen gates.
   Future<Map<String, dynamic>?> loadActiveCustomPlan() =>
       _loadActiveCustomPlan();
+
+  /// Saved design for one Custom area (`full_body` / `upper_body` / `lower_body`).
+  Future<Map<String, dynamic>?> loadCustomPlanForArea(String area) async {
+    final wanted = area.trim().toLowerCase();
+    if (wanted.isEmpty) return null;
+    try {
+      final res = await memberApi.fetchCustomPlans();
+      final list = res['items'] ?? res['plans'];
+      if (list is List) {
+        for (final item in list.whereType<Map>()) {
+          final map = normalizeCustomPlanMap(item);
+          final rowArea =
+              '${map['custom_area'] ?? map['area'] ?? ''}'.trim().toLowerCase();
+          if (rowArea == wanted && customPlanIsDesigned(map)) {
+            return map;
+          }
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
 
   /// Persist Custom consent on Nest so generate can see `custom_consent`.
   Future<void> saveCustomConsent(Map<String, dynamic> plan) async {

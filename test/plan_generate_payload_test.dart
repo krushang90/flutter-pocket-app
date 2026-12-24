@@ -136,6 +136,10 @@ void main() {
     expect(muscleLabelToCode('Triceps'), 'triceps');
     expect(muscleLabelToCode('Forearms'), 'forearms');
     expect(customShouldersForbidden(['shoulders', 'back']), isTrue);
+    expect(customShouldersForbidden(['shoulders', 'biceps']), isTrue);
+    expect(customShouldersForbidden(['shoulders', 'arms']), isTrue);
+    expect(customShouldersForbidden(['shoulders', 'triceps']), isFalse);
+    expect(customShouldersForbidden(['shoulders', 'forearms']), isFalse);
     expect(customShouldersForbidden(['shoulders', 'abs']), isFalse);
     expect(
       normalizeCustomPlanMap({'consent': true})['custom_consent'],

@@ -37,6 +37,10 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   String _savedPlace = 'gym';
   String? _tabPath;
   var _handlingTabLeave = false;
+  Future<int>? _customSavedFuture;
+  var _customSavedCount = 0;
+  GoRouter? _router;
+  String? _routePath;
 
   @override
   void initState() {
@@ -91,6 +95,55 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
           '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
         );
       });
+    });
+    _refreshCustomSavedCount();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final router = GoRouter.of(context);
+    if (!identical(_router, router)) {
+      _router?.routerDelegate.removeListener(_onRouteChanged);
+      _router = router;
+      _router!.routerDelegate.addListener(_onRouteChanged);
+      _routePath = router.state.uri.path;
+    }
+  }
+
+  void _onRouteChanged() {
+    if (!mounted) return;
+    final path = _router?.state.uri.path;
+    if (path == '/app/plan-setup' && _routePath != '/app/plan-setup') {
+      _refreshCustomSavedCount();
+    }
+    _routePath = path;
+  }
+
+  Future<int> _countDesignedCustomPlans() async {
+    try {
+      final res = await ref
+          .read(pocketMemberRepositoryProvider)
+          .memberApi
+          .fetchCustomPlans();
+      final items = res['items'] ?? res['plans'];
+      if (items is! List) return 0;
+      var n = 0;
+      for (final item in items.whereType<Map>()) {
+        if (customPlanIsDesigned(normalizeCustomPlanMap(item))) n++;
+      }
+      return n;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  void _refreshCustomSavedCount() {
+    final future = _countDesignedCustomPlans();
+    _customSavedFuture = future;
+    future.then((n) {
+      if (!mounted) return;
+      setState(() => _customSavedCount = n);
     });
   }
 
@@ -256,6 +309,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
 
   @override
   void dispose() {
+    _router?.routerDelegate.removeListener(_onRouteChanged);
     _scroll.dispose();
     super.dispose();
   }
@@ -277,11 +331,10 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       ...prefs.medicalProblems.where((m) => m.trim().isNotEmpty),
     ];
     final medical = healthBits.isEmpty ? 'None of these' : healthBits.join(', ');
-    final nestEquipment = ref.watch(equipmentListProvider).value ?? const [];
     final draft = ref.watch(equipmentDraftProvider);
-    final ticked = draft.dirty
+    final ticked = draft.useSavedList || draft.dirty
         ? draft.selectedIds.length
-        : nestEquipment.where((row) => row['selected'] == true).length;
+        : 0;
     final place = draft.place ??
         normalizeTrainingPlace(
           '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
@@ -301,6 +354,11 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         }
         if (!leave) context.go('/app/plan-setup');
         _handlingTabLeave = false;
+      });
+    }
+    if (_tabPath != '/app/plan-setup' && tabPath == '/app/plan-setup') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _refreshCustomSavedCount();
       });
     }
     _tabPath = tabPath;
@@ -396,48 +454,15 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              key: ValueKey(place),
-              initialValue: place,
-              decoration: InputDecoration(
-                filled: true,
-                fillColor: AppColors.card,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.border),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.border),
-                ),
-              ),
-              items: const [
-                DropdownMenuItem(value: 'gym', child: Text('At a Gym')),
-                DropdownMenuItem(
-                  value: 'home',
-                  child: Text('Home with equipment'),
-                ),
-                DropdownMenuItem(value: 'none', child: Text('No equipment')),
-              ],
-              onChanged: (next) {
-                if (next == null) return;
-                _changeTrainingPlace(next);
-              },
+            PocketSelectField(
+              value: trainingPlaceLabel(place),
+              onTap: () => _pickTrainingPlace(place),
             ),
             const SizedBox(height: 8),
             _LinkRow(
               title: 'Equipment',
               value: '$ticked ticked ›',
               onTap: () => context.push('/app/equipment'),
-            ),
-            _LinkRow(
-              title: 'Select my gym',
-              value: 'Partner gym ›',
-              onTap: () => context.push('/app/partner-gym'),
             ),
             const SizedBox(height: 12),
             const _Section('GOAL'),
@@ -473,130 +498,86 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                     ],
                   );
                 }
-                return Row(
-                  children: [
-                    for (var i = 0; i < goals.length; i++) ...[
-                      if (i > 0) const SizedBox(width: 6),
-                      Expanded(
-                        child: PocketPill(
-                          label: goals[i].label,
-                          selected:
-                              goal == normalizeProfileGoal(goals[i].value),
-                          onTap: () => _setGoal(
-                            normalizeProfileGoal(goals[i].value),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ],
+                var goalLabel = goals.first.label;
+                for (final item in goals) {
+                  if (normalizeProfileGoal(item.value) == goal) {
+                    goalLabel = item.label;
+                    break;
+                  }
+                }
+                return PocketSelectField(
+                  value: goalLabel,
+                  onTap: () => _pickGoal(goals, goal),
                 );
               },
             ),
             const SizedBox(height: 14),
             const _Section('PLAN TYPE'),
-            Row(
-              children: [
-                Expanded(
-                  child: PocketPill(
-                    label: 'Guided Plan',
-                    selected: prefs.planType != 'custom',
-                    onTap: () => _switchToGuided(prefs.planType),
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: PocketPill(
-                    label: 'Custom Plan',
-                    selected: prefs.planType == 'custom',
-                    onTap: () async {
-                      if (prefs.planType != 'custom') {
-                        _lastGuidedType = prefs.planType;
-                      }
-                      await ref.read(final9PrefsProvider.notifier).patch(
-                            prefs.copyWith(planType: 'custom'),
-                          );
-                    },
-                  ),
-                ),
-              ],
+            PocketSelectField(
+              value: prefs.planType == 'custom' ? 'Custom Plan' : 'Guided Plan',
+              onTap: () => _pickPlanKind(prefs.planType),
             ),
-            const SizedBox(height: 8),
-            Builder(
-              builder: (context) {
-                final optionsAsync = ref.watch(catalogOptionsProvider);
-                final planTypes = (optionsAsync.value?.planTypes ?? const [])
-                    .where((p) => p.value != 'without_equipment')
-                    .toList();
-                if (optionsAsync.isLoading && planTypes.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                if (planTypes.isEmpty) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        optionsAsync.hasError
-                            ? memberFacingError(optionsAsync.error)
-                            : 'No plan types yet. Try again.',
-                        style: const TextStyle(
-                          color: AppColors.muted,
-                          height: 1.35,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      PocketGhostButton(
-                        label: 'Retry',
-                        onPressed: () => ref
-                            .read(catalogOptionsProvider.notifier)
-                            .refresh(),
-                      ),
-                    ],
-                  );
-                }
-                return Row(
-                  children: [
-                    for (final item in planTypes)
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: PocketPill(
-                            label: item.label,
-                            selected: prefs.planType == item.value,
-                            onTap: () => _setPlanType(item.value),
+            if (prefs.planType != 'custom') ...[
+              const SizedBox(height: 8),
+              Builder(
+                builder: (context) {
+                  final optionsAsync = ref.watch(catalogOptionsProvider);
+                  final planTypes = (optionsAsync.value?.planTypes ?? const [])
+                      .where((p) => p.value != 'without_equipment')
+                      .toList();
+                  if (optionsAsync.isLoading && planTypes.isEmpty) {
+                    return const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 12),
+                      child: Center(child: CircularProgressIndicator()),
+                    );
+                  }
+                  if (planTypes.isEmpty) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          optionsAsync.hasError
+                              ? memberFacingError(optionsAsync.error)
+                              : 'No plan types yet. Try again.',
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            height: 1.35,
                           ),
                         ),
-                      ),
-                  ],
-                );
-              },
-            ),
-            FutureBuilder<int>(
-              future: () async {
-                try {
-                  final res = await ref
-                      .read(pocketMemberRepositoryProvider)
-                      .memberApi
-                      .fetchCustomPlans();
-                  final items = res['items'] ?? res['plans'];
-                  if (items is! List) return 0;
-                  var n = 0;
-                  for (final item in items.whereType<Map>()) {
-                    if (item['custom_days'] is List) n++;
+                        const SizedBox(height: 8),
+                        PocketGhostButton(
+                          label: 'Retry',
+                          onPressed: () => ref
+                              .read(catalogOptionsProvider.notifier)
+                              .refresh(),
+                        ),
+                      ],
+                    );
                   }
-                  return n;
-                } catch (_) {
-                  return 0;
-                }
-              }(),
+                  final selectedType = planTypes.where(
+                    (item) => item.value == prefs.planType,
+                  );
+                  final typeLabel = selectedType.isEmpty
+                      ? planTypes.first.label
+                      : selectedType.first.label;
+                  return PocketSelectField(
+                    value: typeLabel,
+                    onTap: () => _pickPlanType(planTypes, prefs.planType),
+                  );
+                },
+              ),
+            ],
+            FutureBuilder<int>(
+              future: _customSavedFuture,
               builder: (context, snap) {
-                final n = snap.data ?? 0;
+                final n = snap.data ?? _customSavedCount;
                 return _LinkRow(
                   title: 'Your Custom plans',
                   value: n == 0 ? 'Design ›' : '$n saved ›',
-                  onTap: () => context.push('/app/custom-plans'),
+                  onTap: () async {
+                    await context.push('/app/custom-plans');
+                    if (mounted) _refreshCustomSavedCount();
+                  },
                 );
               },
             ),
@@ -763,6 +744,89 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       ),
     );
     return choice == true;
+  }
+
+  Future<void> _pickTrainingPlace(String current) async {
+    final picked = await showPocketSelectSheet(
+      context: context,
+      title: 'Where do you train?',
+      selected: current,
+      options: const [
+        (value: 'gym', label: 'At a Gym'),
+        (value: 'home', label: 'Home with equipment'),
+        (value: 'none', label: 'No equipment'),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    await _changeTrainingPlace(picked);
+  }
+
+  Future<void> _pickGoal(
+    List<({String value, String label})> goals,
+    String current,
+  ) async {
+    final picked = await showPocketSelectSheet(
+      context: context,
+      title: 'Goal',
+      selected: current,
+      options: [
+        for (final item in goals)
+          (value: normalizeProfileGoal(item.value), label: item.label),
+      ],
+    );
+    if (picked == null || picked == current || !mounted) return;
+    await _setGoal(picked);
+  }
+
+  Future<void> _pickPlanKind(String planType) async {
+    final current = planType == 'custom' ? 'custom' : 'guided';
+    final picked = await showPocketSelectSheet(
+      context: context,
+      title: 'Plan type',
+      selected: current,
+      options: const [
+        (value: 'guided', label: 'Guided Plan'),
+        (value: 'custom', label: 'Custom Plan'),
+      ],
+    );
+    if (picked == null || picked == current || !mounted) return;
+    if (picked == 'guided') {
+      await _switchToGuided(planType);
+      return;
+    }
+    if (planType != 'custom') {
+      _lastGuidedType = planType;
+    }
+    await ref.read(final9PrefsProvider.notifier).patch(
+          ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
+        );
+    if (!mounted) return;
+    final designed = await _countDesignedCustomPlans();
+    if (!mounted) return;
+    if (designed > 0) {
+      await context.push('/app/custom-plans');
+    } else {
+      await context.push(
+        '/app/custom-setup?blank=1&name=${Uri.encodeComponent('Full Body')}',
+      );
+    }
+    if (mounted) _refreshCustomSavedCount();
+  }
+
+  Future<void> _pickPlanType(
+    List<({String value, String label})> planTypes,
+    String current,
+  ) async {
+    final picked = await showPocketSelectSheet(
+      context: context,
+      title: 'Plan type',
+      selected: current,
+      options: [
+        for (final item in planTypes) (value: item.value, label: item.label),
+      ],
+    );
+    if (picked == null || picked == current || !mounted) return;
+    await _setPlanType(picked);
   }
 
   Future<void> _setGoal(String code) async {
@@ -1112,33 +1176,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
 
     if (prefs.planType == 'custom') {
       final custom = customPlan;
-      if (!customPlanIsDesigned(custom)) {
-        if (!context.mounted) return;
-        final goDesign = await showCanvasSheet<bool>(
-          context: context,
-          child: CanvasSheetBody(
-            title: 'Design your Custom Plan',
-            children: [
-              const Text(
-                'Custom Plan needs 3–7 workout days with muscle picks before generate.',
-                style: TextStyle(color: AppColors.muted, height: 1.35),
-              ),
-              const SizedBox(height: 14),
-              PocketPrimaryButton(
-                label: 'Custom Setup',
-                onPressed: () => Navigator.pop(context, true),
-              ),
-              const SizedBox(height: 8),
-              PocketGhostButton(
-                label: 'Cancel',
-                onPressed: () => Navigator.pop(context, false),
-              ),
-            ],
-          ),
-        );
-        if (goDesign == true && context.mounted) {
-          context.push('/app/custom-setup');
-        }
+      if (!customPlanIsDesigned(custom) || custom?['active'] != true) {
+        if (context.mounted) context.push('/app/custom-plans');
         return;
       }
       if (!customPlanIsGenerateReady(custom)) {

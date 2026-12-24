@@ -682,7 +682,7 @@ class PocketChip extends StatelessWidget {
                     height: 48,
                     width: double.infinity,
                     fit: BoxFit.cover,
-                    errorBuilder: (_, __, ___) => const SizedBox(height: 0),
+                    errorBuilder: (_, _, _) => const SizedBox(height: 0),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -797,6 +797,243 @@ class PocketPill extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+class PocketSelectField extends StatelessWidget {
+  const PocketSelectField({
+    super.key,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: AppColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  value,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: AppColors.navy,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                  ),
+                ),
+              ),
+              const Icon(
+                Icons.keyboard_arrow_down,
+                color: AppColors.navy,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<String?> showPocketSelectSheet({
+  required BuildContext context,
+  required String title,
+  required List<({String value, String label})> options,
+  required String selected,
+}) {
+  return showCanvasSheet<String>(
+    context: context,
+    child: CanvasSheetBody(
+      title: title,
+      children: [
+        for (final option in options) ...[
+          Material(
+            color: option.value == selected ? AppColors.peach : AppColors.card,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(
+                color: option.value == selected
+                    ? AppColors.orange
+                    : AppColors.border,
+              ),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => Navigator.pop(context, option.value),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 14,
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        option.label,
+                        style: TextStyle(
+                          color: option.value == selected
+                              ? AppColors.orangeDeep
+                              : AppColors.navy,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    if (option.value == selected)
+                      const Icon(
+                        Icons.check,
+                        color: AppColors.orange,
+                        size: 20,
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
+    ),
+  );
+}
+
+Future<List<String>?> showPocketMultiSelectSheet({
+  required BuildContext context,
+  required String title,
+  required List<({String value, String label})> options,
+  required List<String> selected,
+  String? exclusiveValue,
+}) {
+  return showCanvasSheet<List<String>>(
+    context: context,
+    child: _PocketMultiSelectSheet(
+      title: title,
+      options: options,
+      selected: selected,
+      exclusiveValue: exclusiveValue,
+    ),
+  );
+}
+
+class _PocketMultiSelectSheet extends StatefulWidget {
+  const _PocketMultiSelectSheet({
+    required this.title,
+    required this.options,
+    required this.selected,
+    this.exclusiveValue,
+  });
+
+  final String title;
+  final List<({String value, String label})> options;
+  final List<String> selected;
+  final String? exclusiveValue;
+
+  @override
+  State<_PocketMultiSelectSheet> createState() => _PocketMultiSelectSheetState();
+}
+
+class _PocketMultiSelectSheetState extends State<_PocketMultiSelectSheet> {
+  late final Set<String> _selected = {...widget.selected};
+
+  void _toggle(String value) {
+    setState(() {
+      final exclusive = widget.exclusiveValue;
+      if (exclusive != null && value == exclusive) {
+        _selected
+          ..clear()
+          ..add(exclusive);
+        return;
+      }
+      if (exclusive != null) _selected.remove(exclusive);
+      if (_selected.contains(value)) {
+        _selected.remove(value);
+      } else {
+        _selected.add(value);
+      }
+      if (_selected.isEmpty && exclusive != null) {
+        _selected.add(exclusive);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.55;
+    return CanvasSheetBody(
+      title: widget.title,
+      children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxHeight),
+          child: ListView.separated(
+            shrinkWrap: true,
+            itemCount: widget.options.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, index) {
+              final option = widget.options[index];
+              final selected = _selected.contains(option.value);
+              return Material(
+                color: selected ? AppColors.peach : AppColors.card,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(
+                    color: selected ? AppColors.orange : AppColors.border,
+                  ),
+                ),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => _toggle(option.value),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 14,
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            option.label,
+                            style: TextStyle(
+                              color: selected
+                                  ? AppColors.orangeDeep
+                                  : AppColors.navy,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        if (selected)
+                          const Icon(
+                            Icons.check,
+                            color: AppColors.orange,
+                            size: 20,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        PocketPrimaryButton(
+          label: 'Done',
+          onPressed: () => Navigator.pop(context, _selected.toList()),
+        ),
+      ],
     );
   }
 }

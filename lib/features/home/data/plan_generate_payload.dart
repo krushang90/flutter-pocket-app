@@ -61,7 +61,19 @@ Map<String, dynamic> buildPlanGeneratePayload({
   if (nestType == 'custom' && customPlan != null) {
     final days = customPlan['custom_days'];
     if (days is List && days.isNotEmpty) {
-      body['custom_days'] = days;
+      body['custom_days'] = [
+        for (final day in days)
+          if (day is Map)
+            {
+              ...Map<String, dynamic>.from(day),
+              'muscle_codes': [
+                for (final code in (day['muscle_codes'] as List? ?? const []))
+                  canonicalCustomMuscleCode('$code'),
+              ].where((code) => code.isNotEmpty).toList(),
+            }
+          else
+            day,
+      ];
     }
     final area =
         '${customPlan['custom_area'] ?? customPlan['area'] ?? 'full_body'}'
@@ -195,10 +207,19 @@ List<String> customMuscleLabelsForArea(String area) {
 
 const _kBackFamily = {'back', 'lats', 'traps_neck', 'lower_back'};
 const _kArmFamily = {'arms', 'biceps', 'triceps', 'forearms'};
+const _kShouldersBlocked = {
+  'back',
+  'lats',
+  'traps_neck',
+  'lower_back',
+  'biceps',
+  'arms',
+};
 
-/// Map Custom Setup UI labels → Nest muscle_codes.
-String muscleLabelToCode(String label) {
-  switch (label.trim().toLowerCase()) {
+/// Catalog labels and stored pick codes → Nest generator muscle_codes.
+String canonicalCustomMuscleCode(String raw) {
+  final key = raw.trim().toLowerCase().replaceAll('&', 'and');
+  switch (key) {
     case 'chest':
       return 'chest';
     case 'back':
@@ -215,10 +236,20 @@ String muscleLabelToCode(String label) {
       return 'hamstrings';
     case 'calves':
       return 'calves';
+    case 'adductors':
+      return 'adductors';
+    case 'abductors':
+      return 'abductors';
     case 'abs':
       return 'abs';
     case 'obliques':
       return 'obliques';
+    case 'abs (rectus abdominis)':
+    case 'abs_(rectus_abdominis)':
+    case 'abs_rectus_abdominis':
+    case 'rectus_abdominis':
+    case 'abs_rectus':
+      return 'abs_rectus';
     case 'biceps':
       return 'biceps';
     case 'triceps':
@@ -230,17 +261,23 @@ String muscleLabelToCode(String label) {
     case 'lats':
       return 'lats';
     case 'traps neck':
-    case 'traps & neck':
+    case 'traps and neck':
+    case 'traps_and_neck':
+    case 'traps_neck':
       return 'traps_neck';
     case 'lower back':
+    case 'lower_back':
       return 'lower_back';
     default:
-      return label.trim().toLowerCase().replaceAll(' ', '_');
+      return key.replaceAll(' ', '_');
   }
 }
 
+/// Map Custom Setup UI labels → Nest muscle_codes.
+String muscleLabelToCode(String label) => canonicalCustomMuscleCode(label);
+
 String muscleCodeToLabel(String code) {
-  switch (code.trim().toLowerCase()) {
+  switch (canonicalCustomMuscleCode(code)) {
     case 'chest':
       return 'Chest';
     case 'back':
@@ -251,6 +288,8 @@ String muscleCodeToLabel(String code) {
       return 'Legs';
     case 'abs':
       return 'Abs';
+    case 'abs_rectus':
+      return 'Abs (Rectus Abdominis)';
     case 'biceps':
       return 'Biceps';
     case 'triceps':
@@ -262,7 +301,7 @@ String muscleCodeToLabel(String code) {
     case 'lats':
       return 'Lats';
     case 'traps_neck':
-      return 'Traps Neck';
+      return 'Traps & Neck';
     case 'lower_back':
       return 'Lower Back';
     case 'glutes':
@@ -280,25 +319,29 @@ String muscleCodeToLabel(String code) {
     case 'obliques':
       return 'Obliques';
     default:
-      if (code.isEmpty) return 'Abs';
-      return '${code[0].toUpperCase()}${code.substring(1)}';
+      if (code.trim().isEmpty) return 'Abs';
+      final label = canonicalCustomMuscleCode(code).replaceAll('_', ' ');
+      return '${label[0].toUpperCase()}${label.substring(1)}';
   }
 }
 
 bool customShouldersForbidden(Iterable<String> codes) {
-  final set = {for (final c in codes) c.trim().toLowerCase()};
+  final set = {for (final c in codes) canonicalCustomMuscleCode(c)};
   if (!set.contains('shoulders')) return false;
-  return set.any((c) => _kBackFamily.contains(c) || _kArmFamily.contains(c));
+  return set.any(_kShouldersBlocked.contains);
 }
 
 bool customPickConflictsShoulders(String code, Iterable<String> current) {
-  final next = [...current.map((c) => c.trim().toLowerCase()), code.trim().toLowerCase()];
+  final next = [
+    ...current.map(canonicalCustomMuscleCode),
+    canonicalCustomMuscleCode(code),
+  ];
   return customShouldersForbidden(next);
 }
 
 /// Same adjacency key Nest uses for "no muscle on two days in a row".
 String customAdjacentFamilyKey(String code) {
-  final c = code.trim().toLowerCase();
+  final c = canonicalCustomMuscleCode(code);
   if (_kBackFamily.contains(c)) return c == 'back' ? 'back' : c;
   if (_kArmFamily.contains(c)) return c == 'arms' ? 'arms' : c;
   return c;
@@ -348,12 +391,16 @@ String? validateCustomDaysBeforeSave({
   final goal = goalLabel.toLowerCase().contains('fat') ? 'fat_loss' : 'stay_fit';
   final limit = goal == 'fat_loss' ? 2 : 3;
   final byDay = <int, List<String>>{};
+  final seenDays = <int>{};
   for (final day in customDays) {
     final dayNo = (day['day_no'] as num?)?.toInt() ?? 0;
+    if (!seenDays.add(dayNo)) {
+      return 'Custom Day $dayNo is listed twice.';
+    }
     final raw = day['muscle_codes'];
     final codes = raw is List
         ? [
-            for (final c in raw) '${c ?? ''}'.trim().toLowerCase(),
+            for (final c in raw) canonicalCustomMuscleCode('${c ?? ''}'),
           ].where((c) => c.isNotEmpty).toList()
         : <String>[];
     if (codes.isEmpty) {
@@ -404,7 +451,7 @@ String? validateCustomDaysBeforeSave({
 }
 
 bool customPickInArea(String code, String area) {
-  final c = code.trim().toLowerCase();
+  final c = canonicalCustomMuscleCode(code);
   if (area == 'full_body') return true;
   const upper = {
     'shoulders',
@@ -439,6 +486,22 @@ Map<String, dynamic> normalizeCustomPlanMap(Map raw) {
   final map = Map<String, dynamic>.from(raw);
   if (map['custom_consent'] != true && map['consent'] == true) {
     map['custom_consent'] = true;
+  }
+  final days = map['custom_days'];
+  if (days is List) {
+    map['custom_days'] = [
+      for (final day in days)
+        if (day is Map)
+          {
+            ...Map<String, dynamic>.from(day),
+            'muscle_codes': [
+              for (final code in (day['muscle_codes'] as List? ?? const []))
+                canonicalCustomMuscleCode('$code'),
+            ].where((code) => code.isNotEmpty).toList(),
+          }
+        else
+          day,
+    ];
   }
   return map;
 }
