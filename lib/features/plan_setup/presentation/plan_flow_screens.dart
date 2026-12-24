@@ -3120,13 +3120,14 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
                   ref.read(catalogOptionsProvider).value?.durationMinima ??
                   const {},
             );
-      var sessionMinutes = prefs.sessionMinutes;
+      var livePrefs = prefs;
+      var sessionMinutes = livePrefs.sessionMinutes;
       if (sessionMinutes < minDuration) {
         final minima =
             ref.read(catalogOptionsProvider).value?.durationMinima ?? const {};
         final bumped = snapPlanSetupDuration(
           sessionMinutes,
-          goal: prefs.goal,
+          goal: livePrefs.goal,
           experience: experience,
           trainPlace: place,
           hasStrengthEquipment: hasStrength,
@@ -3140,12 +3141,11 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
           );
         }
         sessionMinutes = bumped;
-        await ref
-            .read(final9PrefsProvider.notifier)
-            .patch(prefs.copyWith(sessionMinutes: bumped));
+        livePrefs = livePrefs.copyWith(sessionMinutes: bumped);
+        await ref.read(final9PrefsProvider.notifier).patch(livePrefs);
       }
 
-      if (prefs.planType == 'custom') {
+      if (livePrefs.planType == 'custom') {
         if (!customPlanIsDesigned(custom)) {
           if (mounted) {
             setState(() {
@@ -3166,11 +3166,11 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
       }
 
       await repo.syncPlanPrefsToNest(
-        prefs: prefs,
+        prefs: livePrefs,
         equipmentItemIds: place == 'none' ? const <String>[] : liveIds,
       );
       final body = await repo.buildGeneratePayloadFromServer(
-        prefs: prefs,
+        prefs: livePrefs,
         profile: profile,
         runtime: dash?.runtime,
         customPlan: custom,

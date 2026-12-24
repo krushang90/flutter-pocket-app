@@ -432,6 +432,21 @@ String planGenerateMemberError(
     key = 'plan.error.injury_pool';
   } else if (lower.contains('consent tick') || lower.contains('custom plan requires')) {
     return 'Custom Plan needs your consent. Open Plan Setup → your Custom plan → tick Replace consent, then generate again.';
+  } else if (lower.contains('longer than 90%') ||
+      lower.contains('packs too few')) {
+    return 'This session time cannot fit the plan. Choose a longer duration and try again.';
+  } else if (lower.contains('does not cover') ||
+      (lower.contains('missing') && lower.contains('equipment and core'))) {
+    return 'The plan could not cover every muscle for that day. Check My Equipment and try again.';
+  } else if (lower.contains('not listed for day') ||
+      lower.contains('targets a muscle')) {
+    return 'The plan picked an exercise for the wrong muscle. Try generating again.';
+  } else if (lower.contains('same cardio') ||
+      lower.contains('different cardio') ||
+      lower.contains('treadmill cannot')) {
+    return 'Cardio could not be placed for the week. Check your cardio equipment and try again.';
+  } else if (lower.contains('60% new')) {
+    return 'A new plan needs more unused exercises. Try generating again.';
   }
   if (key != null) {
     final mapped = contentCopy(content, key, '');
