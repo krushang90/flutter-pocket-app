@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-25 — Keep old restore, Pause label, QA finders
+- **What:** Custom Keep old now drops the unsaved draft and reloads the saved picks. Workout Pause is labeled for accessibility. The emulator QA script opens Custom Upper/Lower cards and starts the session before Skip, Swap, set log, and Pause.
+- **Why:** The 25 Dec walk reported 9 FAILs from leftover Custom edits and workout finders that treated the day list as a live session.
+- **Risk:** medium — beige Nest deploy, APK `0.1.14+15`, and the final Pass 1–7 walk still have to finish this round. Jump Rope and Wall Ball still have no equipment photo in DB.
+
+## 2026-12-25 — Client QA Plan Setup, Rule 18, Section 4, injuries, photos
+- **What:** Guided Plan no longer lists Custom. Fat Loss and no-equipment Guided offer Full Body only. Gym ↔ Home ↔ No equipment keeps each place list; Pull Up Bar and Olympic Plate stay locked as Gym fixed. Workout Add/Remove set follows Rule 18. Workout tab order follows Section 4 vs equipped plans. Injury generate checks the rebuilt Full Body plan after the Rule 7 fallback. Equipment rows show catalog photos when `image_url` exists.
+- **Why:** Client QA found Plan Setup, Workout, injury generate, and Rule 23 photo-display gaps against the 37-page goal-wise PDF and Screen Flow.
+- **Risk:** medium — UI walks were skipped (emulator not run). Nest Rule 18 / injury-check / catalog photo URL edits need a later beige deploy. Jump Rope and Wall Ball still have no equipment photo in DB.
+
+## 2026-12-25 — 0.1.13 fast QA; emulator Pass 1–7 skipped
+- **What:** Shipped member APK `0.1.13+14` (`f5d9ebb`) against Nest `dbce69f` on beige. Fast checks passed: `py_compile` on `scripts/emulator_deep_qa.py`, Nest `npm run build`, `plan-generate-matrix.cjs` 21/21, `pro-listed-combos.cjs` 4/4, and `flutter analyze` on the 0.1.13 Dart files. Demo was restored through the backend API to Stay Fit / Guided / Full Body. Report: `docs/qa/emulator-deep-qa-2026-12-25.md`.
+- **Why:** Close the remaining checklist with fast automated proof after the live emulator walk was skipped for time.
+- **Risk:** medium — Pass 1–7 emulator walk is **SKIPPED (not run)** and is not a live close. The 2026-12-23 leftover report is still 17 PASS / 38 FAIL.
+
 ## 2026-12-23 — Member plan/session wiring; live emulator QA still open
 - **What:** Flutter now records Rule 17 check-in answers, shows the miss-day prompt on Home and Workout, offers Rule 15 swap after 3 skips, and keeps Custom Design/Save/Delete/Edit helpers plus generate busy states. Nest check-in, ordered due day, stale-session close, 3-skip swap, hold seconds, and Custom cardio gaps are in the backend. `scripts/emulator_deep_qa.py` walks Custom Full/Upper/Lower Design (`blank=1`) through Use. Live Pass 1–7 is still open. The leftover evening report `docs/qa/emulator-deep-qa-2026-12-23.md` is 17 PASS / 38 FAIL, not a close.
 - **Why:** Finish the remaining code, script, and docs work without another emulator walk.

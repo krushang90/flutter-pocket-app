@@ -217,9 +217,14 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         useSaved = use == true;
       }
     }
+    final startFreshIds = next == 'gym'
+        ? EquipmentCatalogRegistry.gymFixedIds.toList()
+        : const <String>[];
     ref.read(equipmentDraftProvider.notifier).setDraft(
           place: next,
-          selectedIds: useSaved ? saved : const <String>[],
+          selectedIds: useSaved
+              ? withGymFixedIds(saved, placeIsGym: next == 'gym')
+              : startFreshIds,
           useSavedList: useSaved,
         );
   }
@@ -290,8 +295,14 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       );
       if (save != true) return false;
     }
+    final selectedIds = place == 'none'
+        ? const <String>[]
+        : withGymFixedIds(
+            draft.selectedIds,
+            placeIsGym: place == 'gym',
+          );
     final rows = selectionToEquipmentRows(
-      draft.selectedIds,
+      selectedIds,
       placeIsGym: place == 'gym',
     );
     await ref.read(pocketMemberRepositoryProvider).updateProfile({
@@ -301,6 +312,19 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
           rows.map((r) => r.toApiJson()).toList(),
           place: place,
         );
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    if (prefs.planType != 'custom') {
+      final hasStrength =
+          place != 'none' && equipmentListHasStrength(selectedIds);
+      final nextType = !hasStrength
+          ? 'without_equipment'
+          : (prefs.planType == 'without_equipment' ? 'full_body' : prefs.planType);
+      if (nextType != prefs.planType) {
+        await ref.read(final9PrefsProvider.notifier).patch(
+              prefs.copyWith(planType: nextType),
+            );
+      }
+    }
     ref.read(equipmentDraftProvider.notifier).clear();
     _savedPlace = place;
     await ref.read(memberDashboardProvider.notifier).refresh();
@@ -332,9 +356,22 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     ];
     final medical = healthBits.isEmpty ? 'None of these' : healthBits.join(', ');
     final draft = ref.watch(equipmentDraftProvider);
-    final ticked = draft.useSavedList || draft.dirty
-        ? draft.selectedIds.length
-        : 0;
+    final liveSelectedIds = [
+      for (final row in ref.watch(equipmentListProvider).value ?? const [])
+        if (row['selected'] == true)
+          '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+    ].where((id) => id.trim().isNotEmpty).toList();
+    final tickedIds = draft.useSavedList || draft.dirty
+        ? draft.selectedIds
+        : liveSelectedIds;
+    final tickedPlace = draft.place ??
+        normalizeTrainingPlace(
+          '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
+        );
+    final ticked = withGymFixedIds(
+      tickedIds,
+      placeIsGym: tickedPlace == 'gym',
+    ).length;
     final place = draft.place ??
         normalizeTrainingPlace(
           '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
@@ -522,8 +559,27 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
               Builder(
                 builder: (context) {
                   final optionsAsync = ref.watch(catalogOptionsProvider);
+                  final liveIds = [
+                    for (final row
+                        in ref.watch(equipmentListProvider).value ?? const [])
+                      if (row['selected'] == true)
+                        '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+                  ];
+                  final noStrength = place == 'none' ||
+                      !equipmentListHasStrength(
+                        draft.dirty ? draft.selectedIds : liveIds,
+                      );
                   final planTypes = (optionsAsync.value?.planTypes ?? const [])
-                      .where((p) => p.value != 'without_equipment')
+                      .where((p) {
+                        if (p.value == 'without_equipment' ||
+                            p.value == 'custom') {
+                          return false;
+                        }
+                        if (goal == 'fat_loss' || noStrength) {
+                          return p.value == 'full_body';
+                        }
+                        return true;
+                      })
                       .toList();
                   if (optionsAsync.isLoading && planTypes.isEmpty) {
                     return const Padding(

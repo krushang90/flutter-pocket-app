@@ -34,7 +34,16 @@ Map<String, dynamic> buildPlanGeneratePayload({
       p['plan_type'] ??
       'full_body';
 
-  final nestType = coerceNestPlanType('$planTypeRaw');
+  var nestType = coerceNestPlanType('$planTypeRaw');
+  final place = '${p['training_place'] ?? p['train_place'] ?? p['trainPlace'] ?? ''}'
+      .trim()
+      .toLowerCase();
+  if (nestType != 'custom' &&
+      (place == 'none' ||
+          place == 'without_equipment' ||
+          place == 'no_equipment')) {
+    nestType = 'without_equipment';
+  }
   final body = <String, dynamic>{
     'goal': rawGoal.isEmpty ? 'stay_fit' : rawGoal,
     'plan_type': nestType,

@@ -119,6 +119,17 @@ bool _isPro(Map<String, dynamic>? exercise) {
   return cat.contains('mobility') || cat.contains('pro') || title.contains('stretch');
 }
 
+Future<void> _changeSetCount(
+  BuildContext context,
+  WidgetRef ref, {
+  required bool add,
+}) async {
+  final notifier = ref.read(workoutSessionProvider.notifier);
+  final message = add ? await notifier.addSet() : await notifier.removeSet();
+  if (message == null || !context.mounted) return;
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+}
+
 bool _isFloorLocked(Map<String, dynamic>? exercise) {
   if (exercise == null) return false;
   final cat =
@@ -746,18 +757,22 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                       ),
                     ),
                   ),
-                  InkWell(
-                    onTap: () => context.push('/app/workout-paused'),
-                    customBorder: const CircleBorder(),
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.border),
+                  Semantics(
+                    button: true,
+                    label: 'Pause',
+                    child: InkWell(
+                      onTap: () => context.push('/app/workout-paused'),
+                      customBorder: const CircleBorder(),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: AppColors.card,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: const Icon(Icons.pause, color: AppColors.navy, size: 18),
                       ),
-                      child: const Icon(Icons.pause, color: AppColors.navy, size: 18),
                     ),
                   ),
                 ],
@@ -881,28 +896,29 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                   ),
                   for (var i = 0; i < sets.length; i++) _setRow(i, sets[i]),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: PocketGhostButton(
-                          label: '− Remove set',
-                          onPressed: () => ref.read(workoutSessionProvider.notifier).removeSet(),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => ref.read(workoutSessionProvider.notifier).addSet(),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.orange,
-                            backgroundColor: AppColors.peach,
-                            side: const BorderSide(color: AppColors.orange),
+                  if (!_isFloor(exercise) && !_isPro(exercise))
+                    Row(
+                      children: [
+                        Expanded(
+                          child: PocketGhostButton(
+                            label: '− Remove set',
+                            onPressed: () => _changeSetCount(context, ref, add: false),
                           ),
-                          child: const Text('+ Add set', style: TextStyle(fontWeight: FontWeight.w800)),
                         ),
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => _changeSetCount(context, ref, add: true),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.orange,
+                              backgroundColor: AppColors.peach,
+                              side: const BorderSide(color: AppColors.orange),
+                            ),
+                            child: const Text('+ Add set', style: TextStyle(fontWeight: FontWeight.w800)),
+                          ),
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 8),
                   const Text(
                     'At least 1 set, no upper limit. Extra sets use your spare 10% time; fewer sets still count as done.',
@@ -1248,18 +1264,22 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                       ),
                     ),
                   ),
-                  InkWell(
-                    onTap: () => context.push('/app/workout-paused'),
-                    customBorder: const CircleBorder(),
-                    child: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.border),
+                  Semantics(
+                    button: true,
+                    label: 'Pause',
+                    child: InkWell(
+                      onTap: () => context.push('/app/workout-paused'),
+                      customBorder: const CircleBorder(),
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: AppColors.card,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: const Icon(Icons.pause, color: AppColors.navy, size: 18),
                       ),
-                      child: const Icon(Icons.pause, color: AppColors.navy, size: 18),
                     ),
                   ),
                 ],
@@ -1477,31 +1497,32 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                       ),
                     ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: PocketGhostButton(
-                          label: '− Remove set',
-                          onPressed: () => ref.read(workoutSessionProvider.notifier).removeSet(),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => ref.read(workoutSessionProvider.notifier).addSet(),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.orange,
-                            backgroundColor: AppColors.peach,
-                            side: const BorderSide(color: AppColors.orange),
-                          ),
-                          child: Text(
-                            '+ Add set (${holds.last} s)',
-                            style: const TextStyle(fontWeight: FontWeight.w800),
+                  if (!_isFloor(exercise) && !_isPro(exercise))
+                    Row(
+                      children: [
+                        Expanded(
+                          child: PocketGhostButton(
+                            label: '− Remove set',
+                            onPressed: () => _changeSetCount(context, ref, add: false),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => _changeSetCount(context, ref, add: true),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: AppColors.orange,
+                              backgroundColor: AppColors.peach,
+                              side: const BorderSide(color: AppColors.orange),
+                            ),
+                            child: Text(
+                              '+ Add set (${holds.last} s)',
+                              style: const TextStyle(fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   const SizedBox(height: 8),
                   const Text(
                     "Stopped early? Enter the seconds you held; it still counts as done. An added set lasts as long as your level's last set and takes the next side.",

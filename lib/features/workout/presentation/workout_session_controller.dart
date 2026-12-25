@@ -393,7 +393,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     var changed = 0;
     for (final id in session.exerciseIds) {
       final ex = session.exercisesById[id];
-      if (_isCardioOrPro(ex)) continue;
+      if (!_isAdjustableSets(ex)) continue;
       final st = session.byExerciseId[id];
       if (st != null && st.sets.length != st.originalSetCount) changed++;
     }
@@ -404,50 +404,65 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     final session = state.session;
     if (session == null) return 0;
     return session.exerciseIds.where((id) {
-      return !_isCardioOrPro(session.exercisesById[id]);
+      return _isAdjustableSets(session.exercisesById[id]);
     }).length;
   }
 
-  Future<bool> addSet() async {
+  int setAdjustCap() {
+    final n = strengthCount();
+    if (n <= 0) return 1;
+    final half = (n / 2).floor();
+    return half < 1 ? 1 : half;
+  }
+
+  Future<String?> addSet() async {
     final session = state.session;
     final id = session?.currentId;
-    if (session == null || id == null) return false;
+    if (session == null || id == null) return 'No exercise is open.';
+    final ex = session.exercisesById[id];
+    if (_isLockedSetBlock(ex)) {
+      return 'Pro Workout and Floor Work sets cannot be changed.';
+    }
     final st = session.byExerciseId[id];
-    if (st == null) return false;
+    if (st == null) return 'No exercise is open.';
     final alreadyChanged = st.sets.length != st.originalSetCount;
-    if (!alreadyChanged &&
-        setChangeCount() >= (strengthCount() / 2).floor() &&
-        strengthCount() > 0) {
-      return false;
+    if (!alreadyChanged && setChangeCount() >= setAdjustCap()) {
+      return 'Set-adjust limit reached for today (${setAdjustCap()})';
     }
     st.sets.add(SetLog(reps: st.targetReps));
     await _persist(session);
     state = state.copyWith(session: session);
-    return true;
+    return null;
   }
 
-  Future<bool> removeSet() async {
+  Future<String?> removeSet() async {
     final session = state.session;
     final id = session?.currentId;
-    if (session == null || id == null) return false;
+    if (session == null || id == null) return 'No exercise is open.';
+    final ex = session.exercisesById[id];
+    if (_isLockedSetBlock(ex)) {
+      return 'Pro Workout and Floor Work sets cannot be changed.';
+    }
     final st = session.byExerciseId[id];
-    if (st == null || st.sets.length <= 1) return false;
-    if (st.sets.last.status == SetStatus.done) return false;
+    if (st == null) return 'No exercise is open.';
+    if (st.sets.length <= 1) return 'At least 1 set.';
+    if (st.sets.last.status == SetStatus.done) {
+      return 'Undo the last logged set before removing it.';
+    }
     final alreadyChanged = st.sets.length != st.originalSetCount;
-    if (!alreadyChanged &&
-        setChangeCount() >= (strengthCount() / 2).floor() &&
-        strengthCount() > 0) {
-      return false;
+    if (!alreadyChanged && setChangeCount() >= setAdjustCap()) {
+      return 'Set-adjust limit reached for today (${setAdjustCap()})';
     }
     st.sets.removeLast();
     await _persist(session);
     state = state.copyWith(session: session);
-    return true;
+    return null;
   }
 
   static bool _isCardioOrPro(Map<String, dynamic>? ex) {
     if (ex == null) return false;
-    final cat = '${ex['category'] ?? ex['block'] ?? ''}'.toLowerCase();
+    final cat = '${ex['category'] ?? ex['block'] ?? ex['plan_block'] ?? ''}'
+        .toLowerCase();
     final title = '${ex['name'] ?? ex['title'] ?? ''}'.toLowerCase();
     return cat.contains('cardio') ||
         cat.contains('mobility') ||
@@ -455,6 +470,23 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
         title.contains('treadmill') ||
         title.contains('stretch');
   }
+
+  static bool _isFloorBlock(Map<String, dynamic>? ex) {
+    if (ex == null) return false;
+    final cat = '${ex['category'] ?? ex['block'] ?? ex['plan_block'] ?? ''}'
+        .toLowerCase();
+    if (cat.contains('floor')) return true;
+    final title = '${ex['name'] ?? ex['title'] ?? ''}'.toLowerCase();
+    return title.contains('skater') ||
+        title.contains('mountain climber') ||
+        title.contains('jumping jack');
+  }
+
+  static bool _isLockedSetBlock(Map<String, dynamic>? ex) =>
+      _isCardioOrPro(ex) || _isFloorBlock(ex);
+
+  static bool _isAdjustableSets(Map<String, dynamic>? ex) =>
+      !_isLockedSetBlock(ex);
 
   Future<bool> completeCurrentExercise() async {
     final session = state.session;

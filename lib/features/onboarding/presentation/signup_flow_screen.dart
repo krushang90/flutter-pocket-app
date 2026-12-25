@@ -552,7 +552,7 @@ class _StepBody extends ConsumerWidget {
               if (none) {
                 return code == 'full_body' || code == 'without_equipment';
               }
-              return code != 'without_equipment';
+              return code != 'without_equipment' && code != 'custom';
             })
             .toList();
         return Column(

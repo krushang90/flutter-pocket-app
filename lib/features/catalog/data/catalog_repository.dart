@@ -137,7 +137,7 @@ class CatalogRepository {
     final map = nested is Map ? Map<String, dynamic>.from(nested) : payload;
     return {
       for (final e in map.entries)
-        if ('${e.value}'.trim().isNotEmpty) '${e.key}': '${e.value}'.trim(),
+        if ('${e.value}'.trim().isNotEmpty) e.key.toString(): '${e.value}'.trim(),
     };
   }
 
@@ -229,7 +229,13 @@ List<CatalogCategory> equipmentCategoriesFromApiRows(
 
     final categoryId = uiCategoryFromEquipmentRow(row);
     final slug = '${row['catalog_slug'] ?? ''}'.trim();
-    final imageUrl = '${row['image_url'] ?? ''}'.trim();
+    var imageUrl = '${row['image_url'] ?? ''}'.trim();
+    if (imageUrl.isEmpty) {
+      final path = '${row['image_path'] ?? ''}'.trim();
+      if (path.startsWith('http://') || path.startsWith('https://')) {
+        imageUrl = path;
+      }
+    }
     final item = CatalogItem(
       id: id,
       name: name,

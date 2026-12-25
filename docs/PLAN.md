@@ -103,6 +103,33 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
 
+## This run (2026-12-25 evening) — Close 9 QA FAILs, ship, final walk
+- [x] Custom Keep old clears the area draft and reloads the saved muscle picks.
+- [x] Workout Pause control exposes the semantics label `Pause`.
+- [x] QA script opens the Custom list, reveals Upper/Lower cards, starts the session before Skip/Swap/Log, and finds Pause by label.
+- [x] Fast checks: `py_compile`, Nest `npm run build`, matrix 21/0, pro combos 4/0, `flutter analyze` on modified Dart files.
+- [ ] Commit, beige deploy, APK `0.1.14+15`, and Pass 1–7 walk are in progress this round.
+
+## This run (2026-12-25 afternoon) — Client QA: 6 bugs + Rule 23 photos
+- [x] Guided dropdown: Full / Upper / Lower only; Fat Loss or no equipment = Full Body. Custom stays a separate plan.
+- [x] Place switch keeps each place's saved list. Gym Start fresh seeds Pull Up Bar + Olympic Plate. Plan Setup equipment locks those two as `Gym fixed`.
+- [x] No equipment / no strength ticks route generate to Section 4 (`without_equipment`).
+- [x] Rule 18: Pro and Floor Work sets cannot change; Equipment/Core keep min 1 and the 50% daily cap with UI feedback.
+- [x] Workout tab order follows the active plan: Section 4 = Cardio → Core → Floor → Pro; equipped = Equipment → Core → Cardio → Pro.
+- [x] Injury generate checks use the rebuilt Full Body type after the Rule 7 Upper/Lower fallback. Recovery fallback stays in place.
+- [x] Plan Setup equipment rows show `image_url` thumbs with a clean empty fallback. Jump Rope and Wall Ball still have no `image_url` / `image_path` in DB.
+- [x] Fast checks: `npm run build` PASS; `plan-generate-matrix.cjs` 21/0; `pro-listed-combos.cjs` 4/0; `flutter analyze` on modified Dart files — no issues.
+- [ ] UI walks: **SKIPPED (emulator not run)**. Nest edits are local until a later beige deploy.
+
+## This run (2026-12-25) — 0.1.13 ship; fast QA only; emulator walk skipped
+- [x] Ship status: Flutter `0.1.13+14` (`f5d9ebb`), Nest `dbce69f`, beige API `https://pocketgym-app-beige.vercel.app/api`. Client arm64 APK already built earlier; not rebuilt this round.
+- [x] `scripts/emulator_deep_qa.py` kept with current updates; `python -m py_compile` PASS. Script not run.
+- [x] Fast backend checks: `npm run build` PASS; `plan-generate-matrix.cjs` **21 pass / 0 fail**; `pro-listed-combos.cjs` **4 pass / 0 fail**.
+- [x] Fast frontend check: `flutter analyze` on `f5d9ebb` Dart files — no issues.
+- [x] Demo restored via backend API to Stay Fit / Guided / Full Body (`goal=stay_fit`, gym, `plan_kind=guided`, `area=full_body`).
+- [x] Report: [`docs/qa/emulator-deep-qa-2026-12-25.md`](qa/emulator-deep-qa-2026-12-25.md).
+- [ ] Pass 1–7 emulator walk on beige 0.1.13 APK: **SKIPPED (not run)**. Do not treat this round as a live walk close.
+
 ## This run (2026-12-23 evening) — Code/script/docs close; live emulator proof still open
 - [x] Code review of uncommitted Flutter/Nest work; duplicate week-plan import, check-in DTO validators, and Home check-in quiet-period gate fixed.
 - [x] `scripts/emulator_deep_qa.py` Pass 4 walks Full/Upper/Lower Design (`blank=1`), Save, Delete, Edit, Use. Script syntax-checked only; not run this round.

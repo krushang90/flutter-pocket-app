@@ -361,7 +361,13 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
     final placeMap = nestedProfile is Map ? nestedProfile : profileRoot;
     final place =
         '${placeMap['training_place'] ?? placeMap['train_place'] ?? placeMap['trainPlace'] ?? 'gym'}';
-    final groups = _groups(visible, place: place);
+    final planKind = '${dashboard?.activePlan['plan_kind'] ?? ''}'.toLowerCase();
+    final planArea = '${dashboard?.activePlan['area'] ?? ''}'.toLowerCase();
+    final section4 = planKind == 'section4' ||
+        planArea == 'without_equipment' ||
+        prefs.planType == 'without_equipment' ||
+        place == 'none';
+    final groups = _groups(visible, section4: section4);
 
     final contentMap = dashboard?.content ?? const {};
     final emptyTitle = hold
@@ -663,17 +669,16 @@ String _medicalLine(List<String> problems) => medicalReminderLine(problems);
 
 List<(String, List<Map<String, dynamic>>)> _groups(
   List<Map<String, dynamic>> exercises, {
-  String place = 'gym',
+  bool section4 = false,
 }) {
   final equipment = <Map<String, dynamic>>[];
   final core = <Map<String, dynamic>>[];
   final floor = <Map<String, dynamic>>[];
   final cardio = <Map<String, dynamic>>[];
   final pro = <Map<String, dynamic>>[];
-  final noEquipment = place == 'none';
   for (final raw in exercises) {
     final cat =
-        '${raw['category'] ?? raw['block'] ?? raw['plan_block'] ?? raw['muscle'] ?? ''}'
+        '${raw['block'] ?? raw['plan_block'] ?? raw['category'] ?? ''}'
             .toLowerCase();
     final title = ExerciseView.fromMap(raw).title.toLowerCase();
     if (cat.contains('cardio') || title.contains('treadmill')) {
@@ -687,18 +692,22 @@ List<(String, List<Map<String, dynamic>>)> _groups(
         title.contains('mountain climber') ||
         title.contains('jumping jack')) {
       floor.add(raw);
+    } else if (cat.contains('equipment')) {
+      equipment.add(raw);
     } else if (cat.contains('core') ||
         cat.contains('abs') ||
         title.contains('plank') ||
         title.contains('crunch') ||
         title.contains('back extension')) {
       core.add(raw);
+    } else if (section4) {
+      core.add(raw);
     } else {
       equipment.add(raw);
     }
   }
   // Section 4 / no strength: Cardio → Core → Floor → Pro.
-  if (noEquipment) {
+  if (section4) {
     return [
       if (cardio.isNotEmpty) ('CARDIO', cardio),
       if (core.isNotEmpty) ('CORE', core),
@@ -706,7 +715,7 @@ List<(String, List<Map<String, dynamic>>)> _groups(
       if (pro.isNotEmpty) ('PRO WORKOUT', pro),
     ];
   }
-  // Always surface Nest `block: floor` (not only place == none).
+  // Equipped: Equipment → Core → Cardio → Pro. Floor only if Nest sent it.
   return [
     if (equipment.isNotEmpty) ('EQUIPMENT', equipment),
     if (core.isNotEmpty) ('CORE', core),

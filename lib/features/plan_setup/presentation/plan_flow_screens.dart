@@ -82,6 +82,16 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final draftPlace = ref.read(equipmentDraftProvider).place;
+    if (_asked && draftPlace != null && draftPlace != _place) {
+      _asked = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _askSaved());
+    }
+  }
+
+  @override
   void dispose() {
     _scroll.dispose();
     super.dispose();
@@ -187,19 +197,26 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                   separatorBuilder: (_, _) =>
                       const Divider(height: 1, color: AppColors.border),
                   itemBuilder: (context, i) {
+                    final item = items[i];
+                    final locked =
+                        _place == 'gym' && isGymFixedItemId(item.id);
                     return EquipmentListTile(
-                      item: items[i],
-                      selected: _selected.contains(items[i].id),
-                      onTap: () => setState(() {
-                        if (_selected.contains(items[i].id)) {
-                          _selected.remove(items[i].id);
-                        } else {
-                          _selected.add(items[i].id);
-                        }
-                        _syncDraft();
-                      }),
+                      item: item,
+                      selected: locked || _selected.contains(item.id),
+                      locked: locked,
+                      lockedLabel: locked ? 'Gym fixed' : null,
+                      onTap: locked
+                          ? () {}
+                          : () => setState(() {
+                                if (_selected.contains(item.id)) {
+                                  _selected.remove(item.id);
+                                } else {
+                                  _selected.add(item.id);
+                                }
+                                _syncDraft();
+                              }),
                       onImageTap: () =>
-                          showEquipmentImagePopup(context, items[i]),
+                          showEquipmentImagePopup(context, item),
                     );
                   },
                 ),
@@ -250,17 +267,20 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     if (!mounted) return;
     final selected = draft.useSavedList
         ? (draft.selectedIds.isNotEmpty ? draft.selectedIds : saved)
-        : (draft.dirty ? draft.selectedIds : const <String>[]);
+        : (draft.dirty ? draft.selectedIds : saved);
+    final lockedIds = place == 'gym'
+        ? withGymFixedIds(selected, placeIsGym: true)
+        : selected;
     setState(() {
       _selected
         ..clear()
-        ..addAll(selected);
+        ..addAll(lockedIds);
       _original
         ..clear()
         ..addAll(saved);
       _opened
         ..clear()
-        ..addAll(selected);
+        ..addAll(lockedIds);
     });
   }
 
@@ -276,6 +296,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   void _unselectGroup(List<CatalogItem> items) {
     setState(() {
       for (final item in items) {
+        if (_place == 'gym' && isGymFixedItemId(item.id)) continue;
         _selected.remove(item.id);
       }
     });
@@ -351,6 +372,19 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     await ref
         .read(equipmentListProvider.notifier)
         .replaceAll(rows.map((r) => r.toApiJson()).toList(), place: _place);
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    if (prefs.planType != 'custom') {
+      final hasStrength =
+          _place != 'none' && equipmentListHasStrength(_selected);
+      final nextType = !hasStrength
+          ? 'without_equipment'
+          : (prefs.planType == 'without_equipment' ? 'full_body' : prefs.planType);
+      if (nextType != prefs.planType) {
+        await ref.read(final9PrefsProvider.notifier).patch(
+              prefs.copyWith(planType: nextType),
+            );
+      }
+    }
     ref.read(equipmentDraftProvider.notifier).clear();
   }
 
@@ -2017,11 +2051,16 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
       'firstSave': !hadDesigned,
       'source': 'save',
     });
-    _captureBaseline();
     if (!mounted) return;
-    context.push(
-      hadDesigned ? '/app/replace-consent' : '/app/replace-consent?fresh=1',
-    );
+    context
+        .push<String>(
+          hadDesigned ? '/app/replace-consent' : '/app/replace-consent?fresh=1',
+        )
+        .then((consent) async {
+          if (consent != 'keep_old' || !mounted) return;
+          await _draftStore.clear(area);
+          await _hydrateFromStore();
+        });
   }
 
   @override
@@ -2317,10 +2356,21 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
     context.push('/app/plan-ready-new');
   }
 
-  Future<void> _keepOldOrBack() async {
+  Future<void> _backToEdit() async {
     await CustomPlanDraftStore().clearPending();
     if (!mounted) return;
-    context.pop();
+    context.pop('back');
+  }
+
+  Future<void> _keepOld() async {
+    final store = CustomPlanDraftStore();
+    final pending = await store.loadPending();
+    final area =
+        '${pending?['custom_area'] ?? pending?['area'] ?? 'full_body'}'.trim();
+    await store.clearPending();
+    await store.clear(area.isEmpty ? 'full_body' : area);
+    if (!mounted) return;
+    context.pop('keep_old');
   }
 
   @override
@@ -2395,7 +2445,7 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
                       const SizedBox(height: 8),
                       PocketGhostButton(
                         label: firstSave ? 'Back to edit' : 'Keep old',
-                        onPressed: _keepOldOrBack,
+                        onPressed: firstSave ? _backToEdit : _keepOld,
                       ),
                     ],
                   ),
@@ -2945,6 +2995,7 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
 
       await repo.syncPlanPrefsToNest(
         prefs: livePrefs,
+        trainingPlace: place,
         equipmentItemIds: place == 'none' ? const <String>[] : liveIds,
       );
       final body = await repo.buildGeneratePayloadFromServer(
