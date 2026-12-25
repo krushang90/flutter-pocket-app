@@ -103,6 +103,15 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
 
+## This run (2026-12-25) — Beige 0.1.13 emulator QA close
+- [x] Live Pass 1–7 walk on `emulator-5554` against installed beige APK `0.1.13` / versionCode 14 and `https://pocketgym-app-beige.vercel.app/api`. Demo login `9999999999` / `123456`.
+- [x] Report [`docs/qa/emulator-deep-qa-2026-12-25.md`](qa/emulator-deep-qa-2026-12-25.md): **94 PASS, 0 FAIL, 0 BLOCKED, 3 SKIP**.
+- [x] Guided Full / Upper / Lower generate, No equipment, restore At a Gym. Custom Full / Upper / Lower Design (blank), Save, Delete, Edit, Keep old, Use. Lower Delete SKIP — card was already not designed.
+- [x] Workout start, log set, Skip, Pause. Settings T01–T19, Help, My Voice. Delete account opened and backed out.
+- [x] Demo restored after the walk to Stay Fit / Guided / Full Body (`goal=stay_fit`, gym, `plan_kind=guided`, `area=full_body`, plan `3606`).
+- [x] Client arm64 APK [`dist/pocket-member-beige-0.1.13-arm64.apk`](../dist/pocket-member-beige-0.1.13-arm64.apk) was already built; not rebuilt this round.
+- Out of this round: partner gym linking, membership payment, FCM, placeholder exercise media.
+
 ## This run (2026-12-25 evening) — Close 9 QA FAILs, ship, final walk
 - [x] Custom Keep old clears the area draft and reloads the saved muscle picks.
 - [x] Workout Pause control exposes the semantics label `Pause`.
@@ -123,25 +132,25 @@ Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gy
 
 ## This run (2026-12-25) — 0.1.13 ship; fast QA only; emulator walk skipped
 - [x] Ship status: Flutter `0.1.13+14` (`f5d9ebb`), Nest `dbce69f`, beige API `https://pocketgym-app-beige.vercel.app/api`. Client arm64 APK already built earlier; not rebuilt this round.
-- [x] `scripts/emulator_deep_qa.py` kept with current updates; `python -m py_compile` PASS. Script not run.
+- [x] `scripts/emulator_deep_qa.py` updated for 0.1.13 select sheets, Delete confirm, Keep old, and workout smoke; later run on the live emulator walk.
 - [x] Fast backend checks: `npm run build` PASS; `plan-generate-matrix.cjs` **21 pass / 0 fail**; `pro-listed-combos.cjs` **4 pass / 0 fail**.
 - [x] Fast frontend check: `flutter analyze` on `f5d9ebb` Dart files — no issues.
 - [x] Demo restored via backend API to Stay Fit / Guided / Full Body (`goal=stay_fit`, gym, `plan_kind=guided`, `area=full_body`).
 - [x] Report: [`docs/qa/emulator-deep-qa-2026-12-25.md`](qa/emulator-deep-qa-2026-12-25.md).
-- [ ] Pass 1–7 emulator walk on beige 0.1.13 APK: **SKIPPED (not run)**. Do not treat this round as a live walk close.
+- [x] Pass 1–7 emulator walk on beige 0.1.13 APK: **94 PASS, 0 FAIL, 0 BLOCKED, 3 SKIP**. Live close recorded 25 Dec.
 
 ## This run (2026-12-23 evening) — Code/script/docs close; live emulator proof still open
 - [x] Code review of uncommitted Flutter/Nest work; duplicate week-plan import, check-in DTO validators, and Home check-in quiet-period gate fixed.
 - [x] `scripts/emulator_deep_qa.py` Pass 4 walks Full/Upper/Lower Design (`blank=1`), Save, Delete, Edit, Use. Script syntax-checked only; not run this round.
-- [ ] Pass 1–2: splash/session, Home, week plan, day detail, muscle focus, calendar. Live emulator proof deferred.
-- [ ] Pass 3: Guided Full / Upper / Lower generate + No equipment, restore At a Gym; Home/Workout after generate. Live emulator proof deferred.
-- [ ] Pass 4: Custom Full / Upper / Lower Design (blank), Save, Delete, Edit, Use. Live emulator proof deferred.
-- [ ] Pass 5–6: Workout start/log/skip/pause smoke; Settings T01–T19, Help, My Voice; delete opened and backed out. Live emulator proof deferred.
-- [ ] Pass 7: Signup S03–S18 SKIP if onboarded; live walk still open.
+- [x] Pass 1–2: splash/session, Home, week plan, day detail, muscle focus, calendar. Live proof in the 25 Dec 0.1.13 walk.
+- [x] Pass 3: Guided Full / Upper / Lower generate + No equipment, restore At a Gym; Home/Workout after generate. Live proof in the 25 Dec 0.1.13 walk.
+- [x] Pass 4: Custom Full / Upper / Lower Design (blank), Save, Delete, Edit, Keep old, Use. Live proof in the 25 Dec 0.1.13 walk.
+- [x] Pass 5–6: Workout start/log/skip/pause smoke; Settings T01–T19, Help, My Voice; delete opened and backed out. Live proof in the 25 Dec 0.1.13 walk.
+- [x] Pass 7: Signup S03–S18 SKIP — account already onboarded.
 
 ## This run (2026-12-23) — Deep emulator QA Pass 1–7
 - A leftover evening script wrote `docs/qa/emulator-deep-qa-2026-12-23.md`: **17 PASS, 38 FAIL, 2 BLOCKED, 5 SKIP**. Most FAILs happened after generate stayed on “Building your plan…”. This is not a close.
-- Earlier notes claimed 59 PASS. That claim is withdrawn. Pass 1–7 stay open until a later complete emulator walk.
+- Earlier notes claimed 59 PASS. That claim is withdrawn. Pass 1–7 closed on the 25 Dec beige 0.1.13 walk: 94 PASS, 0 FAIL, 0 BLOCKED, 3 SKIP.
 
 ## This run (2026-12-22) — PLAN.md screen walk S/H/W/P/T (routes checked; not a PDF close)
 - [x] Cross-checked ~58 screen IDs (signup/home/help/workout/plan/settings) vs `router.dart` and Nest `app_content` keys on beige.

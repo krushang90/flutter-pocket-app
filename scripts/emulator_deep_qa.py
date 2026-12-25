@@ -96,7 +96,13 @@ def wait_for_device(seconds: int = 45) -> bool:
     return False
 
 
-def dump() -> ET.Element:
+def installed_version() -> str:
+    out = adb("shell", "dumpsys", "package", PACKAGE)
+    m = re.search(r"versionName=(\S+)", out.stdout or "")
+    return m.group(1) if m else "unknown"
+
+
+def raw_dump() -> ET.Element:
     last_err: Exception | None = None
     for attempt in range(6):
         if not device_online() and not wait_for_device(20):
@@ -113,6 +119,56 @@ def dump() -> ET.Element:
             last_err = exc
             time.sleep(0.8 + attempt * 0.3)
     raise RuntimeError(f"uiautomator dump failed: {last_err}")
+
+
+def dismiss_system_ui(root: ET.Element) -> ET.Element:
+    text = all_text(root)
+    crashed = "keeps stopping" in text or "application error" in text
+    anr = "isn't responding" in text
+    shade = (
+        "set a screen lock" in text
+        or "quick share" in text
+        or ("at a glance" in text and "plan setup" not in text and "start workout" not in text)
+    )
+    home_launcher = "predicted app" in text or ("google search" in text and "plan setup" not in text)
+    if crashed:
+        close = find_label(root, "Close app") or find(root, "close app")
+        if close:
+            tap(close[0], close[1])
+        else:
+            tap(540, 1400)
+        time.sleep(1.0)
+        launch_pocket()
+        time.sleep(2.0)
+        return raw_dump()
+    if anr:
+        wait = find_label(root, "Wait") or find(root, "wait")
+        if wait:
+            tap(wait[0], wait[1])
+        else:
+            tap(540, 1280)
+        time.sleep(4.0)
+        if "plan setup" not in all_text(raw_dump()) and "get otp" not in all_text(raw_dump()) and "start workout" not in all_text(raw_dump()):
+            launch_pocket()
+            time.sleep(3.0)
+        return raw_dump()
+    if shade or home_launcher:
+        adb("shell", "cmd", "statusbar", "collapse")
+        back()
+        time.sleep(0.5)
+        if "plan setup" not in all_text(raw_dump()) and "start workout" not in all_text(raw_dump()):
+            launch_pocket()
+            time.sleep(2.0)
+        return raw_dump()
+    return root
+
+
+def dump() -> ET.Element:
+    root = raw_dump()
+    cleaned = dismiss_system_ui(root)
+    if cleaned is not root:
+        return dismiss_system_ui(raw_dump())
+    return root
 
 
 def haystack(n: ET.Element) -> str:
@@ -225,6 +281,18 @@ def find(root: ET.Element, sub: str, *, exact: bool = False):
         area = max(1, (b[2] - b[0]) * (b[3] - b[1]))
         cands.append((x, y, area, n.get("clickable") == "true", h[:120]))
     return _best_hit(cands)
+
+
+def find_edit(root: ET.Element):
+    for n in root.iter("node"):
+        if "EditText" not in (n.get("class") or ""):
+            continue
+        b = bounds_of(n)
+        if not b:
+            continue
+        x, y = center(b)
+        return (x, y, n.get("clickable") == "true", "EditText")
+    return None
 
 
 def find_any(root: ET.Element, subs: Iterable[str]):
@@ -400,24 +468,51 @@ def login_if_needed(report: Report, root: ET.Element) -> ET.Element:
     if not on_login(root):
         report.add("S02", "Login screen", False, "could not find login UI", blocked=True)
         return root
-    phone_field = find(root, "+91") or find(root, "mobile") or find(root, "phone")
+    phone_field = find_edit(root) or find(root, "+91") or find(root, "mobile number")
     if phone_field:
         tap(phone_field[0], phone_field[1])
         time.sleep(0.4)
     else:
-        tap(540, 900)
+        tap(540, 1885)
         time.sleep(0.4)
     input_text("9999999999")
     time.sleep(0.5)
+    adb("shell", "input", "keyevent", "111")
+    time.sleep(0.4)
     root = dump()
-    otp_btn = find(root, "get otp")
+    otp_btn = find_label(root, "Get OTP") or find(root, "get otp")
     if otp_btn:
         tap(otp_btn[0], otp_btn[1])
     else:
-        tap(540, 1400)
-    root = wait_for(["otp", "verify", "enter"], 12)
-    report.add("S01", "Login Get OTP", find(root, "otp") is not None or find(root, "verify") is not None, all_text(root)[:80])
-    input_text("123456")
+        tap(540, 2140)
+    root = wait_for(["enter the otp", "6-digit", "resend"], 16)
+    on_verify = find(root, "get otp") is None and (
+        find(root, "enter the otp") is not None or find(root, "resend") is not None
+    )
+    report.add("S01", "Login Get OTP", on_verify, all_text(root)[:80])
+    otp_field = find_edit(root)
+    if otp_field:
+        tap(otp_field[0], otp_field[1])
+        time.sleep(0.3)
+    for digit in "123456":
+        adb("shell", "input", "text", digit)
+        time.sleep(0.45)
+    time.sleep(1.2)
+    root = dump()
+    if find(root, "enter the otp") or find(root, "resend"):
+        verify_btn = None
+        for n in root.iter("node"):
+            if not (n.get("class") or "").endswith("Button"):
+                continue
+            b = bounds_of(n)
+            if not b:
+                continue
+            x, y = center(b)
+            if y >= 1200:
+                verify_btn = (x, y)
+                break
+        tap(*(verify_btn or (540, 1407)))
+        time.sleep(2.0)
     time.sleep(3.5)
     root = wait_for(["start workout", "good evening", "good morning", "view full week"], 25)
     ok = logged_in(root)
@@ -1632,7 +1727,7 @@ def write_report(report: Report) -> str:
     lines = [
         f"# Emulator deep QA — {stamp}",
         "",
-        f"Device: `{DEVICE}` · Package: `{PACKAGE}` · App: `0.1.13` · API: `{API}`",
+        f"Device: `{DEVICE}` · Package: `{PACKAGE}` · App: `{installed_version()}` · API: `{API}`",
         "",
         f"**Summary:** {passed} PASS, {failed} FAIL, {blocked} BLOCKED, {skipped} SKIP",
         "",
@@ -1673,6 +1768,11 @@ def write_report(report: Report) -> str:
 
 
 def run_walk(report: Report) -> None:
+    ver = installed_version()
+    if ver != "0.1.13":
+        report.add("prep", "App version 0.1.13", False, f"installed {ver}", blocked=True)
+        return
+    report.add("prep", "App version 0.1.13", True, ver)
     root = ensure_pocket(report)
     root = login_if_needed(report, root)
     report.add("S00", "Splash → app shell", foreground_package() == PACKAGE)

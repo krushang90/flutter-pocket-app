@@ -1,0 +1,692 @@
+{
+  "date": "2026-12-25",
+  "device": "emulator-5554",
+  "api": "https://pocketgym-app-beige.vercel.app/api",
+  "summary": {
+    "pass": 94,
+    "fail": 0,
+    "blocked": 0,
+    "skip": 3
+  },
+  "rows": [
+    {
+      "screen_id": "prep",
+      "name": "App version 0.1.13",
+      "ok": true,
+      "status": "PASS",
+      "note": "0.1.13"
+    },
+    {
+      "screen_id": "prep",
+      "name": "Pocket in foreground",
+      "ok": true,
+      "status": "PASS",
+      "note": "com.pocket.pocket_app"
+    },
+    {
+      "screen_id": "S01",
+      "name": "Login Get OTP",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  verify  step 2 of 15  13%  13  enter the otp  sent to +91 9999"
+    },
+    {
+      "screen_id": "S02",
+      "name": "OTP \u2192 Home",
+      "ok": true,
+      "status": "PASS",
+      "note": "                              good afternoon  demo\nbeginner \u00b7 guided\n?    today\n"
+    },
+    {
+      "screen_id": "S00",
+      "name": "Splash \u2192 app shell",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "H01",
+      "name": "Home today card",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      refresh          good afternoon  demo\nbeginner \u00b7 guided\n?    today\nday 5 \u00b7 leg"
+    },
+    {
+      "screen_id": "H01",
+      "name": "View full week CTA",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "H01b",
+      "name": "Week plan list",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  this week's plan      day 1\nglutes \u00b7 legs\n15 exercises  day 2\n"
+    },
+    {
+      "screen_id": "H04",
+      "name": "Day detail",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  day 1      day 1 \u00b7 glutes \u00b7 legs  15 exercises  done 0 \u00b7 skipped 0 \u00b7 0 m"
+    },
+    {
+      "screen_id": "H02",
+      "name": "Muscle focus",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "H03",
+      "name": "Calendar focus",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "P01",
+      "name": "Plan Setup tab",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Goal Stay Fit",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Guided pill Full Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P07",
+      "name": "Generate Full Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                your new plan is ready  built from your latest plan setup. at least 60% of exercises"
+    },
+    {
+      "screen_id": "H01",
+      "name": "Home after Full Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      refresh          good afternoon  demo\nbeginner \u00b7 guided\n?    today\nd"
+    },
+    {
+      "screen_id": "W01",
+      "name": "Workout after Full Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                          today's workout\nday 5    legs \u00b7 abs    60 min \u00b7 15 exercises \u00b7 +"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Plan Setup tab",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Goal Stay Fit",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Guided pill Upper Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P07",
+      "name": "Generate Upper Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                your new plan is ready  built from your latest plan setup. at least 60% of exercises"
+    },
+    {
+      "screen_id": "H01",
+      "name": "Home after Upper Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      refresh          good afternoon  demo\nbeginner \u00b7 guided\n?    today\nd"
+    },
+    {
+      "screen_id": "W01",
+      "name": "Workout after Upper Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                          today's workout\nday 5    abs \u00b7 arms    60 min \u00b7 15 exercises \u00b7 +"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Plan Setup tab",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Goal Stay Fit",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Guided pill Lower Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P07",
+      "name": "Generate Lower Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                your new plan is ready  built from your latest plan setup. at least 60% of exercises"
+    },
+    {
+      "screen_id": "H01",
+      "name": "Home after Lower Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      refresh          good afternoon  demo\nbeginner \u00b7 guided\n?    today\nd"
+    },
+    {
+      "screen_id": "W01",
+      "name": "Workout after Lower Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                          today's workout\nday 5    legs \u00b7 abs    60 min \u00b7 15 exercises \u00b7 +"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Plan Setup tab",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Goal Stay Fit",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Training place Without equipment",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equipment fixes can keep "
+    },
+    {
+      "screen_id": "P01",
+      "name": "Plan Setup tab",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P07",
+      "name": "Generate Without equipment",
+      "ok": true,
+      "status": "PASS",
+      "note": "                your new plan is ready  built from your latest plan setup. at least 60% of exercises"
+    },
+    {
+      "screen_id": "H01",
+      "name": "Home after Without equipment",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      refresh          good afternoon  demo\nbeginner \u00b7 guided\n?    today\nd"
+    },
+    {
+      "screen_id": "W01",
+      "name": "Workout after Without equipment",
+      "ok": true,
+      "status": "PASS",
+      "note": "                          today's workout\nday 5    legs \u00b7 abs    60 min \u00b7 15 exercises \u00b7 +"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Plan Setup tab",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P09",
+      "name": "Restore At a Gym",
+      "ok": true,
+      "status": "PASS",
+      "note": "                your new plan is ready  built from your latest plan setup. at least 60% of exercises"
+    },
+    {
+      "screen_id": "P02",
+      "name": "Custom plans list",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  your custom plans      one saved plan per area. use starts it as it is; "
+    },
+    {
+      "screen_id": "P02",
+      "name": "Custom card Full Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "full body\n7 days \u00b7 saved 2026-12-25  use  edit  new  delete "
+    },
+    {
+      "screen_id": "P02",
+      "name": "Full Body Delete",
+      "ok": true,
+      "status": "PASS",
+      "note": "full body\nnot designed yet  design "
+    },
+    {
+      "screen_id": "P03",
+      "name": "Full Body Design blank",
+      "ok": true,
+      "status": "PASS",
+      "note": "blank=1"
+    },
+    {
+      "screen_id": "P03",
+      "name": "Full Body + Add",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "P03",
+      "name": "Full Body muscle picks",
+      "ok": true,
+      "status": "PASS",
+      "note": "Chest, Back, Legs, Abs"
+    },
+    {
+      "screen_id": "P06",
+      "name": "Full Body Save/generate",
+      "ok": true,
+      "status": "PASS",
+      "note": "                your new plan is ready  built from your latest plan setup. at least 60% of exercises"
+    },
+    {
+      "screen_id": "P03",
+      "name": "Full Body Edit loads picks",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  full body \u00b7 custom      days a week      3  4  5  6  7    on day 1\n1 of "
+    },
+    {
+      "screen_id": "P06",
+      "name": "Full Body Keep old",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  full body \u00b7 custom      days a week      3  4  5  6  7    on day 1\n1 of 3 picks  chest \u00d7  + add  on day 2\n1 of 3 picks  back \u00d7  + add  on day 3\n1 of 3 picks  legs"
+    },
+    {
+      "screen_id": "P02",
+      "name": "Full Body Use",
+      "ok": true,
+      "status": "PASS",
+      "note": "                your new plan is ready  built from your latest plan setup. at least 60% of"
+    },
+    {
+      "screen_id": "P02",
+      "name": "Custom card Upper Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "                    upper body\n5 days \u00b7 saved 2026-12-25  use  edit  new  delete"
+    },
+    {
+      "screen_id": "P02",
+      "name": "Upper Body Delete",
+      "ok": true,
+      "status": "PASS",
+      "note": "                    upper body\nnot designed yet  design "
+    },
+    {
+      "screen_id": "P03",
+      "name": "Upper Body Design blank",
+      "ok": true,
+      "status": "PASS",
+      "note": "blank=1"
+    },
+    {
+      "screen_id": "P03",
+      "name": "Upper Body + Add",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "P03",
+      "name": "Upper Body muscle picks",
+      "ok": true,
+      "status": "PASS",
+      "note": "Chest, Back, Triceps, Abs"
+    },
+    {
+      "screen_id": "P06",
+      "name": "Upper Body Save/generate",
+      "ok": true,
+      "status": "PASS",
+      "note": "                your new plan is ready  built from your latest plan setup. at least 60% of exercises"
+    },
+    {
+      "screen_id": "P03",
+      "name": "Upper Body Edit loads picks",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  upper body \u00b7 custom      days a week      3  4  5  6  7    on day 1\n1 of"
+    },
+    {
+      "screen_id": "P06",
+      "name": "Upper Body Keep old",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  upper body \u00b7 custom      days a week      3  4  5  6  7    on day 1\n1 of 3 picks  chest \u00d7  + add  on day 2\n1 of 3 picks  back \u00d7  + add  on day 3\n1 of 3 picks  tri"
+    },
+    {
+      "screen_id": "P02",
+      "name": "Upper Body Use",
+      "ok": true,
+      "status": "PASS",
+      "note": "                your new plan is ready  built from your latest plan setup. at least 60% of"
+    },
+    {
+      "screen_id": "P02",
+      "name": "Custom card Lower Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "lower body\nnot designed yet  design  the plan you're using can't be deleted. "
+    },
+    {
+      "screen_id": "P02",
+      "name": "Lower Body Delete",
+      "ok": true,
+      "status": "SKIP",
+      "note": "already not designed yet"
+    },
+    {
+      "screen_id": "P03",
+      "name": "Lower Body Design blank",
+      "ok": true,
+      "status": "PASS",
+      "note": "blank=1"
+    },
+    {
+      "screen_id": "P03",
+      "name": "Lower Body + Add",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "P03",
+      "name": "Lower Body muscle picks",
+      "ok": true,
+      "status": "PASS",
+      "note": "Quads, Abs, Hamstrings, Calves"
+    },
+    {
+      "screen_id": "P06",
+      "name": "Lower Body Save/generate",
+      "ok": true,
+      "status": "PASS",
+      "note": "                your new plan is ready  built from your latest plan setup. at least 60% of exercises"
+    },
+    {
+      "screen_id": "P03",
+      "name": "Lower Body Edit loads picks",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  lower body \u00b7 custom      days a week      3  4  5  6  7    on day 1\n1 of"
+    },
+    {
+      "screen_id": "P06",
+      "name": "Lower Body Keep old",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  lower body \u00b7 custom      days a week      3  4  5  6  7    on day 1\n1 of 3 picks  quads \u00d7  + add  on day 2\n1 of 3 picks  abs \u00d7  + add  on day 3\n1 of 3 picks  hams"
+    },
+    {
+      "screen_id": "P02",
+      "name": "Lower Body Use",
+      "ok": true,
+      "status": "PASS",
+      "note": "                your new plan is ready  built from your latest plan setup. at least 60% of"
+    },
+    {
+      "screen_id": "P01",
+      "name": "Plan Setup tab",
+      "ok": true,
+      "status": "PASS",
+      "note": "                      plan setup  changes here build you a new plan (small equip"
+    },
+    {
+      "screen_id": "P04",
+      "name": "Health & safety",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "P05",
+      "name": "Guided day count",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "P09",
+      "name": "Equipment list",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "W01",
+      "name": "Workout screen",
+      "ok": true,
+      "status": "PASS",
+      "note": "                          today's workout\nday 5    day 5    60 min \u00b7 15 exercise"
+    },
+    {
+      "screen_id": "W03",
+      "name": "Session log view",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  equipment 1 of 4  \u2248 0 kcal so far    25          power squat machine    3 sets \u00d7 12 reps \u00b7 60 s rest  "
+    },
+    {
+      "screen_id": "W05",
+      "name": "Skip/Swap visible",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  equipment 1 of 4  \u2248 0 kcal so far    25          power squat machine    3 sets \u00d7 12 reps \u00b7 60 s rest  "
+    },
+    {
+      "screen_id": "W03",
+      "name": "Log set",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  equipment 1 of 4  \u2248 0 kcal so far    25          power squat machine    3 sets \u00d7 12 reps \u00b7 60 s rest  "
+    },
+    {
+      "screen_id": "W05",
+      "name": "Skip exercise",
+      "ok": true,
+      "status": "PASS",
+      "note": "                  equipment 2 of 4  \u2248 0 kcal so far    50          smith machine reverse lunges    3 sets \u00d7 12 reps \u00b7 60"
+    },
+    {
+      "screen_id": "W06",
+      "name": "Pause",
+      "ok": true,
+      "status": "PASS",
+      "note": "                workout paused  come back today and you continue from the next unfinished exercise. at the end of the da"
+    },
+    {
+      "screen_id": "T00",
+      "name": "Settings hub",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "T01",
+      "name": "Name",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via name"
+    },
+    {
+      "screen_id": "T03",
+      "name": "Mobile",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via mobile"
+    },
+    {
+      "screen_id": "T04",
+      "name": "Email",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via email"
+    },
+    {
+      "screen_id": "T05",
+      "name": "Date of birth",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via date of birth"
+    },
+    {
+      "screen_id": "T06",
+      "name": "Gender",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via gender"
+    },
+    {
+      "screen_id": "T02",
+      "name": "Address",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via address"
+    },
+    {
+      "screen_id": "T07",
+      "name": "My Body",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via my body"
+    },
+    {
+      "screen_id": "T15",
+      "name": "Favourites",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via favourites"
+    },
+    {
+      "screen_id": "T13",
+      "name": "Don't show again",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via don't show"
+    },
+    {
+      "screen_id": "T08",
+      "name": "Show safety warning during workouts",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via safety"
+    },
+    {
+      "screen_id": "T16",
+      "name": "Workout reminders",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via reminder"
+    },
+    {
+      "screen_id": "T08b",
+      "name": "Platform consent",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via platform consent"
+    },
+    {
+      "screen_id": "T17",
+      "name": "Terms and privacy",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via terms"
+    },
+    {
+      "screen_id": "T09",
+      "name": "Help",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via help"
+    },
+    {
+      "screen_id": "T18",
+      "name": "Delete account",
+      "ok": true,
+      "status": "PASS",
+      "note": "opened via delete account"
+    },
+    {
+      "screen_id": "T09",
+      "name": "Help list",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "T10",
+      "name": "Help answer",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "T11",
+      "name": "My Voice send screen",
+      "ok": true,
+      "status": "PASS",
+      "note": ""
+    },
+    {
+      "screen_id": "T19",
+      "name": "Delete account executed",
+      "ok": true,
+      "status": "SKIP",
+      "note": "opened T18 and backed out; delete not executed"
+    },
+    {
+      "screen_id": "S03",
+      "name": "Signup flow",
+      "ok": true,
+      "status": "SKIP",
+      "note": "skipped \u2014 account onboarded"
+    }
+  ]
+}

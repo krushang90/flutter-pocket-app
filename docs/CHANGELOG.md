@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-25 — Beige 0.1.13 live emulator QA close
+- **What:** Walked installed beige APK `0.1.13+14` on `emulator-5554` through Pass 1–7: Home, Guided Full/Upper/Lower, No equipment, Custom Design/Save/Delete/Edit/Keep old/Use, workout start/log/skip/pause, Settings, Help, and My Voice. Report `docs/qa/emulator-deep-qa-2026-12-25.md` is **94 PASS / 0 FAIL / 0 BLOCKED / 3 SKIP**. Demo was restored to Stay Fit / Guided / Full Body. Client arm64 APK `dist/pocket-member-beige-0.1.13-arm64.apk` was not rebuilt.
+- **Why:** Close the 24–25 Dec Custom plans ship with a live emulator proof after earlier skipped walks.
+- **Risk:** low for this 0.1.13 walk — Lower Body Delete was SKIP because that card was already empty; Delete account was opened and backed out; signup stayed SKIP on the onboarded Demo account. Partner gym, membership payment, FCM, and placeholder exercise media stay out of this round.
+
 ## 2026-12-25 — Keep old restore, Pause label, QA finders
 - **What:** Custom Keep old now drops the unsaved draft and reloads the saved picks. Workout Pause is labeled for accessibility. The emulator QA script opens Custom Upper/Lower cards and starts the session before Skip, Swap, set log, and Pause.
 - **Why:** The 25 Dec walk reported 9 FAILs from leftover Custom edits and workout finders that treated the day list as a live session.
