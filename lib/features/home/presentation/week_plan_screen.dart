@@ -68,9 +68,7 @@ class WeekPlanScreen extends ConsumerWidget {
                           );
                           final count = _exerciseCount(day);
                           final isToday = i == todayIdx;
-                          final dayNo = day['day_index'] is num
-                              ? (day['day_index'] as num).toInt()
-                              : i + 1;
+                          final dayNo = planDayNumber(day, fallbackIndex: i);
 
                           return Material(
                             color: isToday ? AppColors.peach : AppColors.card,

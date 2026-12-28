@@ -1769,10 +1769,10 @@ def write_report(report: Report) -> str:
 
 def run_walk(report: Report) -> None:
     ver = installed_version()
-    if ver != "0.1.13":
-        report.add("prep", "App version 0.1.13", False, f"installed {ver}", blocked=True)
+    if ver != "0.1.14":
+        report.add("prep", "App version 0.1.14", False, f"installed {ver}", blocked=True)
         return
-    report.add("prep", "App version 0.1.13", True, ver)
+    report.add("prep", "App version 0.1.14", True, ver)
     root = ensure_pocket(report)
     root = login_if_needed(report, root)
     report.add("S00", "Splash → app shell", foreground_package() == PACKAGE)

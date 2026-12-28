@@ -22,6 +22,7 @@ import '../features/settings/presentation/settings_flow_screens.dart';
 import '../features/settings/presentation/membership_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/plan_setup/presentation/partner_gym_screen.dart';
+import '../features/workout/presentation/plan_ended_screen.dart';
 import '../features/workout/presentation/workout_flow_screens.dart';
 import '../features/workout/presentation/workout_screen.dart';
 import 'module_registry.dart';
@@ -326,6 +327,10 @@ GoRouter createAppRouter(Ref ref) {
       GoRoute(
         path: '/app/membership',
         builder: (context, state) => const MembershipScreen(),
+      ),
+      GoRoute(
+        path: '/app/plan-ended',
+        builder: (context, state) => const PlanEndedScreen(),
       ),
       GoRoute(
         path: '/app/partner-gym',

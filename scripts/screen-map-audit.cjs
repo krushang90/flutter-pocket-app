@@ -41,6 +41,8 @@ const REQUIRED = [
   '/app/workout-welcome',
   '/app/workout-rating',
   '/app/workout-body',
+  '/app/plan-ended',
+  '/app/membership',
   '/app/custom-plans',
   '/app/custom-setup',
   '/app/replace-consent',

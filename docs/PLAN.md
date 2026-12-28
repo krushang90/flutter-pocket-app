@@ -34,6 +34,7 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 | W11 | `/app/workout-welcome` | `welcome_back` on today | — | `welcome.*` |
 | W12 | `/app/workout-rating` | runtime | — | Rule 28 |
 | W13 | `/app/workout-body` | catalog body-map | `figure_url` | — |
+| W15 | `/app/plan-ended` | `GET /sessions/today` membership flags | — | Renew opens `/app/membership` |
 | P01 | `/app/plan-setup` | `GET /plans/active` | — | — |
 | P02 | `/app/custom-plans` | `GET/PUT /members/me/custom-plans` | saved designs | — |
 | P03 | `/app/custom-setup` | custom days payload | muscle picks | — |
@@ -57,6 +58,7 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 | T15 | `/app/favourites` | `GET/PUT /members/me/favourites` | thumbs | Rule 21 |
 | T16 | `/app/reminders` | `GET/PUT /members/me/reminders` | `member_reminders` | times persist |
 | T17–T19 | legal / delete / restore | `app_content`, `POST /members/me/delete\|restore` | 30-day pause | `delete.body` |
+| T20 | `/app/membership` | `GET /members/me/membership` | `member_memberships` | Renew keeps “needs completed payment” |
 
 ### Signup steps (S03–S18 on `/signup`)
 
@@ -67,8 +69,8 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 | `address` | Address | — |
 | `experience` | Experience | level bands |
 | `trainPlace` | Training place | Gym / Home / No equipment |
-| `equipment` | My Equipment | equipment thumbs from Nest |
-| `cardio` | Cardio | — |
+| `equipment` | My Equipment | skipped when Training place is No equipment; equipment thumbs from Nest |
+| `cardio` | Cardio | skipped when Training place is No equipment, then Goal |
 | `goal` | Goal | catalog labels |
 | `planType` | Plan type | guided vs custom later |
 | `injuries` / `doctor` | Health | medical hold path |
@@ -102,6 +104,25 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-28) — Full PDF launch close
+- [x] Hold logging starts at set 0 / Left, logs every hold set, and uses Nest `hold_set_seconds`. Gym signup and Plan Setup seed `gymUsualEquipmentIds()`. Home and 30+ return weight Update PATCH `weight_kg`. 30+ equipment Same re-saves the current list.
+- [x] Nest `POST /sessions/return/start` accepts `start_lower`. After 90+ days, Yes rebuilds one level lower. `GET /members/me` and `/sessions/today` expose membership expiry / ended. Start is blocked when ended.
+- [x] W13 colours Primary / Secondary 1 / Secondary 2 from `exercise_muscles`. Log shows live `≈ kcal` on the current exercise and a running session total. Rule 17 check-in still routes too long / tiring → shorter duration, pain → Health, machines busy → swap hint.
+- [x] H05 Home card at 7 days left. W15 `/app/plan-ended` copy + Renew → T20. P22 Upgrade to Custom opens membership. H02 copy is `Show on this page and on Home`. Dead Home bell is hidden.
+- [x] Beige deploy `dpl_FeqE7C5PCgYa62QKFrNETZy3GZqb`. Matrix **21 / 0**. Parity **9 / 0**. `launch-gap-qa.cjs` **26 / 26**. APK `0.1.15+16` `dist/pocket-member-beige-0.1.15.apk`.
+- [x] Emulator `emulator-5554` walk on APK `0.1.15`: Home Day 1 `Core + Equip. (Glutes + Legs)`, W13 `quads Primary / glutes Secondary 1 / hamstrings Secondary 2`, log `≈ 10 kcal this exercise` then `≈ 10 kcal so far`, H05 `Your membership ends in 7 days.`, W15 ended copy, T20 Guided + payment-needed Renew, P22 Upgrade sheet, Custom 7-day `No rest day` screen, H02 member copy.
+- [x] Jump Rope and Wall Ball still have no `image_url` in DB and no local source file, so the icon fallback stays.
+- [x] Demo restored to Stay Fit / gym / Guided / Full Body Beginner. Membership row cleared. `last_session_at` reset.
+- Out of this round: store UPI/card pay, FCM, Superadmin, partner gym. Signup gym pre-tick and hold 3-set timer were not walked on the already-onboarded Demo account / Day 1 with no hold. Return 10+ opened Health & Safety (`days_away=18`, `welcome_back=true`); the Welcome back sheet was not captured. Custom 7-day was opened and partly filled; the saved Custom Full Body stayed 4 days after Keep old.
+
+## This run (2026-12-28) — PDF plan-data close
+- [x] `scripts/plan-pdf-table-parity.cjs` asserts guided `session_kind`, listed muscles, rest days 6–7, 15 min cardio, and Pro against the Goal-Wise tables. Beige: **9 pass / 0 fail**.
+- [x] Nest gym generate unions Pull Up Bar + Olympic Plate. Hold rows persist Rule 3A set lengths (`hold_set_seconds`: Beginner 45×3, Intermediate 45/45/60, Advanced 60×3). Session complete Muscle Focus uses `exercise_muscles` Primary 60 / Secondary 30 / Third 10, then falls back to the catalog main muscle.
+- [x] Home, Workout, week, and day-detail **Day X** come from Nest `day_index`. `planDayFocus` uses PDF copy such as `Core + Equip. (Glutes + Legs)`. Home subtitle adds cardio / Pro only when the live plan and member toggles include them.
+- [x] Signup skips Cardio when Training place is No equipment, then Goal.
+- [x] Fast checks: Nest `npm run build` PASS; `plan-generate-matrix.cjs` **21 pass / 0 fail**; parity **9 / 0**; `flutter analyze --no-pub` on touched Dart files — no issues. Demo restored via API to Stay Fit / gym / Guided / Full Body.
+- Out of this round: partner gym, membership pay / W15 / H05, FCM, W13 body-map art, Custom 7-day live walk, Jump Rope / Wall Ball photos. Emulator walk was not run. The 25 Dec 94 PASS smoke walk is not PDF table proof.
 
 ## This run (2026-12-25) — Beige 0.1.13 emulator QA close
 - [x] Live Pass 1–7 walk on `emulator-5554` against installed beige APK `0.1.13` / versionCode 14 and `https://pocketgym-app-beige.vercel.app/api`. Demo login `9999999999` / `123456`.

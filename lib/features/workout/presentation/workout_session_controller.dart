@@ -138,13 +138,19 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   }
 
   /// Rule 10: Nest `/sessions/return/start` (return protocol or continue_plan).
-  Future<ActiveSession?> startReturnWorkout({bool continuePlan = false}) async {
+  Future<ActiveSession?> startReturnWorkout({
+    bool continuePlan = false,
+    bool startLower = false,
+  }) async {
     await _applyRestPrefs();
     if (!await _isLiveApiSession()) return null;
     try {
       final raw = await ref
           .read(pocketMemberRepositoryProvider)
-          .startReturnNestSession(continuePlan: continuePlan);
+          .startReturnNestSession(
+            continuePlan: continuePlan,
+            startLower: startLower,
+          );
       final nest = _sessionFromNestPayload(raw);
       if (nest == null) return null;
       await _persist(nest);
@@ -325,13 +331,21 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     final exState = session.byExerciseId[exerciseId];
     if (exState == null) return;
     final sets = <Map<String, dynamic>>[];
+    final exercise = session.exercisesById[exerciseId];
+    final holdList = exercise?['hold_set_seconds'];
     for (var i = 0; i < exState.sets.length; i++) {
       final s = exState.sets[i];
       if (s.status != SetStatus.done) continue;
+      int? holdSec;
+      if (holdList is List && holdList.isNotEmpty) {
+        final raw = holdList[i < holdList.length ? i : holdList.length - 1];
+        holdSec = raw is num ? raw.round() : int.tryParse('$raw');
+      }
       sets.add({
         'set_no': i + 1,
         'reps': int.tryParse(s.reps) ?? 0,
         if (s.weightKg != null) 'weight_kg': s.weightKg,
+        if (holdSec != null && holdSec > 0) 'hold_seconds': holdSec,
       });
     }
     if (sets.isEmpty) return;
@@ -503,6 +517,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     }
     await _persist(session);
     state = state.copyWith(session: session, clearRest: true);
+    await _syncNestLog(session, id, outcome: 'done');
     return session.outcomes.values.every((o) => o != ExerciseOutcome.pending);
   }
 

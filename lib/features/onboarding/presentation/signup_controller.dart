@@ -48,7 +48,7 @@ class SignupController extends Notifier<SignupDraft> {
       draft.equipmentIds.clear();
       draft.cardioIds.clear();
       if (place != 'gym') return;
-      // Outdoor cardio only — strength machines are ticked manually (Rule 23).
+      draft.equipmentIds.addAll(gymUsualEquipmentIds());
       draft.cardioIds.addAll(resolveCatalogSelectionIds(gymUsualCardioIds));
     });
   }

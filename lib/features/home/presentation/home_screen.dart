@@ -1,7 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/profile/member_profile.dart';
 import '../../../core/storage/pocket_ui_store.dart';
@@ -204,15 +203,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           ],
         ),
       );
+      var startLower = false;
       if (start == true) {
         await _confirmEquipmentAndWeight();
+        if (days >= 90 && mounted) startLower = await _maybeDropLevel();
         try {
-          await ref
-              .read(pocketMemberRepositoryProvider)
-              .startReturnNestSession(continuePlan: false);
+          await ref.read(pocketMemberRepositoryProvider).startReturnNestSession(
+                continuePlan: false,
+                startLower: startLower,
+              );
         } catch (_) {}
+      } else if (days >= 90 && mounted) {
+        await _maybeDropLevel();
       }
-      if (days >= 90 && mounted) await _maybeDropLevel();
     } else if (days >= 10) {
       final choice = await showCanvasSheet<String>(
         context: context,
@@ -262,13 +265,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     }
   }
 
-  Future<void> _maybeDropLevel() async {
+  Future<bool> _maybeDropLevel() async {
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
     final nested = memberProfileMap(profile);
     final experience =
         '${nested['experience_level'] ?? nested['experience'] ?? ''}'
             .toLowerCase();
-    if (experience.contains('begin')) return;
+    if (experience.contains('begin')) return false;
     final drop = await showCanvasSheet<bool>(
       context: context,
       child: CanvasSheetBody(
@@ -291,9 +294,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         ],
       ),
     );
-    if (drop != true || !mounted) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('pocket_start_one_level_lower', true);
+    return drop == true;
   }
 
   Future<void> _confirmEquipmentAndWeight() async {
@@ -310,7 +311,24 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           const SizedBox(height: 14),
           PocketPrimaryButton(
             label: 'Same',
-            onPressed: () => Navigator.pop(context),
+            onPressed: () async {
+              final nav = Navigator.of(context);
+              try {
+                final live = await ref
+                    .read(pocketMemberRepositoryProvider)
+                    .fetchEquipment();
+                final rows = live['equipment'];
+                if (rows is List) {
+                  await ref.read(pocketMemberRepositoryProvider).replaceEquipment(
+                    [
+                      for (final row in rows.whereType<Map>())
+                        Map<String, dynamic>.from(row),
+                    ],
+                  );
+                }
+              } catch (_) {}
+              if (nav.canPop()) nav.pop();
+            },
           ),
         ],
       ),
@@ -330,7 +348,19 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           const SizedBox(height: 14),
           PocketPrimaryButton(
             label: 'Update',
-            onPressed: () => Navigator.pop(context),
+            onPressed: () async {
+              final nav = Navigator.of(context);
+              final value = double.tryParse(weight.text.trim());
+              if (value != null && value > 0) {
+                try {
+                  await ref.read(pocketMemberRepositoryProvider).updateProfile({
+                    'weight_kg': value,
+                  });
+                  await ref.read(memberDashboardProvider.notifier).refresh();
+                } catch (_) {}
+              }
+              if (nav.canPop()) nav.pop();
+            },
           ),
         ],
       ),
@@ -348,6 +378,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final day = data != null && todayIdx >= 0 && todayIdx < data.planDays.length
         ? data.planDays[todayIdx]
         : null;
+    final dayNo = planDayNumber(day, fallbackIndex: todayIdx);
     final dayName = planDayFocus(
       day,
       fallback: data?.isRestDay == true ? 'Rest day' : 'Today',
@@ -425,22 +456,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    Container(
-                      width: 36,
-                      height: 36,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: const Icon(
-                        Icons.notifications_none,
-                        color: AppColors.navy,
-                        size: 20,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
                     InkWell(
                       onTap: () => context.push('/app/help'),
                       child: Container(
@@ -464,6 +479,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
+                ..._membershipBanner(context, data),
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
@@ -487,8 +503,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         !hasPlan
                             ? 'No active plan yet'
                             : isRest
-                            ? 'Day ${todayIdx + 1} · Rest day'
-                            : 'Day ${todayIdx + 1} · $dayName',
+                            ? 'Day $dayNo · Rest day'
+                            : 'Day $dayNo · $dayName',
                         style: const TextStyle(
                           color: AppColors.onNavy,
                           fontSize: 22,
@@ -509,7 +525,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 'rest.body',
                                 'Today is a rest day in your plan. Come back on a workout day.',
                               )
-                            : '${prefs.sessionMinutes} min · ${strength.length} exercises · + 15 min cardio · + Pro Workout',
+                            : todayWorkoutSubtitle(
+                                minutes: livePlanMinutes(
+                                  data?.activePlan,
+                                  prefs.sessionMinutes,
+                                ),
+                                exercises: exercises,
+                                cardioEnabled: prefs.cardioEnabled,
+                                proWorkoutEnabled: prefs.proWorkoutEnabled,
+                                plan: data?.activePlan,
+                                profile: data?.profile,
+                              ),
                         style: const TextStyle(
                           color: AppColors.whiteMuted,
                           height: 1.3,
@@ -543,17 +569,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ],
                       const SizedBox(height: 14),
                       PocketPrimaryButton(
-                        label: data?.today['medical_hold'] == true
+                        label: data?.today['membership_ended'] == true ||
+                                data?.profile['membership_ended'] == true
+                            ? 'Renew'
+                            : data?.today['medical_hold'] == true
                             ? 'Check with your doctor first'
                             : (strength.isEmpty
                                   ? 'Open workout'
                                   : 'Start workout'),
-                        onPressed:
-                            data?.canStartWorkout == true ||
-                                (data?.isRestDay == true &&
-                                    data?.today['medical_hold'] != true)
-                            ? _goWorkoutTab
-                            : null,
+                        onPressed: data?.today['membership_ended'] == true ||
+                                data?.profile['membership_ended'] == true
+                            ? () => context.push('/app/plan-ended')
+                            : data?.canStartWorkout == true ||
+                                    (data?.isRestDay == true &&
+                                        data?.today['medical_hold'] != true)
+                                ? _goWorkoutTab
+                                : null,
                       ),
                       if (hasPlan) ...[
                         const SizedBox(height: 10),
@@ -630,6 +661,43 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
     );
   }
+}
+
+List<Widget> _membershipBanner(BuildContext context, MemberDashboard? data) {
+  final daysRaw =
+      data?.today['membership_days_left'] ?? data?.profile['membership_days_left'];
+  final days = daysRaw is num ? daysRaw.toInt() : int.tryParse('$daysRaw');
+  final ended = data?.today['membership_ended'] == true ||
+      data?.profile['membership_ended'] == true;
+  if (!ended && days != 15 && days != 7 && days != 1) return const [];
+  final expires =
+      '${data?.today['membership_expires_at'] ?? data?.profile['membership_expires_at'] ?? ''}'
+          .trim();
+  final text = ended
+      ? 'Your plan ended on ${expires.isEmpty ? 'the expiry date' : expires}. Renew to start today\'s workout.'
+      : 'Your membership ends in $days day${days == 1 ? '' : 's'}.';
+  return [
+    Material(
+      color: AppColors.peach,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: () => context.push(ended ? '/app/plan-ended' : '/app/membership'),
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Text(
+            text,
+            style: const TextStyle(
+              color: AppColors.navy,
+              fontWeight: FontWeight.w700,
+              height: 1.35,
+            ),
+          ),
+        ),
+      ),
+    ),
+    const SizedBox(height: 10),
+  ];
 }
 
 bool _extraBlock(Map<String, dynamic> raw) {

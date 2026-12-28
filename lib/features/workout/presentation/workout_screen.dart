@@ -208,38 +208,43 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
       if (days >= 30 && choice == 'return') {
         await _confirmReturnEquipmentAndWeight();
       }
+      var startLower = false;
       if (days >= 90 && mounted) {
         final experience = '${nested['experience'] ?? profile['experience'] ?? ''}'.toLowerCase();
         if (!experience.contains('begin')) {
-          await showCanvasSheet<bool>(
-            context: context,
-            child: CanvasSheetBody(
-              title: 'Start one level lower for this plan?',
-              children: [
-                const Text(
-                  'You have been away 90 days or more. Starting one level lower eases the first plan back.',
-                  style: TextStyle(color: AppColors.muted, height: 1.35),
+          startLower = await showCanvasSheet<bool>(
+                context: context,
+                child: CanvasSheetBody(
+                  title: 'Start one level lower for this plan?',
+                  children: [
+                    const Text(
+                      'You have been away 90 days or more. Starting one level lower eases the first plan back.',
+                      style: TextStyle(color: AppColors.muted, height: 1.35),
+                    ),
+                    const SizedBox(height: 14),
+                    PocketPrimaryButton(
+                      label: 'Yes',
+                      onPressed: () => Navigator.pop(context, true),
+                    ),
+                    const SizedBox(height: 8),
+                    PocketGhostButton(
+                      label: 'No',
+                      onPressed: () => Navigator.pop(context, false),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 14),
-                PocketPrimaryButton(
-                  label: 'Yes',
-                  onPressed: () => Navigator.pop(context, true),
-                ),
-                const SizedBox(height: 8),
-                PocketGhostButton(
-                  label: 'No',
-                  onPressed: () => Navigator.pop(context, false),
-                ),
-              ],
-            ),
-          );
+              ) ==
+              true;
         }
       }
       // Rule 10: hit Nest /sessions/return/start before local start.
       try {
         final returned = await ref
             .read(workoutSessionProvider.notifier)
-            .startReturnWorkout(continuePlan: choice == 'continue');
+            .startReturnWorkout(
+              continuePlan: choice == 'continue',
+              startLower: startLower,
+            );
         if (returned != null) {
           if (!mounted) return;
           context.push('/app/workout-log');
@@ -354,8 +359,13 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
         (hasPlan && planDayIsRest(day) && visible.isEmpty);
     final restLocked = isRest && dashboard?.canStartWorkout != true;
     final hold = dashboard?.today['medical_hold'] == true;
-    final empty = restLocked || hold || exercises == null || visible.isEmpty;
-    final exerciseCount = visible.length;
+    final membershipEnded = dashboard?.today['membership_ended'] == true ||
+        dashboard?.profile['membership_ended'] == true;
+    final empty = restLocked ||
+        hold ||
+        membershipEnded ||
+        exercises == null ||
+        visible.isEmpty;
     final profileRoot = dashboard?.profile ?? {};
     final nestedProfile = profileRoot['member'] ?? profileRoot['profile'] ?? profileRoot;
     final placeMap = nestedProfile is Map ? nestedProfile : profileRoot;
@@ -370,7 +380,9 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
     final groups = _groups(visible, section4: section4);
 
     final contentMap = dashboard?.content ?? const {};
-    final emptyTitle = hold
+    final emptyTitle = membershipEnded
+        ? 'Plan ended'
+        : hold
         ? contentCopy(
             contentMap,
             'medical.title',
@@ -381,7 +393,12 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
             : isRest
                 ? contentCopy(contentMap, 'rest.title', 'Rest day')
                 : 'No exercises today';
-    final emptySubtitle = hold
+    final expires =
+        '${dashboard?.today['membership_expires_at'] ?? dashboard?.profile['membership_expires_at'] ?? ''}'
+            .trim();
+    final emptySubtitle = membershipEnded
+        ? 'Your plan ended on ${expires.isEmpty ? 'the expiry date' : expires}. Renew to start today\'s workout.'
+        : hold
         ? contentCopy(
             contentMap,
             'plan.error.heart_consent',
@@ -434,7 +451,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                       borderRadius: BorderRadius.circular(99),
                     ),
                     child: Text(
-                      'Day ${todayIdx + 1}',
+                      'Day ${planDayNumber(day, fallbackIndex: todayIdx)}',
                       style: const TextStyle(
                         color: AppColors.orange,
                         fontWeight: FontWeight.w800,
@@ -457,17 +474,17 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                 empty
                     ? emptySubtitle
                     : () {
-                        final proCount = visible.where((raw) {
-                          final block =
-                              '${raw['block'] ?? raw['category'] ?? ''}'
-                                  .toLowerCase();
-                          return block.contains('pro');
-                        }).length;
-                        final cardio = prefs.cardioEnabled ? ' · + 15 min cardio' : '';
-                        final pro = prefs.proWorkoutEnabled
-                            ? ' · + $proCount stretches'
-                            : '';
-                        return '${prefs.sessionMinutes} min · $exerciseCount exercises$cardio$pro';
+                        return todayWorkoutSubtitle(
+                          minutes: livePlanMinutes(
+                            dashboard?.activePlan,
+                            prefs.sessionMinutes,
+                          ),
+                          exercises: visible,
+                          cardioEnabled: prefs.cardioEnabled,
+                          proWorkoutEnabled: prefs.proWorkoutEnabled,
+                          plan: dashboard?.activePlan,
+                          profile: dashboard?.profile,
+                        );
                       }(),
                 style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
@@ -490,7 +507,12 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                 ),
               ],
               const SizedBox(height: 14),
-              if (empty && !hasPlan)
+              if (membershipEnded)
+                PocketPrimaryButton(
+                  label: 'Renew',
+                  onPressed: () => context.push('/app/plan-ended'),
+                )
+              else if (empty && !hasPlan)
                 PocketPrimaryButton(
                   label: 'Generate plan',
                   onPressed: () => context.go('/app/plan-setup'),
@@ -636,7 +658,24 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
           const SizedBox(height: 14),
           PocketPrimaryButton(
             label: 'Same',
-            onPressed: () => Navigator.pop(context),
+            onPressed: () async {
+              final nav = Navigator.of(context);
+              try {
+                final live = await ref
+                    .read(pocketMemberRepositoryProvider)
+                    .fetchEquipment();
+                final rows = live['equipment'];
+                if (rows is List) {
+                  await ref.read(pocketMemberRepositoryProvider).replaceEquipment(
+                    [
+                      for (final row in rows.whereType<Map>())
+                        Map<String, dynamic>.from(row),
+                    ],
+                  );
+                }
+              } catch (_) {}
+              if (nav.canPop()) nav.pop();
+            },
           ),
         ],
       ),
@@ -656,7 +695,18 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
           const SizedBox(height: 14),
           PocketPrimaryButton(
             label: 'Confirm',
-            onPressed: () => Navigator.pop(context),
+            onPressed: () async {
+              final nav = Navigator.of(context);
+              final value = double.tryParse(weight.text.trim());
+              if (value != null && value > 0) {
+                try {
+                  await ref.read(pocketMemberRepositoryProvider).updateProfile({
+                    'weight_kg': value,
+                  });
+                } catch (_) {}
+              }
+              if (nav.canPop()) nav.pop();
+            },
           ),
         ],
       ),

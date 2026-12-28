@@ -218,7 +218,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       }
     }
     final startFreshIds = next == 'gym'
-        ? EquipmentCatalogRegistry.gymFixedIds.toList()
+        ? gymUsualEquipmentIds()
         : const <String>[];
     ref.read(equipmentDraftProvider.notifier).setDraft(
           place: next,
@@ -850,6 +850,31 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       await _switchToGuided(planType);
       return;
     }
+    final upgrade = await showCanvasSheet<bool>(
+      context: context,
+      child: CanvasSheetBody(
+        title: 'Upgrade to Custom?',
+        children: [
+          const Text(
+            'Custom Plan lets you pick muscles for 3–7 days. Guided stays a 5-day plan.',
+            style: TextStyle(color: AppColors.muted, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          PocketPrimaryButton(
+            label: 'Upgrade to Custom',
+            onPressed: () => Navigator.pop(context, true),
+          ),
+          const SizedBox(height: 8),
+          PocketGhostButton(
+            label: 'Cancel',
+            onPressed: () => Navigator.pop(context, false),
+          ),
+        ],
+      ),
+    );
+    if (upgrade != true || !mounted) return;
+    await context.push('/app/membership');
+    if (!mounted) return;
     if (planType != 'custom') {
       _lastGuidedType = planType;
     }

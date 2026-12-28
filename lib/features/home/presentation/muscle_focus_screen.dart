@@ -158,7 +158,7 @@ class MuscleFocusScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 18),
                   const Text(
-                    'SHOW ON THIS PAGE AND ON HOME',
+                    'Show on this page and on Home',
                     style: TextStyle(
                       color: AppColors.muted,
                       fontWeight: FontWeight.w800,

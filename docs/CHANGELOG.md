@@ -1,5 +1,15 @@
 # CHANGELOG
 
+## 2026-12-28 — Full PDF launch close
+- **What:** Closed remaining member-app PDF gaps: hold set index/logging, gym usual equipment pre-tick, Home/return weight persist, 90-day start-lower, W13 muscle-role colours, live log kcal, H05/W15/T20 membership screens, P22 Upgrade to Custom, H02 copy, and the dead Home bell. Beige matrix 21/0, parity 9/0, launch-gap 26/26. Emulator walk on APK `0.1.15`. Demo restored to Stay Fit / gym / Guided / Full Body.
+- **Why:** The `_2` PDFs still had launch gaps after the plan-data close, and membership H05/W15/T20 had no member screens.
+- **Risk:** medium — store pay, FCM, Superadmin, and partner gym stay out. Jump Rope / Wall Ball still have no photo. Hold 3-set timer, signup gym pre-tick, and the 10+ Welcome back sheet were not fully captured on this emulator walk.
+
+## 2026-12-28 — PDF plan-data close
+- **What:** Guided generate now proves Goal-Wise day tables with `plan-pdf-table-parity.cjs` (session kind, listed muscles, rest 6–7, cardio, Pro). Gym generate always includes Pull Up Bar and Olympic Plate. Hold UI/API expose Rule 3A set seconds, including Intermediate 45+45+60. Muscle Focus splits done work from `exercise_muscles` 60/30/10. Home/Workout Day X and PDF focus lines follow the live plan day; Home cardio/Pro copy follows plan toggles. No-equipment signup skips Cardio.
+- **Why:** Client PDFs still did not match live Home, Workout, and Plan Setup labels even after the 25 Dec smoke walk.
+- **Risk:** low for generate tables — beige parity 9/0 and matrix 21/0. Flutter label changes are in source; no new APK or emulator walk this round. Partner gym, payments, FCM, and equipment photo upload stay out.
+
 ## 2026-12-25 — Beige 0.1.13 live emulator QA close
 - **What:** Walked installed beige APK `0.1.13+14` on `emulator-5554` through Pass 1–7: Home, Guided Full/Upper/Lower, No equipment, Custom Design/Save/Delete/Edit/Keep old/Use, workout start/log/skip/pause, Settings, Help, and My Voice. Report `docs/qa/emulator-deep-qa-2026-12-25.md` is **94 PASS / 0 FAIL / 0 BLOCKED / 3 SKIP**. Demo was restored to Stay Fit / Guided / Full Body. Client arm64 APK `dist/pocket-member-beige-0.1.13-arm64.apk` was not rebuilt.
 - **Why:** Close the 24–25 Dec Custom plans ship with a live emulator proof after earlier skipped walks.

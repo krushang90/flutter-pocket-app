@@ -145,7 +145,7 @@ class SignupDraft {
       SignupStepId.experience,
       SignupStepId.trainPlace,
       if (trainPlace != 'none') SignupStepId.equipment,
-      SignupStepId.cardio,
+      if (trainPlace != 'none') SignupStepId.cardio,
       SignupStepId.goal,
       SignupStepId.planType,
       SignupStepId.injuries,

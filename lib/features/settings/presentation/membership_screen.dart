@@ -5,6 +5,7 @@ import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/network/member_api.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../home/presentation/member_data_controller.dart';
 
 class MembershipScreen extends ConsumerStatefulWidget {
   const MembershipScreen({super.key});
@@ -61,6 +62,11 @@ class _MembershipScreenState extends ConsumerState<MembershipScreen> {
       }
       return code ?? 'Plan';
     }
+    final dash = ref.watch(memberDashboardProvider).value;
+    final planKind =
+        '${dash?.activePlan['plan_kind'] ?? ''}'.toLowerCase() == 'custom'
+            ? 'Custom'
+            : 'Guided';
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -106,7 +112,7 @@ class _MembershipScreenState extends ConsumerState<MembershipScreen> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            'Start ${row['starts_at'] ?? '—'} · Expiry ${row['expires_at'] ?? '—'}',
+                            '$planKind · Start ${row['starts_at'] ?? '—'} · Expiry ${row['expires_at'] ?? '—'}',
                             style: const TextStyle(color: AppColors.muted),
                           ),
                           const SizedBox(height: 16),

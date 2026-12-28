@@ -183,12 +183,14 @@ class PocketMemberRepository {
 
   Future<Map<String, dynamic>> startReturnNestSession({
     bool continuePlan = false,
+    bool startLower = false,
   }) async {
     if (await _isDemoSession()) {
       return const {'ok': true, 'demo': true, 'session': null, 'exercises': []};
     }
     return sessionApi.startReturnSession({
       if (continuePlan) 'continue_plan': true,
+      if (startLower) 'start_lower': true,
     });
   }
 
@@ -830,6 +832,21 @@ Map<String, dynamic> _normalizeExerciseRow(Map raw) {
   if (ex['sec_per_rep'] == null) {
     ex['sec_per_rep'] =
         ex['plan_sec_per_rep'] ?? planExMap?['sec_per_rep'];
+  }
+  if (ex['hold_set_seconds'] == null) {
+    ex['hold_set_seconds'] =
+        ex['plan_hold_set_seconds'] ?? planExMap?['hold_set_seconds'];
+  }
+  for (final key in ['primary_muscles', 'secondary_muscles', 'third_muscles']) {
+    if (ex[key] == null) {
+      ex[key] = planExMap?[key] ?? catalogMap?[key];
+    }
+  }
+  if (ex['figure_url'] == null) {
+    ex['figure_url'] = catalogMap?['figure_url'] ?? planExMap?['figure_url'];
+  }
+  if (ex['kcal'] == null) {
+    ex['kcal'] = planExMap?['kcal'] ?? catalogMap?['kcal'];
   }
 
   return ex;

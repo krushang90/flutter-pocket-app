@@ -11,6 +11,7 @@ import '../../catalog/data/catalog_providers.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../../core/widgets/pocket_network_image.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
@@ -148,8 +149,17 @@ Map<String, dynamic>? _currentExercise(WorkoutSessionUi ui) =>
 int _exerciseKcal(Map<String, dynamic>? exercise) {
   if (exercise == null) return 8;
   final n = exercise['kcal'] ?? exercise['calories'] ?? exercise['cal'];
-  if (n is num) return n.round();
-  return int.tryParse('$n') ?? 0;
+  if (n is num && n > 0) return n.round();
+  final parsed = int.tryParse('$n');
+  if (parsed != null && parsed > 0) return parsed;
+  final seconds = exercise['planned_seconds'] ?? exercise['plan_planned_seconds'];
+  final minutes = seconds is num
+      ? seconds / 60
+      : (double.tryParse('$seconds') ?? 0) / 60;
+  if (minutes <= 0) return 0;
+  const met = 5.0;
+  const weightKg = 70.0;
+  return ((met * 3.5 * weightKg) / 200 * minutes).round().clamp(1, 999);
 }
 
 List<(String, int)> _liveBurnRows(ActiveSession? session) {
@@ -264,6 +274,14 @@ List<int> _holdSeconds(
   int setCount, {
   Map<String, dynamic>? exercise,
 }) {
+  final rawSets = exercise?['hold_set_seconds'];
+  if (rawSets is List && rawSets.isNotEmpty) {
+    return [
+      for (var i = 0; i < setCount; i++)
+        _asSeconds(rawSets[i < rawSets.length ? rawSets[i] : rawSets.last]) ??
+            45,
+    ];
+  }
   final fromPlan = _asSeconds(
     exercise?['hold_seconds'] ??
         exercise?['plan_hold_seconds'] ??
@@ -434,18 +452,20 @@ String _todayFocusSubtitle(WidgetRef ref) {
   final days = dash?.planDays ?? const <Map<String, dynamic>>[];
   final idx = dash?.todayDayIndex ?? 0;
   Map<String, dynamic>? day;
+  final due = idx + 1;
   for (final row in days) {
     final n = row['day_index'] ?? row['day'] ?? row['index'];
-    if (n is num && n.toInt() == idx) {
+    if (n is num && n.toInt() == due) {
       day = row;
       break;
     }
   }
   day ??= (idx >= 0 && idx < days.length) ? days[idx] : null;
+  final dayNo = planDayNumber(day, fallbackIndex: idx);
   final focus = planDayFocus(day, fallback: '');
   if (dash?.isRestDay == true) return 'Rest day';
-  if (focus.isEmpty) return 'Day ${idx + 1}';
-  return 'Day ${idx + 1} · $focus';
+  if (focus.isEmpty) return 'Day $dayNo';
+  return 'Day $dayNo · $focus';
 }
 
 class WorkoutMedicalScreen extends ConsumerWidget {
@@ -820,6 +840,13 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                         : '${exercise['sets'] ?? 3} sets × ${exercise['reps'] ?? '10-12'} reps · 60 s rest',
                     style: const TextStyle(color: AppColors.muted),
                   ),
+                  Text(
+                    '≈ ${_exerciseKcal(exercise)} kcal this exercise',
+                    style: const TextStyle(
+                      color: AppColors.orange,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
                   const SizedBox(height: 10),
                   Align(
                     alignment: Alignment.centerLeft,
@@ -1081,7 +1108,7 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
   var _started = true;
   var _running = false;
   Timer? _timer;
-  var _setIndex = 1;
+  var _setIndex = 0;
 
   @override
   void initState() {
@@ -1557,10 +1584,10 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                     label: 'Next exercise',
                     onPressed: () async {
                       if (!_started) _start(target);
+                      if (sets.isNotEmpty) {
+                        await ref.read(workoutSessionProvider.notifier).completeSet(_setIndex);
+                      }
                       if (_setIndex + 1 < holds.length) {
-                        if (sets.isNotEmpty) {
-                          await ref.read(workoutSessionProvider.notifier).completeSet(_setIndex);
-                        }
                         setState(() {
                           _setIndex += 1;
                           _started = false;
@@ -2658,12 +2685,27 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
                     style: const TextStyle(color: AppColors.navy, height: 1.4),
                   ),
                   const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      Expanded(child: _figure('Front', back: false)),
-                      const SizedBox(width: 8),
-                      Expanded(child: _figure('Back', back: true)),
-                    ],
+                  Builder(
+                    builder: (context) {
+                      final figure =
+                          '${exercise?['figure_url'] ?? ''}'.trim();
+                      if (figure.startsWith('http')) {
+                        return ClipRRect(
+                          borderRadius: BorderRadius.circular(16),
+                          child: PocketNetworkImage(
+                            url: figure,
+                            size: 220,
+                          ),
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: _figure('Front', back: false)),
+                          const SizedBox(width: 8),
+                          Expanded(child: _figure('Back', back: true)),
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 10),
                   Builder(
@@ -2695,12 +2737,7 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
                     },
                   ),
                   const SizedBox(height: 12),
-                  if (muscle != null && muscle.trim().isNotEmpty)
-                    _legend(
-                      AppColors.legendPrimary,
-                      muscle,
-                      'Primary muscle for this exercise',
-                    ),
+                  ..._muscleRoleLegends(exercise, muscle),
                   const SizedBox(height: 8),
                   const Text(
                     'Tap an area to see its name and share. On the workout summary and Muscle focus page, darker means a bigger share of your sets. Display only; it never changes your plan.',
@@ -2726,6 +2763,42 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+
+  List<String> _muscleNames(Map<String, dynamic>? exercise, String key) {
+    final raw = exercise?[key];
+    if (raw is! List) return const [];
+    return [
+      for (final row in raw)
+        '$row'.trim().replaceAll('_', ' '),
+    ].where((s) => s.isNotEmpty).toList();
+  }
+
+  List<Widget> _muscleRoleLegends(
+    Map<String, dynamic>? exercise,
+    String? fallback,
+  ) {
+    final primary = _muscleNames(exercise, 'primary_muscles');
+    final secondary = _muscleNames(exercise, 'secondary_muscles');
+    final third = _muscleNames(exercise, 'third_muscles');
+    if (primary.isEmpty && secondary.isEmpty && third.isEmpty) {
+      if (fallback == null || fallback.trim().isEmpty) return const [];
+      return [
+        _legend(
+          AppColors.legendPrimary,
+          fallback,
+          'Primary muscle for this exercise',
+        ),
+      ];
+    }
+    return [
+      for (final name in primary)
+        _legend(AppColors.legendPrimary, name, 'Primary'),
+      for (final name in secondary)
+        _legend(AppColors.legendSecondary, name, 'Secondary 1'),
+      for (final name in third)
+        _legend(AppColors.legendTertiary, name, 'Secondary 2'),
+    ];
   }
 
   Widget _legend(Color color, String name, String share) {

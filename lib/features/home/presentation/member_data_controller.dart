@@ -203,8 +203,11 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
       exercises = extractExercises(plans, dayIndex: dayIndex);
     }
     final medicalHold = today['medical_hold'] == true;
+    final membershipEnded = today['membership_ended'] == true ||
+        profile['membership_ended'] == true;
     final canStart = !restLocked &&
         !medicalHold &&
+        !membershipEnded &&
         (today['can_start'] == true ||
             (hasPlan && !isRest && exercises.isNotEmpty));
     _loadedAt = DateTime.now();
@@ -292,11 +295,48 @@ List<String> _dayMuscleCodes(Map<String, dynamic>? day) {
   return codes;
 }
 
+int planDayNumber(Map<String, dynamic>? day, {int fallbackIndex = 0}) {
+  final n = day?['day_index'];
+  if (n is num && n.toInt() > 0) return n.toInt();
+  final parsed = int.tryParse('$n');
+  if (parsed != null && parsed > 0) return parsed;
+  return fallbackIndex + 1;
+}
+
+String _pdfMuscleName(String code) {
+  switch (code.trim().toLowerCase()) {
+    case 'traps_neck':
+      return 'Traps & Neck';
+    case 'lower_back':
+      return 'Lower Back';
+    default:
+      return _titleMuscle(code);
+  }
+}
+
+String _pdfSessionPrefix(String kind) {
+  switch (kind.trim().toLowerCase()) {
+    case 'core_equip':
+      return 'Core + Equip.';
+    case 'equipment':
+      return 'Equip.';
+    case 'core':
+      return 'Core';
+    case 'floor':
+      return 'Floor Work';
+    default:
+      return '';
+  }
+}
+
 String planDayFocus(Map<String, dynamic>? day, {String fallback = 'Workout'}) {
   final muscles = _dayMuscleCodes(day);
-  if (muscles.isNotEmpty) {
-    return muscles.map(_titleMuscle).where((s) => s.isNotEmpty).join(' · ');
+  final names = muscles.map(_pdfMuscleName).where((s) => s.isNotEmpty).join(' + ');
+  final prefix = _pdfSessionPrefix('${day?['session_kind'] ?? ''}');
+  if (names.isNotEmpty && prefix.isNotEmpty) {
+    return '$prefix ($names)';
   }
+  if (names.isNotEmpty) return names;
   final raw = '${day?['name'] ?? day?['title'] ?? ''}'.trim();
   if (raw.isEmpty) return fallback;
   final cut = raw.indexOf('·');
@@ -307,6 +347,53 @@ String planDayFocus(Map<String, dynamic>? day, {String fallback = 'Workout'}) {
     return fallback;
   }
   return focus;
+}
+
+String todayWorkoutSubtitle({
+  required int minutes,
+  required List<Map<String, dynamic>> exercises,
+  required bool cardioEnabled,
+  required bool proWorkoutEnabled,
+  Map<String, dynamic>? plan,
+  Map<String, dynamic>? profile,
+}) {
+  var strength = 0;
+  var hasCardio = false;
+  var hasPro = false;
+  var proCount = 0;
+  for (final raw in exercises) {
+    final block = '${raw['block'] ?? raw['category'] ?? raw['plan_block'] ?? ''}'
+        .toLowerCase();
+    if (block.contains('cardio')) {
+      hasCardio = true;
+      continue;
+    }
+    if (block.contains('pro')) {
+      hasPro = true;
+      proCount += 1;
+      continue;
+    }
+    strength += 1;
+  }
+  final planCardio = plan?['cardio_extra_on'];
+  final planPro = plan?['pro_workout_on'];
+  final profileCardio = profile?['cardio_extra_on'];
+  final profilePro = profile?['pro_workout_on'];
+  final showCardio = cardioEnabled &&
+      hasCardio &&
+      planCardio != false &&
+      profileCardio != false;
+  final showPro =
+      proWorkoutEnabled && hasPro && planPro != false && profilePro != false;
+  final cardio = showCardio ? ' · + 15 min cardio' : '';
+  final pro = showPro ? ' · + $proCount stretches' : '';
+  return '$minutes min · $strength exercises$cardio$pro';
+}
+
+int livePlanMinutes(Map<String, dynamic>? plan, int fallback) {
+  final raw = plan?['duration_min'] ?? plan?['session_duration_min'];
+  if (raw is num && raw.toInt() > 0) return raw.toInt();
+  return int.tryParse('$raw') ?? fallback;
 }
 
 final equipmentListProvider =

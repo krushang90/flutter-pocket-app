@@ -1525,7 +1525,7 @@ class _EquipmentBody extends ConsumerWidget {
         const SizedBox(height: 8),
         Text(
           gym
-              ? 'At a Gym: tick each machine you use. Your plan only uses exercises for ticked equipment.'
+              ? 'At a Gym: usual equipment is pre-ticked. Pull Up Bar and Olympic Plate stay locked. Untick anything you will not use.'
               : 'Home with equipment: common home items first, nothing ticked. Anything else is under Add more.',
           style: const TextStyle(color: AppColors.muted, height: 1.35),
         ),
