@@ -9,10 +9,15 @@ import '../../../core/storage/onboarding_store.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
 import '../../home/data/pocket_member_repository.dart';
+import '../../home/presentation/member_data_controller.dart';
+import '../../home/presentation/notifications_screen.dart';
 import '../../onboarding/data/onboarding_repository.dart';
 import '../../onboarding/domain/signup_draft.dart';
+import '../../onboarding/presentation/signup_controller.dart';
+import '../../plan_setup/data/equipment_draft_store.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../plan_setup/data/home_profile_options.dart';
+import '../../workout/presentation/workout_session_controller.dart';
 import '../data/auth_repository.dart';
 import '../data/mock_auth.dart';
 import '../domain/auth_models.dart';
@@ -30,6 +35,20 @@ class AuthController extends Notifier<AuthState> {
   OnboardingStore get _gates => ref.read(onboardingStoreProvider);
 
   String _mockProfileKey(String phone) => 'mock_profile_done_$phone';
+
+  void _clearMemberCaches() {
+    try {
+      ref.read(final9PrefsProvider.notifier).cancelPendingSync();
+    } catch (_) {}
+    ref.invalidate(memberDashboardProvider);
+    ref.invalidate(equipmentListProvider);
+    ref.invalidate(final9PrefsProvider);
+    ref.invalidate(equipmentDraftProvider);
+    ref.invalidate(workoutSessionProvider);
+    ref.invalidate(pocketUiProvider);
+    ref.invalidate(notificationsProvider);
+    ref.invalidate(signupControllerProvider);
+  }
 
   Future<AuthStatus> _resolveMockGate(String phone) async {
     final prefs = await SharedPreferences.getInstance();
@@ -240,6 +259,7 @@ class AuthController extends Notifier<AuthState> {
               )
             : await _repo.verifyOtp(phone: phone, code: code);
         final ents = MemberEntitlements.fromJson(result.entitlements);
+        _clearMemberCaches();
         final gate = await _resolveAfterAuth(phone, verify: result);
         state = AuthState(
           status: gate,
@@ -283,6 +303,7 @@ class AuthController extends Notifier<AuthState> {
         (MockAuth.isMockPhone(phone) && MockAuth.isMockOtp(code))) {
       try {
         final result = await _repo.verifyMockOtp(phone: phone);
+        _clearMemberCaches();
         final gate = await _resolveMockGate(phone);
         state = AuthState(
           status: gate,
@@ -342,10 +363,12 @@ class AuthController extends Notifier<AuthState> {
         busy: false,
       );
       return true;
-    } on ApiFailure {
+    } on ApiFailure catch (e) {
       state = state.copyWith(
         busy: false,
-        error: 'Could not save your profile. Try again.',
+        error: e.message.isEmpty
+            ? 'Could not save your profile. Try again.'
+            : e.message,
       );
       return false;
     }
@@ -419,6 +442,7 @@ class AuthController extends Notifier<AuthState> {
           'cardio_names': cardioNames,
           'equip_setup_complete': true,
         });
+        await _gates.setFirstPlanType(phone, draft.planType);
       }
       await _seedFinal9PrefsFromOnboarding(payload);
       try {
@@ -466,10 +490,12 @@ class AuthController extends Notifier<AuthState> {
         isMock: mock,
       );
       return true;
-    } on ApiFailure {
+    } on ApiFailure catch (e) {
       state = state.copyWith(
         busy: false,
-        error: 'Could not save your answers. Try again.',
+        error: e.message.isEmpty
+            ? 'Could not save your answers. Try again.'
+            : e.message,
       );
       return false;
     } catch (e) {
@@ -527,8 +553,7 @@ class AuthController extends Notifier<AuthState> {
         return true;
       }
       // Prefs seeded from onboarding profile; merge with server profile.
-      final prefs = await ref.read(final9PrefsStoreProvider).load();
-      await _onboarding.completePlanGeneration(phone, prefs: prefs);
+      await _onboarding.completePlanGeneration(phone);
       // Stay on S17 until the reminder Yes / Not now choice.
       state = state.copyWith(busy: false, isMock: false);
       return true;
@@ -548,6 +573,7 @@ class AuthController extends Notifier<AuthState> {
 
   Future<void> signOut() async {
     final phone = state.phone;
+    _clearMemberCaches();
     await _repo.signOut();
     if (phone != null && phone.isNotEmpty) {
       await _gates.clearForPhone(phone);

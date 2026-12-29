@@ -336,6 +336,16 @@ String canvasGroupTitle(String categoryId) {
   return titles[categoryId] ?? categoryId.toUpperCase();
 }
 
+bool isCardioEquipmentId(String id) {
+  final raw = id.trim();
+  if (raw.isEmpty) return false;
+  if (raw.startsWith('cardio__')) return true;
+  final item = findCatalogItem(raw);
+  if (item?.categoryId == 'cardio') return true;
+  final slug = item?.catalogSlug ?? EquipmentCatalogRegistry.legacyIdFor(raw);
+  return slug != null && slug.startsWith('cardio__');
+}
+
 bool equipmentListHasStrength(Iterable<String> ids) {
   for (final raw in ids) {
     final id = raw.trim();

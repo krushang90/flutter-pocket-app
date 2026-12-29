@@ -465,13 +465,16 @@ class EquipmentListController
     List<Map<String, dynamic>> rows, {
     String? place,
   }) async {
-    state = const AsyncLoading();
-    state = await AsyncValue.guard(() async {
+    final previous = state;
+    try {
       await ref
           .read(pocketMemberRepositoryProvider)
           .replaceEquipment(rows, place: place);
-      return _load();
-    });
+      state = AsyncData(await _load());
+    } catch (e, st) {
+      state = previous.hasValue ? previous : AsyncError(e, st);
+      rethrow;
+    }
   }
 }
 

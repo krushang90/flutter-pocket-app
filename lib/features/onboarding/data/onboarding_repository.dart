@@ -5,9 +5,7 @@ import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/network/member_api.dart';
 import '../../../core/storage/onboarding_store.dart';
 import '../../auth/domain/auth_models.dart';
-import '../../home/data/plan_generate_payload.dart';
-import '../../plan_setup/data/final9_prefs_store.dart';
-import '../../plan_setup/data/home_profile_options.dart';
+import '../../equipment/data/home_equipment_catalog.dart';
 
 final onboardingRepositoryProvider = Provider<OnboardingRepository>((ref) {
   return OnboardingRepository(
@@ -100,6 +98,30 @@ class OnboardingRepository {
     } catch (e) {
       throw mapDioToApiFailure(e, endpoint: '/home-gym/profile');
     }
+    await persistSignupHealth(payload);
+  }
+
+  Future<void> persistSignupHealth(HomeOnboardingPayload payload) async {
+    final injuryLabels = payload.injuries
+        .where((i) => i.trim().isNotEmpty && i != 'None')
+        .toList();
+    try {
+      await memberApi.replaceMembersInjuries(
+        injuryIds: injuryLabels,
+        labels: injuryLabels,
+      );
+      await memberApi.replaceMembersMedical(
+        medicalIds: payload.medicalProblems
+            .where((m) => m.trim().isNotEmpty)
+            .toList(),
+        labels: payload.medicalProblems
+            .where((m) => m.trim().isNotEmpty)
+            .toList(),
+        consent: payload.medicalConsent,
+      );
+    } catch (e) {
+      throw mapDioToApiFailure(e, endpoint: '/members/me/injuries');
+    }
   }
 
   Future<void> skipOrCompleteEquipment(String phone) async {
@@ -111,87 +133,70 @@ class OnboardingRepository {
     }
   }
 
-  Future<void> completePlanGeneration(
-    String phone, {
-    Final9Prefs? prefs,
-  }) async {
-    Map<String, dynamic> profile = {};
-    Map<String, dynamic> runtime = {};
+  Future<void> completePlanGeneration(String phone) async {
+    Map<String, dynamic> profile;
     try {
       profile = await memberApi.fetchHomeGymProfile();
-    } catch (_) {
-      // Profile optional for payload defaults.
+    } catch (e) {
+      throw mapDioToApiFailure(e, endpoint: '/members/me');
     }
-    try {
-      runtime = await memberApi.fetchHomeGymRuntime();
-    } catch (_) {
-      final nested = profile['member'] ?? profile['profile'];
-      final map = nested is Map
-          ? Map<String, dynamic>.from(nested)
-          : profile;
-      runtime = {
-        'runtime': map['pocket_runtime'] is Map
-            ? Map<String, dynamic>.from(map['pocket_runtime'] as Map)
-            : <String, dynamic>{},
-      };
+    final nestedRaw = profile['member'] ?? profile['profile'] ?? profile;
+    if (nestedRaw is! Map) {
+      throw ApiFailure(
+        'Could not load your profile. Try again.',
+        endpoint: '/members/me',
+      );
     }
-    final effectivePrefs =
-        prefs ??
-        (runtime.isNotEmpty
-            ? Final9Prefs.fromRuntimePayload(runtime)
-            : const Final9Prefs());
-    await memberApi.updateHomeGymProfile({
-      'goal': goalApiFromLabel(effectivePrefs.goal),
-      'session_duration_min': effectivePrefs.sessionMinutes,
-      'cardio_extra_on': effectivePrefs.cardioEnabled,
-      'pro_workout_on': effectivePrefs.proWorkoutEnabled,
-    });
-    final injuryLabels = effectivePrefs.injuries
-        .where((i) => i.trim().isNotEmpty && i != 'None')
-        .toList();
-    await memberApi.replaceMembersInjuries(
-      injuryIds: injuryLabels,
-      labels: injuryLabels,
-    );
-    final medicalLabels = effectivePrefs.medicalProblems
-        .where((m) => m.trim().isNotEmpty)
-        .toList();
-    await memberApi.replaceMembersMedical(
-      medicalIds: medicalLabels,
-      labels: medicalLabels,
-      consent: effectivePrefs.medicalConsent,
-    );
-    var body = buildPlanGeneratePayload(
-      profile: profile,
-      prefs: effectivePrefs,
-      runtime: runtime,
-    );
+    final nested = Map<String, dynamic>.from(nestedRaw);
+    final place =
+        '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? ''}'
+            .trim();
+    if (place != 'gym' && place != 'home' && place != 'none') {
+      throw ApiFailure(
+        'Could not read where you train. Try again.',
+        endpoint: '/members/me',
+      );
+    }
+    var hasStrength = place != 'none';
+    if (place != 'none') {
+      try {
+        final live = await memberApi.fetchHomeGymEquipment(place: place);
+        final rows = live['equipment'];
+        final ids = <String>[
+          if (rows is List)
+            for (final row in rows.whereType<Map>())
+              if (row['selected'] == true)
+                '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+        ].where((id) => id.trim().isNotEmpty).toList();
+        hasStrength = equipmentListHasStrength(ids);
+      } catch (e) {
+        throw mapDioToApiFailure(e, endpoint: '/members/me/equipment');
+      }
+    }
+    final goal = '${nested['goal'] ?? ''}'.trim().toLowerCase();
+    var planType = (await gates.firstPlanType(phone)) ?? 'full_body';
+    if (goal.contains('fat') &&
+        (planType == 'upper_body' || planType == 'lower_body')) {
+      planType = 'full_body';
+    }
+    if (place == 'none' || !hasStrength) {
+      planType = 'without_equipment';
+    }
+    final body = <String, dynamic>{'plan_type': planType};
     try {
       await memberApi.generateHomeGymPlan(body);
-    } catch (_) {
-      body = {...body, 'plan_type': 'full_body'};
-      try {
-        await memberApi.generateHomeGymPlan(body);
-      } catch (e2) {
-        throw mapDioToApiFailure(e2, endpoint: '/plans/generate');
-      }
+    } catch (e) {
+      throw mapDioToApiFailure(e, endpoint: '/plans/generate');
     }
     if (!await _hasActivePlan()) {
-      try {
-        await memberApi.generateHomeGymPlan({
-          ...body,
-          'plan_type': 'full_body',
-        });
-      } catch (_) {}
-      if (!await _hasActivePlan()) {
-        throw ApiFailure(
-          'Plan was not saved. Open Plan Setup and generate again.',
-          endpoint: '/plans/active',
-        );
-      }
+      throw ApiFailure(
+        'Plan was not saved. Open Plan Setup and generate again.',
+        endpoint: '/plans/active',
+      );
     }
 
     await gates.setPlanDone(phone);
+    await gates.clearFirstPlanType(phone);
     try {
       await memberApi.updateHomeGymRuntime({'plan_generation_complete': true});
     } catch (_) {}

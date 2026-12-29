@@ -6,7 +6,9 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/storage/pocket_ui_store.dart';
+import '../../auth/domain/auth_models.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
@@ -200,12 +202,18 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
     final address = nested['address'] is Map
         ? Map<String, dynamic>.from(nested['address'] as Map)
         : const <String, dynamic>{};
-    _house = TextEditingController(text: '${address['building'] ?? nested['building_name'] ?? ''}');
-    _area = TextEditingController(text: '${address['area'] ?? nested['area'] ?? ''}');
-    _city = TextEditingController(text: '${nested['city'] ?? address['city'] ?? ''}');
-    _pin = TextEditingController(text: '${address['pin'] ?? nested['postal_code'] ?? ''}');
-    _country = '${nested['address_country'] ?? nested['country'] ?? 'India'}'.trim();
-    if (_country.isEmpty) _country = 'India';
+    final parsed = parseSavedAddress(
+      building: '${address['building'] ?? nested['building_name'] ?? ''}',
+      area: '${address['area'] ?? nested['area'] ?? ''}',
+      city: '${nested['city'] ?? address['city'] ?? nested['address_line'] ?? ''}',
+      postalCode: '${address['pin'] ?? nested['postal_code'] ?? ''}',
+      country: '${nested['address_country'] ?? nested['country'] ?? 'India'}',
+    );
+    _house = TextEditingController(text: parsed.building);
+    _area = TextEditingController(text: parsed.area);
+    _city = TextEditingController(text: parsed.city);
+    _pin = TextEditingController(text: parsed.postalCode);
+    _country = parsed.country;
   }
 
   @override
@@ -234,16 +242,22 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
           setState(() => _busy = true);
           try {
             await ref.read(pocketMemberRepositoryProvider).updateProfile({
-              'city': _city.text.trim(),
-              'building_name': _house.text.trim(),
-              'area': _area.text.trim(),
-              'postal_code': _pin.text.trim(),
+              'address_line': joinAddressLine(
+                buildingName: _house.text,
+                area: _area.text,
+                city: _city.text,
+                postalCode: _pin.text,
+                country: _country,
+              ),
               'address_country': _country,
               'country': _country,
             });
             await ref.read(memberDashboardProvider.notifier).refresh();
             if (context.mounted) context.pop();
-          } catch (_) {
+          } catch (e) {
+            if (context.mounted) {
+              showPocketNotice(context, memberFacingError(e), error: true);
+            }
           } finally {
             if (mounted) setState(() => _busy = false);
           }

@@ -182,17 +182,118 @@ class HomeOnboardingPayload {
         'country': country,
         'train_place': trainPlace,
         'training_place': trainPlace,
-        'address_line': [
-          if (blockNo.trim().isNotEmpty) blockNo.trim(),
-          if (buildingName.trim().isNotEmpty) buildingName.trim(),
-          if (area.trim().isNotEmpty) area.trim(),
-          if (city.trim().isNotEmpty) city.trim(),
-          if (postalCode.trim().isNotEmpty) postalCode.trim(),
-          if (state.trim().isNotEmpty) state.trim(),
-          if (country.trim().isNotEmpty) country.trim(),
-        ].join(', '),
+        'address_line': joinAddressLine(
+          blockNo: blockNo,
+          buildingName: buildingName,
+          area: area,
+          city: city,
+          postalCode: postalCode,
+          state: state,
+          country: country,
+        ),
         'address_country': country.trim().isEmpty ? 'India' : country.trim(),
       };
+}
+
+String joinAddressLine({
+  String blockNo = '',
+  String buildingName = '',
+  String area = '',
+  String city = '',
+  String postalCode = '',
+  String state = '',
+  String country = '',
+}) {
+  final joined = [
+    if (blockNo.trim().isNotEmpty) blockNo.trim(),
+    if (buildingName.trim().isNotEmpty) buildingName.trim(),
+    if (area.trim().isNotEmpty) area.trim(),
+    if (city.trim().isNotEmpty) city.trim(),
+    if (postalCode.trim().isNotEmpty) postalCode.trim(),
+    if (state.trim().isNotEmpty) state.trim(),
+    if (country.trim().isNotEmpty) country.trim(),
+  ].join(', ');
+  if (joined.length <= 240) return joined;
+  return joined.substring(0, 240);
+}
+
+class ParsedAddress {
+  const ParsedAddress({
+    this.building = '',
+    this.area = '',
+    this.city = '',
+    this.postalCode = '',
+    this.country = 'India',
+  });
+
+  final String building;
+  final String area;
+  final String city;
+  final String postalCode;
+  final String country;
+}
+
+/// Backend returns the whole `address_line` as `city`. Parse it back when needed.
+ParsedAddress parseSavedAddress({
+  String building = '',
+  String area = '',
+  String city = '',
+  String postalCode = '',
+  String country = 'India',
+}) {
+  final rawCity = city.trim();
+  final filledBuilding = building.trim();
+  final filledArea = area.trim();
+  final filledPin = postalCode.trim();
+  final filledCountry = country.trim().isEmpty ? 'India' : country.trim();
+  final looksJoined = rawCity.contains(',') &&
+      (filledBuilding.isEmpty ||
+          (filledPin.isNotEmpty && rawCity.contains(filledPin)) ||
+          rawCity.split(',').length >= 3);
+  if (!looksJoined) {
+    return ParsedAddress(
+      building: filledBuilding,
+      area: filledArea,
+      city: rawCity,
+      postalCode: filledPin,
+      country: filledCountry,
+    );
+  }
+  final parts = [
+    for (final part in rawCity.split(','))
+      if (part.trim().isNotEmpty) part.trim(),
+  ];
+  var nextCountry = filledCountry;
+  if (parts.isNotEmpty &&
+      (parts.last.toLowerCase() == filledCountry.toLowerCase() ||
+          parts.last.toLowerCase() == 'india')) {
+    nextCountry = parts.removeLast();
+  }
+  var nextPin = filledPin;
+  final pinIndex = parts.indexWhere((p) => RegExp(r'^\d{6}$').hasMatch(p));
+  if (pinIndex >= 0) {
+    nextPin = parts.removeAt(pinIndex);
+  }
+  var nextBuilding = filledBuilding;
+  var nextArea = filledArea;
+  var nextCity = '';
+  if (parts.length >= 3) {
+    nextBuilding = nextBuilding.isEmpty ? parts[0] : nextBuilding;
+    nextArea = nextArea.isEmpty ? parts[1] : nextArea;
+    nextCity = parts.sublist(2).join(', ');
+  } else if (parts.length == 2) {
+    nextBuilding = nextBuilding.isEmpty ? parts[0] : nextBuilding;
+    nextCity = parts[1];
+  } else if (parts.length == 1) {
+    nextCity = parts[0];
+  }
+  return ParsedAddress(
+    building: nextBuilding,
+    area: nextArea,
+    city: nextCity,
+    postalCode: nextPin,
+    country: nextCountry,
+  );
 }
 
 class AuthState {

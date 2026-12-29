@@ -167,17 +167,33 @@ class Final9Prefs {
 }
 
 class Final9PrefsUi {
-  const Final9PrefsUi({required this.prefs, this.dirty = false, this.ready = false});
+  const Final9PrefsUi({
+    required this.prefs,
+    this.dirty = false,
+    this.ready = false,
+    this.loadFailed = false,
+    this.healthDirty = false,
+  });
 
   final Final9Prefs prefs;
   final bool dirty;
   final bool ready;
+  final bool loadFailed;
+  final bool healthDirty;
 
-  Final9PrefsUi copyWith({Final9Prefs? prefs, bool? dirty, bool? ready}) {
+  Final9PrefsUi copyWith({
+    Final9Prefs? prefs,
+    bool? dirty,
+    bool? ready,
+    bool? loadFailed,
+    bool? healthDirty,
+  }) {
     return Final9PrefsUi(
       prefs: prefs ?? this.prefs,
       dirty: dirty ?? this.dirty,
       ready: ready ?? this.ready,
+      loadFailed: loadFailed ?? this.loadFailed,
+      healthDirty: healthDirty ?? this.healthDirty,
     );
   }
 }
@@ -203,16 +219,33 @@ class Final9PrefsStore {
         }
       } catch (_) {}
       return prefs;
-    } catch (_) {
-      return const Final9Prefs();
+    } catch (e) {
+      throw ApiFailure(
+        memberFacingLoadError(e),
+        endpoint: '/members/me/runtime',
+      );
     }
   }
 
   Future<void> save(Final9Prefs prefs) async {
-    try {
-      await _repo.updateRuntime(prefs.toRuntimePatch());
-    } catch (_) {}
+    await persistPlanSettings(prefs);
   }
+
+  /// Persist goal, duration, and toggles on the profile. Runtime PUT drops these.
+  Future<void> persistPlanSettings(Final9Prefs prefs) async {
+    await _repo.updateProfile({
+      'goal': goalApiFromLabel(prefs.goal),
+      'session_duration_min': prefs.sessionMinutes,
+      'cardio_extra_on': prefs.cardioEnabled,
+      'pro_workout_on': prefs.proWorkoutEnabled,
+      'outdoor_cardio_on': prefs.outdoorCardioEnabled,
+    });
+  }
+}
+
+String memberFacingLoadError(Object e) {
+  if (e is ApiFailure) return e.message;
+  return 'Could not load your plan settings. Try again.';
 }
 
 final final9PrefsStoreProvider = Provider<Final9PrefsStore>((ref) {
@@ -237,8 +270,38 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
   }
 
   Future<void> _hydrate() async {
-    final loaded = await ref.read(final9PrefsStoreProvider).load();
+    await retryLoad();
+  }
+
+  Future<bool> retryLoad() async {
+    final store = ref.read(final9PrefsStoreProvider);
+    Final9Prefs? loaded;
+    try {
+      loaded = await store.load();
+    } catch (_) {
+      try {
+        loaded = await store.load();
+      } catch (_) {
+        if (!state.dirty) {
+          state = state.copyWith(loadFailed: true, ready: true);
+        } else {
+          state = state.copyWith(loadFailed: true);
+        }
+        return false;
+      }
+    }
+    if (state.dirty) {
+      state = state.copyWith(loadFailed: false, ready: true);
+      return true;
+    }
     state = Final9PrefsUi(prefs: loaded, dirty: false, ready: true);
+    return true;
+  }
+
+  void cancelPendingSync() {
+    _runtimeTimer?.cancel();
+    _runtimeTimer = null;
+    _pendingRuntime = null;
   }
 
   void _scheduleRuntimeSync(Final9Prefs next) {
@@ -248,27 +311,45 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
       final prefs = _pendingRuntime;
       if (prefs == null) return;
       _pendingRuntime = null;
+      if (state.loadFailed) return;
       try {
-        await ref
-            .read(pocketMemberRepositoryProvider)
-            .updateRuntime(prefs.toRuntimePatch());
+        await ref.read(final9PrefsStoreProvider).persistPlanSettings(prefs);
       } catch (_) {}
     });
   }
 
-  Future<void> patch(Final9Prefs next, {bool markDirty = true}) async {
-    state = state.copyWith(prefs: next, dirty: markDirty || state.dirty, ready: true);
+  Future<void> patch(
+    Final9Prefs next, {
+    bool markDirty = true,
+    bool markHealthDirty = false,
+  }) async {
+    state = state.copyWith(
+      prefs: next,
+      dirty: markDirty || state.dirty,
+      ready: true,
+      healthDirty: markHealthDirty || state.healthDirty,
+    );
     _scheduleRuntimeSync(next);
   }
 
-  Future<String?> patchExplicit(Final9Prefs next, {bool markDirty = true}) async {
+  Future<String?> patchExplicit(
+    Final9Prefs next, {
+    bool markDirty = true,
+    bool markHealthDirty = false,
+  }) async {
     _runtimeTimer?.cancel();
     _pendingRuntime = null;
-    state = state.copyWith(prefs: next, dirty: markDirty || state.dirty, ready: true);
+    state = state.copyWith(
+      prefs: next,
+      dirty: markDirty || state.dirty,
+      ready: true,
+      healthDirty: markHealthDirty || state.healthDirty,
+    );
+    if (state.loadFailed) {
+      return 'Could not load your plan settings. Try again.';
+    }
     try {
-      await ref
-          .read(pocketMemberRepositoryProvider)
-          .updateRuntime(next.toRuntimePatch());
+      await ref.read(final9PrefsStoreProvider).persistPlanSettings(next);
       return null;
     } on ApiFailure catch (e) {
       return e.message;
@@ -307,6 +388,7 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
         ? duration.toInt()
         : int.tryParse('$duration') ?? state.prefs.sessionMinutes;
     final snap = await _durationSnapContext();
+    if (state.dirty) return;
     final nextMinutes = snapPlanSetupDuration(
       rawMinutes,
       goal: nextGoal,
@@ -318,6 +400,7 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
     final nextCardio = _asBool(plan['cardio_extra_on']);
     final nextPro = _asBool(plan['pro_on'] ?? plan['pro_workout_on']);
     final nextOutdoor = await _outdoorCardioFromNest();
+    if (state.dirty) return;
     if (nextType == state.prefs.planType &&
         nextGoal == state.prefs.goal &&
         nextMinutes == state.prefs.sessionMinutes &&
@@ -415,7 +498,8 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
     return null;
   }
 
-  Future<void> hydrateHealthFromNest() async {
+  Future<void> hydrateHealthFromNest({bool force = false}) async {
+    if (!force && state.healthDirty) return;
     try {
       final repo = ref.read(pocketMemberRepositoryProvider);
       final injuriesPayload = await repo.fetchInjuries();
@@ -441,12 +525,18 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
       if (medicalPayload['consent'] == false) consent = false;
       if (medicalPayload['medical_hold'] == true) consent = false;
       if (medicalNames.isEmpty) consent = true;
+      if (!force && state.healthDirty) return;
       final next = state.prefs.copyWith(
         injuries: injuryNames.isEmpty ? const ['None'] : injuryNames,
         medicalProblems: medicalNames,
         medicalConsent: consent,
       );
-      state = state.copyWith(prefs: next, dirty: state.dirty, ready: true);
+      state = state.copyWith(
+        prefs: next,
+        dirty: state.dirty,
+        ready: true,
+        healthDirty: force ? false : state.healthDirty,
+      );
     } catch (_) {}
   }
 }

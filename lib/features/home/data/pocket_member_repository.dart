@@ -85,15 +85,33 @@ class PocketMemberRepository {
       catalog = await catalogApi.fetchMedical();
     } catch (_) {}
     final beforeRemoved = removedMusclesForMedical(beforeMedical, catalog);
+    String beforePlanId = '';
+    try {
+      final prior = await memberApi.fetchActivePlan();
+      beforePlanId =
+          '${(prior['plan'] is Map ? (prior['plan'] as Map)['id'] : null) ?? prior['plan_id'] ?? ''}'
+              .trim();
+    } catch (_) {}
     await memberApi.replaceMembersMedical(
       medicalIds: const [],
       labels: const [],
       consent: true,
     );
     if (beforeRemoved.isEmpty) return;
+    String afterPlanId = '';
     try {
-      final body = await buildGeneratePayloadFromServer();
-      await generateAndVerifyPlan(body);
+      final after = await memberApi.fetchActivePlan();
+      afterPlanId =
+          '${(after['plan'] is Map ? (after['plan'] as Map)['id'] : null) ?? after['plan_id'] ?? ''}'
+              .trim();
+    } catch (_) {}
+    if (afterPlanId.isNotEmpty &&
+        beforePlanId.isNotEmpty &&
+        afterPlanId != beforePlanId) {
+      return;
+    }
+    try {
+      await generateAndVerifyPlan();
     } catch (e) {
       throw ApiFailure(
         memberFacingError(
@@ -255,61 +273,20 @@ class PocketMemberRepository {
     );
   }
 
-  /// Push Plan Setup / signup prefs to Nest before generate.
+  /// Push Plan Setup goal, duration, and toggles. Place and equipment stay
+  /// with the screen that changed them.
   Future<void> syncPlanPrefsToNest({
     required Final9Prefs prefs,
-    String? trainingPlace,
-    List<String>? equipmentItemIds,
   }) async {
     if (await _isDemoSession()) return;
-
-    final place = (trainingPlace ?? await _resolveTrainingPlace()).trim();
-    final nestPlace =
-        place == 'home' || place == 'none' || place == 'gym' ? place : 'gym';
 
     await updateProfile({
       'goal': goalApiFromLabel(prefs.goal),
       'session_duration_min': prefs.sessionMinutes,
-      'training_place': nestPlace,
       'cardio_extra_on': prefs.cardioEnabled,
       'pro_workout_on': prefs.proWorkoutEnabled,
       'outdoor_cardio_on': prefs.outdoorCardioEnabled,
     });
-
-    final injuryLabels = prefs.injuries
-        .where((i) => i.trim().isNotEmpty && i != 'None')
-        .toList();
-    try {
-      await memberApi.replaceMembersInjuries(
-        injuryIds: injuryLabels,
-        labels: injuryLabels,
-      );
-    } on ApiFailure catch (e) {
-      if (e.statusCode != 404) rethrow;
-    }
-
-    final medicalLabels = prefs.medicalProblems
-        .where((m) => m.trim().isNotEmpty)
-        .toList();
-    try {
-      await memberApi.replaceMembersMedical(
-        medicalIds: medicalLabels,
-        labels: medicalLabels,
-        consent: prefs.medicalConsent,
-      );
-    } on ApiFailure catch (e) {
-      if (e.statusCode != 404) rethrow;
-    }
-
-    if (equipmentItemIds != null && nestPlace != 'none') {
-      final uuids = await resolveNestEquipmentIds(equipmentItemIds);
-      await memberApi.replaceMembersEquipment(
-        place: nestPlace,
-        equipmentItemIds: uuids,
-      );
-      final saved = await SharedPreferences.getInstance();
-      await saved.setStringList('pocket_saved_equipment', uuids);
-    }
   }
 
   /// Map local catalog slugs (e.g. benches_bars_rack__flat_bench) to Nest UUIDs.
@@ -354,24 +331,26 @@ class PocketMemberRepository {
   }
 
   Future<String> _resolveTrainingPlace() async {
-    try {
-      final profile = await fetchProfile();
-      final nested = profile['member'] ?? profile['profile'] ?? profile;
-      if (nested is Map) {
-        final p =
-            '${nested['training_place'] ?? nested['train_place'] ?? ''}'.trim();
-        if (p == 'gym' || p == 'home' || p == 'none') return p;
-      }
-    } catch (_) {}
-    return 'gym';
+    final profile = await fetchProfile();
+    final nested = profile['member'] ?? profile['profile'] ?? profile;
+    if (nested is Map) {
+      final p =
+          '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? ''}'
+              .trim();
+      if (p == 'gym' || p == 'home' || p == 'none') return p;
+    }
+    throw ApiFailure(
+      'Could not read where you train. Try again.',
+      endpoint: '/members/me',
+    );
   }
 
   /// Live JWT → Final9. Demo token uses fixtures (OTP mock only).
+  /// A missing or empty body sends `{}` so Nest reuses saved settings.
   Future<Map<String, dynamic>> generatePlan([Map<String, dynamic>? body]) async {
     if (await _isDemoSession()) return DemoMemberData.plans();
-    final payload = (body != null && body.isNotEmpty)
-        ? body
-        : await buildGeneratePayloadFromServer();
+    final payload =
+        (body != null && body.isNotEmpty) ? body : const <String, dynamic>{};
     return memberApi.generateHomeGymPlan(payload);
   }
 

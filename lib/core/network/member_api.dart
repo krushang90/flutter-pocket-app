@@ -10,6 +10,12 @@ final memberApiProvider = Provider<MemberApi>((ref) {
   return MemberApi(ref.watch(apiClientProvider));
 });
 
+/// Empty or missing generate bodies reuse saved Nest settings.
+Map<String, dynamic> planGenerateRequestBody(Map<String, dynamic>? body) {
+  if (body == null || body.isEmpty) return <String, dynamic>{};
+  return body;
+}
+
 class MemberApi {
   MemberApi(this._api);
 
@@ -168,15 +174,9 @@ class MemberApi {
   // ── Plans (Pocket Nest: /plans/*) ─────────────────────────────────
 
   Future<Map<String, dynamic>> generatePlan(Map<String, dynamic> body) {
-    if (body.isEmpty) {
-      throw ApiFailure(
-        'Plan generate requires a non-empty body (goal, plan_type, …).',
-        endpoint: ApiEndpoints.plansGenerate,
-      );
-    }
     return _post(
       ApiEndpoints.plansGenerate,
-      data: body,
+      data: planGenerateRequestBody(body),
       receiveTimeout: const Duration(seconds: 120),
     );
   }
@@ -231,6 +231,7 @@ class MemberApi {
       'session_duration_min',
       'cardio_extra_on',
       'pro_workout_on',
+      'outdoor_cardio_on',
       'date_of_birth',
       'dob',
       'guardian_name',
@@ -470,12 +471,6 @@ class MemberApi {
   Future<Map<String, dynamic>> generateHomeGymPlan(
     Map<String, dynamic> body,
   ) {
-    if (body.isEmpty) {
-      throw ApiFailure(
-        'Plan generate requires a non-empty body (goal, plan_type, …).',
-        endpoint: ApiEndpoints.plansGenerate,
-      );
-    }
     return generatePlan(body);
   }
 

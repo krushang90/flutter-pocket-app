@@ -38,17 +38,17 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | W12 | `/app/workout-rating` | runtime | — | Rule 28 |
 | W13 | `/app/workout-body` | catalog body-map + how-to | `figure_url` | How to do it, Breathing, Common mistakes, Safety; legend Primary 60% / Secondary 30% / 10% |
 | W15 | `/app/plan-ended` | `GET /sessions/today` membership flags | — | kept plan/history line; Settings, Help and My Voice still work; Renew opens T21 |
-| P01 | `/app/plan-setup` | `GET /plans/active` | — | simple YOUR PLAN rows + chips; Fat Loss helper; cardio/Pro off messages; **Save changes** |
+| P01 | `/app/plan-setup` | `GET /plans/active` | — | simple YOUR PLAN rows + chips; Fat Loss helper; cardio/Pro off messages; **Save changes**; saved place comes from the latest profile; one confirm before any write |
 | P02 | `/app/custom-plans` | `GET/PUT /members/me/custom-plans` | saved designs | — |
 | P03 | `/app/custom-setup` | custom days payload | muscle picks | — |
 | P04 | `/app/health-safety` | injuries + medical | — | `medical.consent` |
 | P05 | `/app/days-week` | guided day count | — | — |
 | P06 | `/app/replace-consent` | custom generate | — | `custom.consent` |
-| P07 | `/app/plan-ready-new` | `POST /plans/generate` | — | Nest message via `memberFacingError` |
+| P07 | `/app/plan-ready-new` | `POST /plans/generate` | — | Nest message via `memberFacingError`; generate reads fresh profile and equipment and does not write place or equipment back |
 | P08 | `/app/exercises-changed` | equipment removed | — | — |
-| P09–P15 | `/app/equipment`, `/app/add-equipment` | `GET/PUT /members/me/equipment` | equipment `image_url` only | `equipment.save.keep` / `equipment.save.new` |
+| P09–P15 | `/app/equipment`, `/app/add-equipment` | `GET/PUT /members/me/equipment` | equipment `image_url` only | `equipment.save.keep` / `equipment.save.new`; keep-plan save confirms and returns to Plan Setup; outdoor walk / run saves as `outdoor_cardio_on` |
 | T01 | `/app/name` | `PATCH /members/me` | display name | — |
-| T02 | `/app/address` | address fields + `address_country` | — | country India default |
+| T02 | `/app/address` | `address_line` + `address_country` | — | country India default; reopen parses `city` so the full line is not saved twice |
 | T03 | `/app/change-mobile` | phone OTP | — | — |
 | T04 | `/app/email` | email | — | — |
 | T05 | `/app/dob` | DOB | — | — |
@@ -112,6 +112,12 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-29) — Plan Setup save-revert
+- [x] Living map: P07 generate reads fresh profile and equipment. P01 derives saved place from the latest profile and asks once before writing. P09 keep-plan save confirms. T02 saves `address_line`.
+- [x] Plan-ready generate no longer writes cached gym place or equipment back. My Equipment refreshes the dashboard after save. Prefs load failure stops generate. Signup saves injuries and medical problems. Missed-day rebuild sends `{}`. Sign-out clears member caches.
+- [x] `flutter analyze --no-pub`: 7 infos, 0 errors. `flutter test --no-pub`: 36 passed. Emulator walk: gym→home save stayed Home with equipment after restart; home→gym Plan Setup save restored At a Gym; saved lists stayed place-specific; Keep my plan returned to Plan Setup; Plan Setup cancel left Home; offline save showed a connection error and kept the Pro edit; outdoor walk / run stayed off after reopen; Address reopened without duplicating the line. Signup, missed-day rebuild, and second-member sign-in were not walked on this emulator.
+- Out of this round: Pocketgym-app, beige deploy, Workout tab UI, Partner gym, Superadmin, FCM.
 
 ## This run (2026-12-29) — Workout tab UI ease
 - [x] Living map: W01 rows are numbered and tappable to How to. Helper under Start. Week days open day detail. Finished rows also open How to. How to back from W01 returns to Workout.

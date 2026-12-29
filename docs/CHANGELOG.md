@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-29 — Plan Setup save-revert
+- **What:** Saving Home equipment no longer flips back to Gym. Plan-ready generate reads fresh profile and equipment and does not write place or equipment back. Plan Setup asks once before writing. Keep-plan equipment save confirms. Outdoor walk / run persists. Signup saves injuries and medical problems. Missed-day rebuild sends `{}`. Address saves `address_line` and reopens without duplicating the line.
+- **Why:** My Equipment wrote `training_place: home`, then generate read a cached gym profile and wrote gym back.
+- **Risk:** low for Flutter-only save and generate. Beige must already accept `{}` generate, `outdoor_cardio_on`, and runtime read-only fields. This round does not deploy beige.
+
 ## 2026-12-29 — Workout tab UI ease
 - **What:** Workout tab rows are numbered and tappable to How to, with a chevron and the helper `Tap an exercise to see how to do it.` Week-strip days open day detail. Finished rows also open How to. How to back from the Workout tab returns to `/app/workout`.
 - **Why:** Members could not preview How to from today’s list, and week days looked tappable but did nothing.

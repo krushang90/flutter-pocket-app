@@ -364,22 +364,8 @@ Future<void> _confirmReturnEquipmentAndWeight(
         const SizedBox(height: 14),
         PocketPrimaryButton(
           label: 'Same',
-          onPressed: () async {
+          onPressed: () {
             final nav = Navigator.of(context);
-            try {
-              final live = await ref
-                  .read(pocketMemberRepositoryProvider)
-                  .fetchEquipment();
-              final rows = live['equipment'];
-              if (rows is List) {
-                await ref.read(pocketMemberRepositoryProvider).replaceEquipment(
-                  [
-                    for (final row in rows.whereType<Map>())
-                      Map<String, dynamic>.from(row),
-                  ],
-                );
-              }
-            } catch (_) {}
             if (nav.canPop()) nav.pop();
           },
         ),

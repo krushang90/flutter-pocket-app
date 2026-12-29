@@ -76,6 +76,8 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   final _expandedGroups = <String>{};
   var _asked = false;
   var _saving = false;
+  var _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -233,57 +235,72 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   Future<void> _askSaved() async {
     if (_asked) return;
     _asked = true;
-    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = profile['member'] is Map
-        ? Map<String, dynamic>.from(profile['member'] as Map)
-        : profile['profile'] is Map
-        ? Map<String, dynamic>.from(profile['profile'] as Map)
-        : profile;
-    final draft = ref.read(equipmentDraftProvider);
-    final place = draft.place ??
-        normalizeTrainingPlace(
-          '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
-        );
     if (mounted) {
       setState(() {
-        _place = place;
-        _originalPlace = normalizeTrainingPlace(
-          '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
-        );
+        _loading = true;
+        _loadError = null;
       });
     }
-    var saved = const <String>[];
     try {
+      var profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+      if (profile.isEmpty) {
+        profile = await ref.read(pocketMemberRepositoryProvider).fetchProfile();
+      }
+      final nested = memberProfileMap(profile);
+      final rawPlace =
+          '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? ''}'
+              .trim();
+      if (rawPlace != 'gym' && rawPlace != 'home' && rawPlace != 'none') {
+        throw ApiFailure(
+          'Could not read where you train. Try again.',
+          endpoint: '/members/me',
+        );
+      }
+      final draft = ref.read(equipmentDraftProvider);
+      final place = draft.place ?? rawPlace;
+      if (mounted) {
+        setState(() {
+          _place = place;
+          _originalPlace = rawPlace;
+        });
+      }
       final live = await ref
           .read(pocketMemberRepositoryProvider)
           .fetchEquipment(place: place);
       final rows = live['equipment'];
-      if (rows is List) {
-        saved = [
+      final saved = <String>[
+        if (rows is List)
           for (final row in rows.whereType<Map>())
             if (row['selected'] != false)
               '${row['equipment_item_id'] ?? row['id'] ?? ''}',
-        ].where((id) => id.isNotEmpty).toList();
-      }
-    } catch (_) {}
-    if (!mounted) return;
-    final selected = draft.useSavedList
-        ? (draft.selectedIds.isNotEmpty ? draft.selectedIds : saved)
-        : (draft.dirty ? draft.selectedIds : saved);
-    final lockedIds = place == 'gym'
-        ? withGymFixedIds(selected, placeIsGym: true)
-        : selected;
-    setState(() {
-      _selected
-        ..clear()
-        ..addAll(lockedIds);
-      _original
-        ..clear()
-        ..addAll(saved);
-      _opened
-        ..clear()
-        ..addAll(lockedIds);
-    });
+      ].where((id) => id.isNotEmpty).toList();
+      if (!mounted) return;
+      final selected = draft.useSavedList
+          ? (draft.selectedIds.isNotEmpty ? draft.selectedIds : saved)
+          : (draft.dirty ? draft.selectedIds : saved);
+      final lockedIds = place == 'gym'
+          ? withGymFixedIds(selected, placeIsGym: true)
+          : selected;
+      setState(() {
+        _selected
+          ..clear()
+          ..addAll(lockedIds);
+        _original
+          ..clear()
+          ..addAll(saved);
+        _opened
+          ..clear()
+          ..addAll(lockedIds);
+        _loading = false;
+        _loadError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadError = memberFacingError(e);
+      });
+    }
   }
 
   void _selectGroup(List<CatalogItem> items) {
@@ -313,7 +330,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
         );
   }
 
-  bool _isCardioId(String id) => id.startsWith('cardio__');
+  bool _isCardioId(String id) => isCardioEquipmentId(id);
 
   bool _isAccessoryId(String id) =>
       id.startsWith('accessories__') || id.contains('accessories');
@@ -375,6 +392,12 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
         .read(equipmentListProvider.notifier)
         .replaceAll(rows.map((r) => r.toApiJson()).toList(), place: _place);
     final prefs = ref.read(final9PrefsProvider).prefs;
+    final outdoorOn = _place == 'none' ||
+        !_selected.any(isCardioEquipmentId) ||
+        prefs.outdoorCardioEnabled;
+    await ref.read(pocketMemberRepositoryProvider).updateProfile({
+      'outdoor_cardio_on': outdoorOn,
+    });
     if (prefs.planType != 'custom') {
       final hasStrength =
           _place != 'none' && equipmentListHasStrength(_selected);
@@ -387,11 +410,37 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
             );
       }
     }
+    if (outdoorOn != prefs.outdoorCardioEnabled) {
+      await ref.read(final9PrefsProvider.notifier).patch(
+            ref.read(final9PrefsProvider).prefs.copyWith(
+                  outdoorCardioEnabled: outdoorOn,
+                ),
+            markDirty: false,
+          );
+    }
     ref.read(equipmentDraftProvider.notifier).clear();
+    await ref.read(memberDashboardProvider.notifier).refresh();
+    if (mounted) {
+      setState(() {
+        _original
+          ..clear()
+          ..addAll(_selected);
+        _opened
+          ..clear()
+          ..addAll(_selected);
+        _originalPlace = _place;
+      });
+    }
+  }
+
+  Future<void> _confirmKeptPlanAndReturn() async {
+    if (!mounted) return;
+    showPocketNotice(context, 'Saved. Your current plan is kept.');
+    pocketBack(context, fallback: '/app/plan-setup');
   }
 
   Future<void> _save() async {
-    if (_saving) return;
+    if (_saving || _loading || _loadError != null) return;
     setState(() => _saving = true);
     try {
       await _saveInner();
@@ -533,11 +582,14 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
       if (!mounted) return;
       if (useNow == true) {
         context.push('/app/plan-ready-new');
+      } else {
+        await _confirmKeptPlanAndReturn();
       }
       return;
     }
 
     await _persistSelection();
+    await _confirmKeptPlanAndReturn();
   }
 
   @override
@@ -626,6 +678,37 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                   ],
                 ),
               ),
+              if (_loading)
+                const Expanded(
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else if (_loadError != null)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _loadError!,
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            height: 1.35,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        PocketPrimaryButton(
+                          label: 'Try again',
+                          onPressed: () {
+                            _asked = false;
+                            _askSaved();
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              else
               Expanded(
                 child: _place == 'none'
                     ? const Center(
@@ -648,9 +731,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                           if (_place == 'gym' || _place == 'home')
                             Builder(
                               builder: (context) {
-                                final hasCardio = _selected.any(
-                                  (id) => id.startsWith('cardio__'),
-                                );
+                                final hasCardio = _selected.any(isCardioEquipmentId);
                                 final lockedOn = !hasCardio;
                                 final on = lockedOn || prefs.outdoorCardioEnabled;
                                 return InkWell(
@@ -732,7 +813,9 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                 child: PocketPrimaryButton(
                   label: 'Save changes',
                   busy: _saving,
-                  onPressed: _saving ? null : _save,
+                  onPressed: (_saving || _loading || _loadError != null)
+                      ? null
+                      : _save,
                 ),
               ),
               const PocketMemberTabs(selected: 2),
@@ -2551,6 +2634,7 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
     }
     await ref.read(final9PrefsProvider.notifier).patch(
           prefs.copyWith(injuries: normalized),
+          markHealthDirty: true,
         );
   }
 
@@ -2583,6 +2667,7 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
             medicalProblems: next,
             medicalConsent: next.isEmpty,
           ),
+          markHealthDirty: true,
         );
   }
 
@@ -2789,7 +2874,10 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
       }
       await ref
           .read(final9PrefsProvider.notifier)
-          .patch(prefs.copyWith(medicalConsent: true));
+          .patch(
+            prefs.copyWith(medicalConsent: true),
+            markHealthDirty: true,
+          );
       if (!mounted) return;
     }
     final latest = ref.read(final9PrefsProvider).prefs;
@@ -2858,7 +2946,9 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
     final shouldRegen = injuriesChanged || medicalMusclesChanged;
     if (!mounted) return;
     await ref.read(memberDashboardProvider.notifier).refresh();
-    await ref.read(final9PrefsProvider.notifier).hydrateHealthFromNest();
+    await ref
+        .read(final9PrefsProvider.notifier)
+        .hydrateHealthFromNest(force: true);
     if (!mounted) return;
     if (shouldRegen) {
       context.push('/app/plan-ready-new');
@@ -2893,7 +2983,19 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
       _ok = false;
     });
     try {
-      final prefs = ref.read(final9PrefsProvider).prefs;
+      var prefsUi = ref.read(final9PrefsProvider);
+      if (prefsUi.loadFailed || !prefsUi.ready) {
+        final loaded =
+            await ref.read(final9PrefsProvider.notifier).retryLoad();
+        if (!loaded) {
+          throw ApiFailure(
+            'Could not load your plan settings. Try again.',
+            endpoint: '/members/me/runtime',
+          );
+        }
+        prefsUi = ref.read(final9PrefsProvider);
+      }
+      final prefs = prefsUi.prefs;
       final repo = ref.read(pocketMemberRepositoryProvider);
       final dash = ref.read(memberDashboardProvider).value;
       var beforePlanId = '${dash?.activePlan['id'] ?? ''}'.trim();
@@ -2905,39 +3007,20 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
                   .trim();
         } catch (_) {}
       }
-      // Sync goal/duration/place/injuries/equipment before Nest generate.
-      final cachedProfile = dash?.profile ?? const <String, dynamic>{};
-      final place = cachedProfile.isNotEmpty
-          ? _placeFromProfile(cachedProfile)
-          : await _resolvePlaceForGate(repo);
-      final profile = cachedProfile.isNotEmpty
-          ? cachedProfile
-          : await repo.fetchProfile();
+      final profile = await repo.fetchProfile();
+      final place = _placeFromProfile(profile);
       final nested = profile['member'] ?? profile['profile'] ?? profile;
       final experience = nested is Map
           ? '${nested['experience_level'] ?? nested['experience'] ?? 'intermediate'}'
           : 'intermediate';
-      var liveIds = const <String>[];
-      final cachedEquipment = ref.read(equipmentListProvider).value;
-      if (cachedEquipment != null && cachedEquipment.isNotEmpty) {
-        liveIds = [
-          for (final row in cachedEquipment)
+      final live = await repo.fetchEquipment(place: place);
+      final rows = live['equipment'];
+      final liveIds = <String>[
+        if (rows is List)
+          for (final row in rows.whereType<Map>())
             if (row['selected'] == true)
               '${row['equipment_item_id'] ?? row['id'] ?? ''}',
-        ].where((id) => id.trim().isNotEmpty).toList();
-      } else {
-        try {
-          final live = await repo.fetchEquipment();
-          final rows = live['equipment'];
-          if (rows is List) {
-            liveIds = [
-              for (final row in rows.whereType<Map>())
-                if (row['selected'] == true)
-                  '${row['equipment_item_id'] ?? row['id'] ?? ''}',
-            ].where((id) => id.trim().isNotEmpty).toList();
-          }
-        } catch (_) {}
-      }
+      ].where((id) => id.trim().isNotEmpty).toList();
       final hasStrength = place != 'none' && equipmentListHasStrength(liveIds);
       Map<String, dynamic>? custom;
       if (prefs.planType == 'custom') {
@@ -3008,15 +3091,15 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
         }
       }
 
-      await repo.syncPlanPrefsToNest(
-        prefs: livePrefs,
-        trainingPlace: place,
-        equipmentItemIds: place == 'none' ? const <String>[] : liveIds,
-      );
+      await repo.syncPlanPrefsToNest(prefs: livePrefs);
+      Map<String, dynamic> runtime = const {};
+      try {
+        runtime = await repo.fetchRuntime();
+      } catch (_) {}
       final body = await repo.buildGeneratePayloadFromServer(
         prefs: livePrefs,
         profile: profile,
-        runtime: dash?.runtime,
+        runtime: runtime,
         customPlan: custom,
       );
       await repo
@@ -3029,6 +3112,7 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
             ),
           );
       await ref.read(memberDashboardProvider.notifier).refresh();
+      await ref.read(equipmentListProvider.notifier).refresh();
       final after = ref.read(memberDashboardProvider).value;
       // Rest days have an active plan with zero exercises — that is success.
       final hasPlan =
@@ -3058,18 +3142,15 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
   String _placeFromProfile(Map<String, dynamic> profile) {
     final nested = profile['member'] ?? profile['profile'] ?? profile;
     if (nested is Map) {
-      final p = '${nested['training_place'] ?? nested['train_place'] ?? ''}'
-          .trim();
+      final p =
+          '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? ''}'
+              .trim();
       if (p == 'gym' || p == 'home' || p == 'none') return p;
     }
-    return 'gym';
-  }
-
-  Future<String> _resolvePlaceForGate(PocketMemberRepository repo) async {
-    try {
-      return _placeFromProfile(await repo.fetchProfile());
-    } catch (_) {}
-    return 'gym';
+    throw ApiFailure(
+      'Could not read where you train. Try again.',
+      endpoint: '/members/me',
+    );
   }
 
   @override

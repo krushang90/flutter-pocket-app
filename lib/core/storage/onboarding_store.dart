@@ -11,6 +11,7 @@ class OnboardingStore {
   static const _signupPrefix = 'pocket_signup_done_';
   static const _equipPrefix = 'pocket_equip_done_';
   static const _planPrefix = 'pocket_plan_done_';
+  static const _firstPlanTypePrefix = 'pocket_first_plan_type_';
 
   Future<SharedPreferences> get _prefs => SharedPreferences.getInstance();
 
@@ -46,11 +47,26 @@ class OnboardingStore {
     return (await _prefs).getBool('$_planPrefix$phone') ?? false;
   }
 
+  Future<void> setFirstPlanType(String phone, String planType) async {
+    await (await _prefs).setString('$_firstPlanTypePrefix$phone', planType);
+  }
+
+  Future<String?> firstPlanType(String phone) async {
+    final value = (await _prefs).getString('$_firstPlanTypePrefix$phone');
+    if (value == null || value.trim().isEmpty) return null;
+    return value.trim();
+  }
+
+  Future<void> clearFirstPlanType(String phone) async {
+    await (await _prefs).remove('$_firstPlanTypePrefix$phone');
+  }
+
   Future<void> clearForPhone(String phone) async {
     final p = await _prefs;
     await p.remove('$_productPrefix$phone');
     await p.remove('$_signupPrefix$phone');
     await p.remove('$_equipPrefix$phone');
     await p.remove('$_planPrefix$phone');
+    await p.remove('$_firstPlanTypePrefix$phone');
   }
 }

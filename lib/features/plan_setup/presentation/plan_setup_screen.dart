@@ -35,7 +35,6 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   final _scroll = ScrollController();
   final _daysKey = GlobalKey();
   var _saving = false;
-  String _savedPlace = 'gym';
   String? _tabPath;
   var _handlingTabLeave = false;
   Future<int>? _customSavedFuture;
@@ -87,17 +86,34 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       if (!mounted) return;
       setState(() => _days = days);
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-      final nested = memberProfileMap(profile);
-      setState(() {
-        _savedPlace = normalizeTrainingPlace(
-          '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
-        );
-      });
-    });
     _refreshCustomSavedCount();
+  }
+
+  String _savedPlaceNow() {
+    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
+    final nested = memberProfileMap(profile);
+    return normalizeTrainingPlace(
+      '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? ''}',
+    );
+  }
+
+  String _checkPlace() {
+    return ref.read(equipmentDraftProvider).place ?? _savedPlaceNow();
+  }
+
+  List<String> _checkEquipmentIds() {
+    final draft = ref.read(equipmentDraftProvider);
+    if (draft.dirty || draft.useSavedList) {
+      return [
+        for (final id in draft.selectedIds)
+          if (id.trim().isNotEmpty) id,
+      ];
+    }
+    return [
+      for (final row in ref.read(equipmentListProvider).value ?? const [])
+        if (row['selected'] == true)
+          '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+    ].where((id) => id.trim().isNotEmpty).toList();
   }
 
   @override
@@ -117,6 +133,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     final path = _router?.state.uri.path;
     if (path == '/app/plan-setup' && _routePath != '/app/plan-setup') {
       _refreshCustomSavedCount();
+      ref.read(equipmentListProvider.notifier).refresh();
+      ref.read(memberDashboardProvider.notifier).refreshIfStale();
     }
     _routePath = path;
   }
@@ -167,7 +185,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
 
   Future<void> _changeTrainingPlace(String next) async {
     final draft = ref.read(equipmentDraftProvider);
-    final current = draft.place ?? _savedPlace;
+    final current = draft.place ?? _savedPlaceNow();
     if (next == current) return;
     var saved = const <String>[];
     var useSaved = false;
@@ -185,7 +203,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                 style: TextStyle(color: AppColors.muted),
               ),
               Text(
-                '${saved.length} items · ${saved.where((id) => id.startsWith('cardio__')).length} cardio machines',
+                '${saved.length} items · ${saved.where(isCardioEquipmentId).length} cardio machines',
                 style: const TextStyle(
                   color: AppColors.navy,
                   fontWeight: FontWeight.w700,
@@ -266,36 +284,6 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     final draft = ref.read(equipmentDraftProvider);
     if (!draft.dirty || draft.place == null) return true;
     final place = draft.place!;
-    if (place != _savedPlace) {
-      final save = await showCanvasSheet<bool>(
-        context: context,
-        child: CanvasSheetBody(
-          title: 'Saving builds a new plan.',
-          children: [
-            const Text(
-              'You changed where you train (or went from no strength equipment to some, or back), so Pocket builds a new plan from your new list. Your level and workout days stay the same; at least 60% of exercises are new.',
-              style: TextStyle(color: AppColors.muted, height: 1.35),
-            ),
-            const SizedBox(height: 14),
-            PocketPrimaryButton(
-              label: 'Save',
-              onPressed: () => Navigator.pop(context, true),
-            ),
-            const SizedBox(height: 8),
-            PocketGhostButton(
-              label: 'Cancel',
-              onPressed: () => Navigator.pop(context, false),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Cancel keeps you on Plan Setup with your changes. If a removed item leaves an exercise with no replacement, Pocket asks to build a new plan. A cardio-only change saves without this question and keeps your plan.',
-              style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
-            ),
-          ],
-        ),
-      );
-      if (save != true) return false;
-    }
     final selectedIds = place == 'none'
         ? const <String>[]
         : withGymFixedIds(
@@ -327,8 +315,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       }
     }
     ref.read(equipmentDraftProvider.notifier).clear();
-    _savedPlace = place;
     await ref.read(memberDashboardProvider.notifier).refresh();
+    await ref.read(equipmentListProvider.notifier).refresh();
     return true;
   }
 
@@ -395,7 +383,10 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     }
     if (_tabPath != '/app/plan-setup' && tabPath == '/app/plan-setup') {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _refreshCustomSavedCount();
+        if (!mounted) return;
+        _refreshCustomSavedCount();
+        ref.read(equipmentListProvider.notifier).refresh();
+        ref.read(memberDashboardProvider.notifier).refreshIfStale();
       });
     }
     _tabPath = tabPath;
@@ -870,11 +861,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     required String trainPlace,
   }) async {
     final options = ref.read(catalogOptionsProvider).value;
-    final hasStrength = equipmentListHasStrength([
-      for (final row in ref.read(equipmentListProvider).value ?? const [])
-        if (row['selected'] == true)
-          '${row['equipment_item_id'] ?? row['id'] ?? ''}',
-    ]);
+    final hasStrength = trainPlace != 'none' &&
+        equipmentListHasStrength(_checkEquipmentIds());
     final chips = planSetupDurationChips(
       presets: options?.sessionMinutes ?? const [],
       goal: goal,
@@ -1020,7 +1008,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       if (!mounted) return;
       choices = _muscleChoices(
         goal: normalizeProfileGoal(ref.read(final9PrefsProvider).prefs.goal),
-        place: _savedPlace,
+        place: _checkPlace(),
         draft: ref.read(equipmentDraftProvider),
       );
     }
@@ -1053,13 +1041,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     final nested = memberProfileMap(profile);
     final experience =
         '${nested['experience_level'] ?? nested['experience'] ?? 'intermediate'}';
-    final trainPlace =
-        '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}';
-    final liveIds = [
-      for (final row in ref.read(equipmentListProvider).value ?? const [])
-        if (row['selected'] == true)
-          '${row['equipment_item_id'] ?? row['id'] ?? ''}',
-    ];
+    final trainPlace = _checkPlace();
+    final liveIds = _checkEquipmentIds();
     final hasStrength = trainPlace != 'none' && equipmentListHasStrength(liveIds);
     final minima =
         ref.read(catalogOptionsProvider).value?.durationMinima ?? const {};
@@ -1299,7 +1282,20 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   }
 
   Future<void> _saveInner(BuildContext context) async {
-    if (!await _persistPlaceDraft()) return;
+    final prefsUi = ref.read(final9PrefsProvider);
+    if (prefsUi.loadFailed) {
+      final loaded = await ref.read(final9PrefsProvider.notifier).retryLoad();
+      if (!loaded) {
+        if (context.mounted) {
+          showPocketNotice(
+            context,
+            'Could not load your plan settings. Try again.',
+            error: true,
+          );
+        }
+        return;
+      }
+    }
     if (!context.mounted) return;
     final prefs = ref.read(final9PrefsProvider).prefs;
     if (medicalListHasOther(prefs.medicalProblems)) {
@@ -1327,23 +1323,15 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
           );
       if (!context.mounted) return;
     }
-    final liveEquipment = ref.read(equipmentListProvider).value ?? const [];
-    final liveIds = [
-      for (final row in liveEquipment)
-        if (row['selected'] == true)
-          '${row['equipment_item_id'] ?? row['id'] ?? ''}',
-    ];
+    final nestPlace = _checkPlace();
+    final liveIds = _checkEquipmentIds();
 
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
     final nested = memberProfileMap(profile);
-    final nestPlace = normalizeTrainingPlace(
-      '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
-    );
     final experience =
         '${nested['experience_level'] ?? nested['experience'] ?? 'intermediate'}';
-    final strengthIds = liveIds;
     final hasStrength =
-        nestPlace != 'none' && equipmentListHasStrength(strengthIds);
+        nestPlace != 'none' && equipmentListHasStrength(liveIds);
     Map<String, dynamic>? customPlan;
     if (prefs.planType == 'custom') {
       customPlan =
@@ -1431,14 +1419,13 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       ),
     );
     if (save != true || !context.mounted) return;
+    if (!await _persistPlaceDraft()) return;
+    if (!context.mounted) return;
     final latestPrefs = ref.read(final9PrefsProvider).prefs.copyWith(
           sessionMinutes: sessionMinutes,
         );
     await ref.read(pocketMemberRepositoryProvider).syncPlanPrefsToNest(
           prefs: latestPrefs,
-          equipmentItemIds:
-              nestPlace == 'none' ? const <String>[] : liveIds,
-          trainingPlace: nestPlace,
         );
     ref.read(final9PrefsProvider.notifier).clearDirty();
     if (context.mounted) context.push('/app/plan-ready-new');
