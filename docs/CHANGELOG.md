@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-29 — Workout tab UI ease
+- **What:** Workout tab rows are numbered and tappable to How to, with a chevron and the helper `Tap an exercise to see how to do it.` Week-strip days open day detail. Finished rows also open How to. How to back from the Workout tab returns to `/app/workout`.
+- **Why:** Members could not preview How to from today’s list, and week days looked tappable but did nothing.
+- **Risk:** low — Flutter UI only. Placeholder thumbs stay when a live row has no photo URL. Backend, catalog seed, Home, Plan Setup, and the Start/log flow stay unchanged. Emulator walk covered the finished Workout list, How to back, and week-day detail. Start workout was hidden because today’s session was already finished.
+
 ## 2026-12-28 — How-to, Goal Wise copy, Workout Tab, Screen Flow
 - **What:** Excel v3 how-to texts are on `exercises` (795/795 matched). W13 shows How to do it, Breathing, Common mistakes, Safety, and the 60/30/10 legend. Cardio and Pro have How to ›. Home shows the Rule 24 Custom tip and H07 only when phone notifications are off. Login is Welcome back with Mobile | Email. Membership lists Payment history. Plan Setup keeps the simple YOUR PLAN list; Workout keeps the week strip and finished banner. APK `0.1.20`.
 - **Why:** Combined Excel, Goal Wise 7, Workout Tab Screens 7, Screen Flow 7, and Mobile Screens 4 gaps after the simple Plan Setup pass.

@@ -23,7 +23,7 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | H06 | `/app/notifications` | `GET /notifications`, `POST /notifications/:id/read` | `member_notifications` kept 30 days | unread bold; Renew / View offer → Membership or Plan Setup |
 | H07 | Home banner | OS notification permission | — | shown only when phone blocks notifications; **Turn on** asks permission, then `Settings → Apps → Pocket → Notifications`; dismiss hides 7 days |
 | T09–T12 | `/app/help`, `/app/help-answer`, `/app/my-voice` | `GET /catalog/help`, `/catalog/voice-topics`, `POST /members/me/voice` | `help_*`, `my_voice_*` | latest Q&A `_3` |
-| W01 | `/app/workout` | today payload | rest disables Start unless Rule 9 shift | week strip; Day chip; stretch seconds in subtitle; finished banner; skipped/done labels; next-day Plan Setup note |
+| W01 | `/app/workout` | today payload | rest disables Start unless Rule 9 shift | week strip opens day detail; Day chip; numbered rows tap to How to; helper `Tap an exercise to see how to do it.`; stretch seconds in subtitle; finished banner; skipped/done labels; finished rows tap to How to; next-day Plan Setup note |
 | W02 | `/app/workout-medical` | `GET /members/me/injuries\|medical` | member ticks | **I'm ready** / **Update my health info** |
 | W03 | `/app/workout-log` | session log | `video_url` + `image_url` + how-to fields | Muscles worked list; photo row; last time + Rule 19 suggestion; Also works |
 | W03b | `/app/workout-hold` | hold seconds | figure/video | How to › |
@@ -112,6 +112,11 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-29) — Workout tab UI ease
+- [x] Living map: W01 rows are numbered and tappable to How to. Helper under Start. Week days open day detail. Finished rows also open How to. How to back from W01 returns to Workout.
+- [x] `flutter analyze --no-pub` on the touched Dart files: no issues. Emulator walk on `emulator-5554`: Workout finished list with skipped labels and chevrons, finished row → How to → back to Workout, week day We 30 → Day 3 detail. Start workout stayed hidden because today’s session is already finished.
+- Out of this round: backend, catalog seed, image upload, Home, Plan Setup, log/set UI, Start flow sheets, Partner gym, Superadmin, FCM.
 
 ## This run (2026-12-28) — How-to, Goal Wise copy, Workout Tab, Screen Flow
 - [x] Living map: W13 lists How to do it, Breathing, Common mistakes, Safety. Cardio and Pro get How to ›. Rule 24 tip, H06 Custom notice, Intermediate/Advanced signup link. Simple P01 and finished W01 stay.

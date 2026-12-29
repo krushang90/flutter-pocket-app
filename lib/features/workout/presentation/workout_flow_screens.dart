@@ -3127,7 +3127,12 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
           children: [
             PocketNavHeader(
               title: 'Muscles worked',
-              onBack: () => pocketBack(context, fallback: '/app/workout-log'),
+              onBack: () => pocketBack(
+                context,
+                fallback: ref.read(workoutSessionProvider).session == null
+                    ? '/app/workout'
+                    : '/app/workout-log',
+              ),
             ),
             Expanded(
               child: ListView(
