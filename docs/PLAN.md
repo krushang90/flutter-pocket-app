@@ -3,15 +3,16 @@
 ## Living screen map (source of truth)
 Rule: new features add a row here first, then Nest/Supabase, then UI. No new static lists. Images come from Nest `image_url` / `video_url` / `figure_url`. Copy comes from `app_content` or Help Q&A.
 
-Latest inventory is Mobile Screens S00–S18, H01–H04, T09–T12, W01–W13, P01–P15, Settings T01–T08 / T13 / T15–T19. Workout plan rules follow `Workout_Plan_Goal_Wise_Final.pdf` (18-12-2026).
+Latest inventory is Mobile Screens S00–S20, H01–H07, T09–T12, W01–W13, P01–P15, Settings T01–T08 / T13 / T15–T25. Workout plan rules follow `Workout_Plan_Goal_Wise_Final_7.pdf`. How-to texts come from `Exercise_How_To_Do_List_v3.xlsx`.
 
-Out this round: partner-gym linking/classes, membership billing/payments, FCM push.
+Out this round: partner-gym linking/classes, Superadmin panel, FCM / local device alarms. Live store/UPI/card charge waits on merchant keys; beige QA uses sandbox pay.
 
 | ID | Flutter route | Nest API | DB / image | Popup / copy |
 |----|---------------|----------|------------|--------------|
-| S00 | `/splash` | session restore `GET /members/me` | `members` | — |
-| S01 | `/login` | — | — | — |
-| S02 | `/otp` | `POST /auth/otp/request\|verify` | mock OTP `9999999999`/`123456` | debug OTP only |
+| S00 | `/splash` then `/login` | session restore `GET /members/me` | `members` | footer `Already have an account? Sign in with your mobile or email` |
+| S01 / S19 | `/login` | `POST /auth/otp/request` | mobile | Welcome back · Mobile number \| Email · Can't use either → Help |
+| S19b | `/login-email` | `POST /auth/otp/request` with verified email | `members.email` | verified email + OTP |
+| S02 / S20 | `/otp` | `POST /auth/otp/request\|verify` | mock OTP `9999999999`/`123456` | **Verify and sign in** |
 | S03–S18 | `/signup` (steps in `SignupStepId`) | `PATCH /members/me`, catalogs | equipment `image_url` only on equipment step | `legal.consent`; see signup step table below |
 | first plan | `/signup/plan` | `POST /plans/generate`, `GET /plans/active` | `workout_plans` | plan ready days from live plan |
 | H01 | `/app/home` | `GET /sessions/today` + `/plans/active` + `/members/me/stats` | today `day_index` 1=Mon | `home.tip`, `rest.*`, `welcome.*` |
@@ -19,23 +20,25 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 | H02 | `/app/muscle-focus` | `GET /members/me/progress` | `muscle_focus_daily` | — |
 | H03 | `/app/calendar-focus` | `GET /sessions/week` | week dots | — |
 | H04 | `/app/day-detail` | plan day + session history | exercise `figure_url` / `image_url` (not equipment stills) | `rest.body` on rest days |
+| H06 | `/app/notifications` | `GET /notifications`, `POST /notifications/:id/read` | `member_notifications` kept 30 days | unread bold; Renew / View offer → Membership or Plan Setup |
+| H07 | Home banner | OS notification permission | — | shown only when phone blocks notifications; **Turn on** asks permission, then `Settings → Apps → Pocket → Notifications`; dismiss hides 7 days |
 | T09–T12 | `/app/help`, `/app/help-answer`, `/app/my-voice` | `GET /catalog/help`, `/catalog/voice-topics`, `POST /members/me/voice` | `help_*`, `my_voice_*` | latest Q&A `_3` |
-| W01 | `/app/workout` | today payload | rest disables Start unless Rule 9 shift | `no_plan.*`, `rest.title` / `rest.body`, `medical.*` |
-| W02 | `/app/workout-medical` | `GET /members/me/injuries\|medical` | member ticks | `medical.body` / `medical.consent` |
-| W03 | `/app/workout-log` | session log | `video_url` + `image_url` | — |
-| W03b | `/app/workout-hold` | hold seconds | figure/video | — |
-| W04 | `/app/workout-swap` | swap | candidate thumbs | Rule 14 |
-| W05 | `/app/workout-skip` | skip | — | Rule 15 |
+| W01 | `/app/workout` | today payload | rest disables Start unless Rule 9 shift | week strip; Day chip; stretch seconds in subtitle; finished banner; skipped/done labels; next-day Plan Setup note |
+| W02 | `/app/workout-medical` | `GET /members/me/injuries\|medical` | member ticks | **I'm ready** / **Update my health info** |
+| W03 | `/app/workout-log` | session log | `video_url` + `image_url` + how-to fields | Muscles worked list; photo row; last time + Rule 19 suggestion; Also works |
+| W03b | `/app/workout-hold` | hold seconds | figure/video | How to › |
+| W04 | `/app/workout-swap` | `GET .../swap-options`, `POST .../swap` | candidate thumbs from Nest `image_url` | Rule 14; algorithm pick first; refuse if not on list |
+| W05 | `/app/workout-skip` | skip + redo | — | Rule 15 confirm, then half-skip + helper; Redo while session open |
 | W06 | `/app/workout-paused` | pause | — | Rule 16 |
-| W07 | `/app/workout-cardio` | session cardio row | cardio thumb/video | planned minutes |
-| W08 | `/app/workout-pro` | session pro rows | stretch media | — |
+| W07 | `/app/workout-cardio` | session cardio row | cardio thumb/video | How to ›; Beginner tip; change machine before log |
+| W08 | `/app/workout-pro` | session pro rows | stretch media | How to › |
 | W09 | `/app/workout-summary` | complete | live kcal/muscle | — |
 | W10 | `/app/workout-weight` | runtime counters | — | — |
-| W11 | `/app/workout-welcome` | `welcome_back` on today | — | `welcome.*` |
+| W11 | `/app/workout-welcome` | `welcome_back` on today | — | return / continue starts the real return flow |
 | W12 | `/app/workout-rating` | runtime | — | Rule 28 |
-| W13 | `/app/workout-body` | catalog body-map | `figure_url` | — |
-| W15 | `/app/plan-ended` | `GET /sessions/today` membership flags | — | Renew opens `/app/membership` |
-| P01 | `/app/plan-setup` | `GET /plans/active` | — | — |
+| W13 | `/app/workout-body` | catalog body-map + how-to | `figure_url` | How to do it, Breathing, Common mistakes, Safety; legend Primary 60% / Secondary 30% / 10% |
+| W15 | `/app/plan-ended` | `GET /sessions/today` membership flags | — | kept plan/history line; Settings, Help and My Voice still work; Renew opens T21 |
+| P01 | `/app/plan-setup` | `GET /plans/active` | — | simple YOUR PLAN rows + chips; Fat Loss helper; cardio/Pro off messages; **Save changes** |
 | P02 | `/app/custom-plans` | `GET/PUT /members/me/custom-plans` | saved designs | — |
 | P03 | `/app/custom-setup` | custom days payload | muscle picks | — |
 | P04 | `/app/health-safety` | injuries + medical | — | `medical.consent` |
@@ -45,7 +48,7 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 | P08 | `/app/exercises-changed` | equipment removed | — | — |
 | P09–P15 | `/app/equipment`, `/app/add-equipment` | `GET/PUT /members/me/equipment` | equipment `image_url` only | `equipment.save.keep` / `equipment.save.new` |
 | T01 | `/app/name` | `PATCH /members/me` | display name | — |
-| T02 | `/app/address` | address fields | — | — |
+| T02 | `/app/address` | address fields + `address_country` | — | country India default |
 | T03 | `/app/change-mobile` | phone OTP | — | — |
 | T04 | `/app/email` | email | — | — |
 | T05 | `/app/dob` | DOB | — | — |
@@ -58,7 +61,12 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 | T15 | `/app/favourites` | `GET/PUT /members/me/favourites` | thumbs | Rule 21 |
 | T16 | `/app/reminders` | `GET/PUT /members/me/reminders` | `member_reminders` | times persist |
 | T17–T19 | legal / delete / restore | `app_content`, `POST /members/me/delete\|restore` | 30-day pause | `delete.body` |
-| T20 | `/app/membership` | `GET /members/me/membership` | `member_memberships` | Renew keeps “needs completed payment” |
+| T20 | `/app/membership` | `GET /members/me/membership` + invoices | `member_memberships`, `membership_invoices` | Guided/Custom, start, expiry, Auto-renew, Payment history |
+| T21 | `/app/membership-change` | `POST /members/me/membership/checkout\|offer` | 8 priced plans | Upgrade or change plan |
+| T22 | `/app/membership-pay` | `POST /members/me/membership/pay` | `membership_payments` | Store, UPI, or card |
+| T23 | `/app/membership-done` | pay response invoice | `membership_invoices` | GST invoice |
+| T24 | `/app/membership-autorenew` | `PATCH /members/me/membership` | `auto_renew` | Turn off auto-renew? |
+| T25 | `/app/membership-trial` | `GET /members/me/membership` | trial row | Membership free trial |
 
 ### Signup steps (S03–S18 on `/signup`)
 
@@ -66,13 +74,13 @@ Out this round: partner-gym linking/classes, membership billing/payments, FCM pu
 |---------|----------------|-------|
 | `platform` | Before you start | `legal.consent` |
 | `about` | About you | minor → `guardian` |
-| `address` | Address | — |
+| `address` | Address | country India default, others from catalog list |
 | `experience` | Experience | level bands |
 | `trainPlace` | Training place | Gym / Home / No equipment |
 | `equipment` | My Equipment | skipped when Training place is No equipment; equipment thumbs from Nest |
 | `cardio` | Cardio | skipped when Training place is No equipment, then Goal |
 | `goal` | Goal | catalog labels |
-| `planType` | Plan type | guided vs custom later |
+| `planType` | Muscle area | Full / Upper / Lower Body |
 | `injuries` / `doctor` | Health | medical hold path |
 | `body` | Your body | height/weight |
 | `duration` | Session time | `duration_minima` from API |
@@ -104,6 +112,54 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-28) — How-to, Goal Wise copy, Workout Tab, Screen Flow
+- [x] Living map: W13 lists How to do it, Breathing, Common mistakes, Safety. Cardio and Pro get How to ›. Rule 24 tip, H06 Custom notice, Intermediate/Advanced signup link. Simple P01 and finished W01 stay.
+- [x] Seed Excel v3 how-to onto `exercises.how_to` / `breathing` / `common_mistakes` / `safety`. Nest returns the 4 texts. 795/795 Excel rows matched. Four live rows have no Excel text: Incline Dumbbell Lateral Raise, Hanging Knee Raise, Machine Supported Pull Ups Overhead Grip, Seated Cable Crunch.
+- [x] Goal Wise 7 copy: Rule 19 weight suggestion, Beginner cardio tip, Fat Loss cardio-off, Pro-off, Also works, outdoor locked copy.
+- [x] Workout Tab Screens 7: Day chip, stretch seconds, W02 buttons, muscle list, photo row, W05 helper, W07 machine picker, W11 return flow, W13 60/30/10 legend, W15 kept-plan lines.
+- [x] Screen Flow / Mobile Screens: H07 permission, H06 Renew / View offer, Log out confirm, S19 Welcome back, S20 Verify and sign in, T20 Payment history, H05 Renew banner.
+- [x] Nest `npm run build` PASS. `flutter analyze --no-pub`: 7 infos, 0 errors. APK `0.1.20+21` `dist/pocket-member-beige-0.1.20.apk` (emulator fat) and `dist/pocket-member-beige-0.1.20-arm64.apk`. Emulator walk: simple YOUR PLAN, Workout Day chip + week strip + finished banner, Home Custom tip, Log out confirm, Welcome back Mobile | Email, public Help, Membership Payment history (`No payments yet.` — beige membership still has no `invoices` until deploy). Live catalog already returns 795 how-to rows. Custom Plan notice waits on beige Nest deploy. Simple Plan Setup and finished Workout stay.
+- Out of this round: Partner gym, Superadmin panel, FCM send, live merchant charge.
+
+## This run (2026-12-28) — Simple Plan Setup and finished Workout
+- [x] Living map: P01 is the simple YOUR PLAN list + chips, Fat Loss helper, **Save changes**. W01 has the week strip, finished banner, skipped/done labels, and the next-day Plan Setup note.
+- [x] Plan Setup matches the 28 Dec screenshots: level strip, chips, YOUR PLAN rows, Cardio/Pro toggles, **Save changes**. Fat Loss locks Muscle to Full Body. Custom stays reachable from Plan type.
+- [x] Workout after finish hides Start, shows `Today's workout finished ✓`, skipped/done rows, and `Plan Setup changes made now start from your next workout day.`
+- [x] Nest keeps today’s finished session after Plan Setup generate. `can_start` stays false. The new plan starts on the next workout day.
+- [x] Nest `npm run build` PASS. `flutter analyze --no-pub` on touched Dart files: no issues. Beige deploy `dpl_EvqB2uuqKmh16grWQFA6yk8vmp8X`. APK `0.1.19+20` `dist/pocket-member-beige-0.1.19.apk` (emulator fat `dist/pocket-member-beige-0.1.19-emulator.apk`).
+- [x] Emulator walk on APK `0.1.19`: simple Plan Setup, Fat Loss Full Body lock, Save changes, finished Workout banner, skipped rows, next-day footer. Fat Loss / gym / Guided / Full Body / 30 min: Day 2 has equipment + stretches. Save changes kept today’s finished list.
+- [x] Demo restored to Stay Fit / gym / Guided / Full Body.
+- Out of this round: Partner gym, Superadmin panel, FCM / local device alarms, live merchant charge.
+
+## This run (2026-12-28) — PDF `_6` pack
+- [x] Living map follows `_6`. S11 / Plan Setup copy is **Muscle area**. Rule 24 sheet is `Go back to your [area] plan?` with **Yes** / **Choose another area**; follow-up title **Muscle area**.
+- [x] Swap is a member pick list. Nest `GET .../swap-options` returns Rule 22 order with the algorithm pick first. `POST .../swap` refuses an id that is not on the list: `That exercise is not in the allowed list for this swap.`
+- [x] Seed dropped `Dumbell Bench Press`. Live `review_ok` library is **797** rows (no 795-row workbook was in the repo). Demo Stay Fit / gym / Guided / Full Body rebuilt after seed.
+- [x] Skip asks `Are you sure you want to skip this exercise?` then the half-skip sheet. Redo is available while the session is open. A finished workout is not repeated that day.
+- [x] Reminders On/Off writes Nest `reminders_on`. Home bell opens H06. H07 shows `Phone notifications are off · Turn on`. No FCM this round.
+- [x] S19b verified-email OTP, S05/T02 country (India default), and purge after the 30-day deletion wait. Login after purge: `Your account has been deleted.`
+- [x] Nest `npm run build` PASS. `test:swap-options` 3/3. `flutter analyze --no-pub` on touched Dart files: 4 infos. Beige deploy `dpl_2knr8PgL2ewKQHZr7PUwt8BSEAkz`. APK `0.1.18+19` `dist/pocket-member-beige-0.1.18.apk` (emulator fat `dist/pocket-member-beige-0.1.18-emulator.apk`).
+- [x] Emulator walk on APK `0.1.18`: H07 banner, H06 list, Start blocked after a finished workout, Muscle area picker, Rule 24 Choose another area, T02 Country India, skip confirm, Redo on pause, W04 swap list with Plan pick first, S19b email OTP `demo.pocket@example.com`. Nest refuse path returned the allowed-list message.
+- [x] Demo restored to Stay Fit / gym / Guided / Full Body. Temporary walk email cleared.
+- Out of this round: Partner gym, Superadmin panel, FCM / local device alarms, live merchant charge.
+
+## This run (2026-12-28) — CTA speed, top notices, consent copy
+- [x] Primary and ghost CTAs lock on the first tap and show busy. Home **Start workout** runs the same start path as Workout and opens the log after Nest start.
+- [x] Start skips a full dashboard refresh when today/plan are already in memory. Nest `POST /sessions/start` returns the inserted session rows without extra catalog reloads. Pause opens **Workout paused** on the first tap; Nest pause runs after the screen is visible.
+- [x] Member errors and notices use a top banner. S02 keeps the 3-day activity line, drops the extra No-tick helper, and keeps Continue disabled until the tick.
+- [x] `flutter analyze --no-pub` on touched Dart files: no issues. Nest `npm run build` PASS. Beige deploy `dpl_6XDHijAVxh2j4crtnuskwURYTXmp`. APK `0.1.17+18` `dist/pocket-member-beige-0.1.17.apk`.
+- [x] Emulator walk on APK `0.1.17`: Home Start one tap to log, Pause one tap to **Workout paused**, empty Name Save shows top `Enter your name.`, S02 3-day line with Continue disabled until tick, Legal 3-day line.
+- [x] Demo restored to Stay Fit / gym / Guided / Full Body.
+- Out of this round: live merchant charge, Partner gym, Superadmin REBUILD, FCM.
+
+## This run (2026-12-28) — Final client delivery `_4` + Rule 32
+- [x] Consent copy now includes the 3-day activity line. `legal.consent.version` is `2026-12-28`, so S18 re-ticks.
+- [x] Rule 32: 8 Guided/Custom plans, trial at signup, T20–T25, sandbox store/UPI/card pay, GST invoice, offer code `POCKET10`. Custom generate and P03 Use need Custom membership. P22 Upgrade opens T21. H05 uses `Your plan renews / ends on [date]`. W15 Renew opens T21.
+- [x] Beige deploy `dpl_HSPb6V2fufbK4wkns954MeQmqaRD`. Matrix **21 / 0**. Parity **9 / 0**. `launch-gap-qa.cjs` **29 / 29**. APK `0.1.16+17` `dist/pocket-member-beige-0.1.16.apk`.
+- [x] Emulator walk on APK `0.1.16`: S18 3-day consent, H05 `Your plan ends on 2027-01-04.`, T25 trial, T20, T21 eight prices, T22 UPI ₹299, T23 GST invoice `PG-20261228-67BAD6D8`, T24 auto-renew off, P22 → T21 Custom Monthly, Custom Use → T21, W15 Renew → T21.
+- [x] Demo restored to Stay Fit / gym / Guided / Full Body. Guided trial left on so Start still works.
+- Out of this round: live merchant charge, Partner gym, Superadmin REBUILD, FCM.
 
 ## This run (2026-12-28) — Full PDF launch close
 - [x] Hold logging starts at set 0 / Left, logs every hold set, and uses Nest `hold_set_seconds`. Gym signup and Plan Setup seed `gymUsualEquipmentIds()`. Home and 30+ return weight Update PATCH `weight_kg`. 30+ equipment Same re-saves the current list.

@@ -64,7 +64,12 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
       context.go('/login');
       return;
     }
-    await ref.read(authControllerProvider.notifier).requestOtp(phone);
+    final email = ref.read(authControllerProvider).email;
+    if (email != null && email.contains('@')) {
+      await ref.read(authControllerProvider.notifier).requestEmailOtp(email);
+    } else {
+      await ref.read(authControllerProvider.notifier).requestOtp(phone);
+    }
     if (!mounted) return;
     setState(() => _seconds = 24);
     _timer?.cancel();
@@ -81,7 +86,9 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
-    final sentTo = formatPhoneLabel(auth.phone);
+    final sentTo = (auth.email != null && auth.email!.contains('@'))
+        ? auth.email!
+        : formatPhoneLabel(auth.phone);
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -165,7 +172,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
                     ],
                     const Spacer(),
                     PocketPrimaryButton(
-                      label: 'Verify',
+                      label: 'Verify and sign in',
                       busy: auth.busy,
                       onPressed: _code.length == 6 ? _verify : null,
                     ),

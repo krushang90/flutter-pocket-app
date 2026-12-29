@@ -25,6 +25,13 @@ final helpCatalogProvider =
   HelpCatalogNotifier.new,
 );
 
+final catalogExercisesProvider =
+    FutureProvider<List<Map<String, dynamic>>>((ref) async {
+  final repo = ref.read(catalogRepositoryProvider);
+  if (!repo.apiConfigured) return const [];
+  return repo.fetchExercises();
+});
+
 final bodyMapCatalogProvider =
     FutureProvider<List<Map<String, dynamic>>>((ref) async {
   final repo = ref.read(catalogRepositoryProvider);

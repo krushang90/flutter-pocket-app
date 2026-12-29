@@ -12,6 +12,7 @@ import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_network_image.dart';
+import '../../../core/widgets/pocket_notice.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
@@ -61,11 +62,13 @@ Future<void> offerDontShowAfterSkip(
     ),
   );
   if (swap == true && context.mounted) {
+    final picked = await pickWorkoutSwapReplacement(ref, context, exerciseId);
+    if (picked == null || !context.mounted) return;
     final err = await ref
         .read(workoutSessionProvider.notifier)
-        .swapSkipped(exerciseId, reason: 'dont_like');
+        .swapSkipped(exerciseId, reason: 'dont_like', replacementId: picked);
     if (err != null && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      showPocketNotice(context, err, error: true);
       return;
     }
     final prefs = ref.read(final9PrefsProvider).prefs;
@@ -128,7 +131,24 @@ Future<void> _changeSetCount(
   final notifier = ref.read(workoutSessionProvider.notifier);
   final message = add ? await notifier.addSet() : await notifier.removeSet();
   if (message == null || !context.mounted) return;
-  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  showPocketNotice(context, message);
+}
+
+void openWorkoutPaused(BuildContext context, WidgetRef ref) {
+  unawaited(ref.read(workoutSessionProvider.notifier).persistPaused());
+  context.push('/app/workout-paused');
+  unawaited(() async {
+    try {
+      await ref.read(workoutSessionProvider.notifier).pauseRemoteSession();
+    } catch (e) {
+      if (!context.mounted) return;
+      showPocketNotice(
+        context,
+        memberFacingError(e, 'Could not pause this workout. Try again.'),
+        error: true,
+      );
+    }
+  }());
 }
 
 bool _isFloorLocked(Map<String, dynamic>? exercise) {
@@ -255,18 +275,56 @@ int _restSetSeconds(Map<String, dynamic>? exercise) {
       60;
 }
 
-String _exerciseHowTo(Map<String, dynamic>? exercise) {
+String? _exerciseText(Map<String, dynamic>? exercise, List<String> keys) {
   final catalog = exercise?['catalog'];
-  for (final raw in [
-    exercise?['instructions'],
-    exercise?['how_to'],
-    if (catalog is Map) catalog['instructions'],
-  ]) {
-    final s = '${raw ?? ''}'.trim();
-    if (s.isEmpty || s == 'null' || s.startsWith('http')) continue;
-    return s;
+  for (final key in keys) {
+    for (final raw in [
+      exercise?[key],
+      if (catalog is Map) catalog[key],
+    ]) {
+      final s = '${raw ?? ''}'.trim();
+      if (s.isEmpty || s == 'null' || s.startsWith('http')) continue;
+      return s;
+    }
   }
-  return 'Follow the demo for this exercise. Stop if you feel pain.';
+  return null;
+}
+
+String _exerciseHowTo(Map<String, dynamic>? exercise) {
+  return _exerciseText(exercise, const ['how_to', 'instructions']) ??
+      'Follow the demo for this exercise. Stop if you feel pain.';
+}
+
+String _musclesWorkedLine(Map<String, dynamic>? exercise, String fallback) {
+  final names = <String>[];
+  for (final key in ['primary_muscles', 'secondary_muscles', 'third_muscles']) {
+    final raw = exercise?[key];
+    if (raw is! List) continue;
+    for (final row in raw) {
+      final name = '$row'.trim().replaceAll('_', ' ');
+      if (name.isEmpty) continue;
+      final pretty = name[0].toUpperCase() + name.substring(1);
+      if (!names.contains(pretty)) names.add(pretty);
+    }
+  }
+  if (names.isEmpty) return fallback;
+  return names.join(' · ');
+}
+
+String _alsoWorksLine(Map<String, dynamic>? exercise) {
+  final names = <String>[];
+  for (final key in ['secondary_muscles', 'third_muscles']) {
+    final raw = exercise?[key];
+    if (raw is! List) continue;
+    for (final row in raw) {
+      final name = '$row'.trim().replaceAll('_', ' ');
+      if (name.isEmpty) continue;
+      final pretty = name[0].toUpperCase() + name.substring(1);
+      if (!names.contains(pretty)) names.add(pretty);
+    }
+  }
+  if (names.isEmpty) return '';
+  return 'Also works ${names.join(', ')}';
 }
 
 List<int> _holdSeconds(
@@ -329,9 +387,13 @@ String _blockLabel(Map<String, dynamic>? exercise) {
   return 'Equipment';
 }
 
-String? _lastTimeLine(Object? last) {
-  if (last != null && '$last'.trim().isNotEmpty) return 'Last time: $last';
-  return null;
+String? _lastTimeLine(Object? last, [Object? hint]) {
+  final lastText = last == null ? '' : '$last'.trim();
+  final hintText = hint == null ? '' : '$hint'.trim();
+  if (lastText.isEmpty && hintText.isEmpty) return null;
+  if (lastText.isEmpty) return hintText;
+  if (hintText.isEmpty) return 'Last time: $lastText';
+  return 'Last time: $lastText. $hintText.';
 }
 
 Future<String?> showWorkoutSwapSheet(BuildContext context, String title) {
@@ -372,6 +434,115 @@ Future<String?> showWorkoutSwapSheet(BuildContext context, String title) {
   );
 }
 
+Future<String?> showWorkoutSwapListSheet(
+  BuildContext context,
+  List<Map<String, dynamic>> items,
+) {
+  if (items.isEmpty) return Future<String?>.value(null);
+  return showCanvasSheet<String>(
+    context: context,
+    child: CanvasSheetBody(
+      title: 'Choose a replacement',
+      children: [
+        const Text(
+          'The first exercise is the plan pick. You can choose any exercise on this list.',
+          style: TextStyle(color: AppColors.muted, height: 1.35),
+        ),
+        const SizedBox(height: 12),
+        for (final item in items) ...[
+          InkWell(
+            onTap: () => Navigator.pop(context, '${item['id'] ?? ''}'),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(
+                children: [
+                  ExerciseThumb(view: ExerciseView.fromMap(item), size: 48),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${item['name'] ?? 'Exercise'}',
+                          style: const TextStyle(
+                            color: AppColors.navy,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        if (item['algorithm_pick'] == true)
+                          const Text(
+                            'Plan pick',
+                            style: TextStyle(
+                              color: AppColors.orange,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 8),
+        PocketGhostButton(
+          label: 'Cancel',
+          onPressed: () => Navigator.pop(context),
+        ),
+      ],
+    ),
+  );
+}
+
+Future<String?> pickWorkoutSwapReplacement(
+  WidgetRef ref,
+  BuildContext context,
+  String exerciseId,
+) async {
+  try {
+    final items = await ref
+        .read(workoutSessionProvider.notifier)
+        .swapOptionsFor(exerciseId);
+    if (!context.mounted) return null;
+    if (items.isEmpty) {
+      showPocketNotice(
+        context,
+        'The exercise library has no allowed replacement for this swap.',
+        error: true,
+      );
+      return null;
+    }
+    return await showWorkoutSwapListSheet(context, items);
+  } on ApiFailure catch (e) {
+    if (context.mounted) {
+      showPocketNotice(context, e.message, error: true);
+    }
+    return null;
+  }
+}
+
+Future<bool?> showWorkoutSkipConfirmSheet(BuildContext context) {
+  return showCanvasSheet<bool>(
+    context: context,
+    child: CanvasSheetBody(
+      title: 'Are you sure you want to skip this exercise?',
+      children: [
+        PocketPrimaryButton(
+          label: 'Skip',
+          onPressed: () => Navigator.pop(context, true),
+        ),
+        const SizedBox(height: 8),
+        PocketGhostButton(
+          label: 'Do the exercise',
+          onPressed: () => Navigator.pop(context, false),
+        ),
+      ],
+    ),
+  );
+}
+
 Future<bool?> showWorkoutSkipSheet(BuildContext context) {
   return showCanvasSheet<bool>(
     context: context,
@@ -381,6 +552,11 @@ Future<bool?> showWorkoutSkipSheet(BuildContext context) {
         const Text(
           "If you skip this exercise, more than half of today's workout is skipped. Today won't count as a workout day; you can repeat this day at your next session.",
           style: TextStyle(color: AppColors.muted, height: 1.35),
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          "Shown only when this skip makes more than half of today's workout skipped; other skips need no pop-up.",
+          style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
         ),
         const SizedBox(height: 14),
         PocketPrimaryButton(
@@ -490,7 +666,7 @@ class WorkoutMedicalScreen extends ConsumerWidget {
           Text(line, style: const TextStyle(color: AppColors.muted, height: 1.35)),
           const SizedBox(height: 14),
           PocketPrimaryButton(
-            label: 'OK',
+            label: "I'm ready",
             onPressed: () async {
               final dash = ref.read(memberDashboardProvider).value;
               final exercises = dash?.exercises ?? const <Map<String, dynamic>>[];
@@ -503,22 +679,20 @@ class WorkoutMedicalScreen extends ConsumerWidget {
                 }
               } catch (e) {
                 if (!context.mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      memberFacingError(
-                        e,
-                        'Could not start this workout. Try again.',
-                      ),
-                    ),
+                showPocketNotice(
+                  context,
+                  memberFacingError(
+                    e,
+                    'Could not start this workout. Try again.',
                   ),
+                  error: true,
                 );
               }
             },
           ),
           const SizedBox(height: 8),
           PocketGhostButton(
-            label: "I've recovered, remove it",
+            label: 'Update my health info',
             onPressed: () async {
               final prefs = ref.read(final9PrefsProvider).prefs;
               try {
@@ -534,9 +708,7 @@ class WorkoutMedicalScreen extends ConsumerWidget {
                 await ref.read(memberDashboardProvider.notifier).refresh();
               } catch (e) {
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(memberFacingError(e))),
-                  );
+                  showPocketNotice(context, memberFacingError(e), error: true);
                 }
                 return;
               }
@@ -558,6 +730,9 @@ class WorkoutLogScreen extends ConsumerStatefulWidget {
 
 class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
   var _openedHold = false;
+  var _skipping = false;
+  var _swapping = false;
+  var _completing = false;
   final _reps = <int, TextEditingController>{};
   final _kg = <int, TextEditingController>{};
   var _restLeft = 60;
@@ -601,6 +776,18 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
   }
 
   Future<void> _skip() async {
+    if (_skipping) return;
+    setState(() => _skipping = true);
+    try {
+      await _skipInner();
+    } finally {
+      if (mounted) setState(() => _skipping = false);
+    }
+  }
+
+  Future<void> _skipInner() async {
+    final sure = await showWorkoutSkipConfirmSheet(context);
+    if (sure != true || !mounted) return;
     final ui = ref.read(workoutSessionProvider);
     final session = ui.session;
     final total = session == null
@@ -657,19 +844,25 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
         );
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      showPocketNotice(context, e.message, error: true);
     }
   }
 
   Future<void> _swap() async {
+    if (_swapping) return;
+    setState(() => _swapping = true);
+    try {
+      await _swapInner();
+    } finally {
+      if (mounted) setState(() => _swapping = false);
+    }
+  }
+
+  Future<void> _swapInner() async {
     final exercise = _currentExercise(ref.read(workoutSessionProvider));
     if (_isFloorLocked(exercise)) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Floor Work cannot be swapped.')),
-      );
+      showPocketNotice(context, 'Floor Work cannot be swapped.', error: true);
       return;
     }
     final title = exercise == null ? 'this exercise' : ExerciseView.fromMap(exercise).title;
@@ -684,13 +877,16 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
             );
       }
     }
+    if (!mounted) return;
     final currentId = ref.read(workoutSessionProvider).session?.currentId ?? '';
+    final picked = await pickWorkoutSwapReplacement(ref, context, currentId);
+    if (picked == null || !mounted) return;
     final err = await ref
         .read(workoutSessionProvider.notifier)
-        .swapCurrent(currentId, reason: reason);
+        .swapCurrent(currentId, reason: reason, replacementId: picked);
     if (!mounted) return;
     if (err != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      showPocketNotice(context, err, error: true);
       return;
     }
     if (reason == 'pain') context.push('/app/health-safety');
@@ -742,8 +938,10 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
     final id = ui.session!.currentId!;
     final sets = ui.session!.byExerciseId[id]?.sets ?? const <SetLog>[];
     final last = exercise['last'] ?? exercise['last_time'];
+    final hint = exercise['weight_hint'];
     final muscle = view.muscle ?? view.block ?? 'Muscles';
-    final muscles = muscle;
+    final muscles = _musclesWorkedLine(exercise, muscle);
+    final alsoWorks = _alsoWorksLine(exercise);
     final progress = _blockProgress(ui.session);
 
     return Scaffold(
@@ -756,7 +954,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => context.push('/app/workout-paused'),
+                    onPressed: () => openWorkoutPaused(context, ref),
                     icon: const Icon(Icons.chevron_left, color: AppColors.navy, size: 28),
                   ),
                   Expanded(
@@ -781,7 +979,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                     button: true,
                     label: 'Pause',
                     child: InkWell(
-                      onTap: () => context.push('/app/workout-paused'),
+                      onTap: () => openWorkoutPaused(context, ref),
                       customBorder: const CircleBorder(),
                       child: Container(
                         width: 36,
@@ -848,6 +1046,56 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
+                  InkWell(
+                    onTap: () {
+                      final url = view.imageUrl;
+                      if (url == null || url.isEmpty) return;
+                      showCanvasSheet<void>(
+                        context: context,
+                        child: CanvasSheetBody(
+                          title: view.title,
+                          children: [
+                            PocketNetworkImage(url: url, size: 240),
+                            const SizedBox(height: 8),
+                            Text(
+                              '${_blockLabel(exercise)} · tap to see the photo',
+                              style: const TextStyle(color: AppColors.muted),
+                            ),
+                          ],
+                        ),
+                      );
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Row(
+                        children: [
+                          ExerciseThumb(view: view, size: 44),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  view.title,
+                                  style: const TextStyle(
+                                    color: AppColors.navy,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                Text(
+                                  '${_blockLabel(exercise)} · tap to see the photo',
+                                  style: const TextStyle(
+                                    color: AppColors.muted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                   Align(
                     alignment: Alignment.centerLeft,
                     child: InkWell(
@@ -870,6 +1118,13 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                       ),
                     ),
                   ),
+                  if (alsoWorks.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      alsoWorks,
+                      style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                    ),
+                  ],
                   const SizedBox(height: 10),
                   Align(
                     alignment: Alignment.centerLeft,
@@ -894,7 +1149,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                       borderRadius: BorderRadius.circular(14),
                     ),
                     child: Text(
-                      _lastTimeLine(last) ??
+                      _lastTimeLine(last, hint) ??
                           'Choose a weight you can lift for 10–12 reps with good form.',
                       style: const TextStyle(color: AppColors.orangeDeep, height: 1.35),
                     ),
@@ -980,17 +1235,28 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                       Expanded(
                         child: PocketGhostButton(
                           label: 'Swap',
+                          busy: _swapping,
                           onPressed: _isFloorLocked(exercise) ? null : _swap,
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Expanded(child: PocketGhostButton(label: 'Skip', onPressed: _skip)),
+                      Expanded(
+                        child: PocketGhostButton(
+                          label: 'Skip',
+                          busy: _skipping,
+                          onPressed: _skip,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),
                   PocketPrimaryButton(
                     label: 'Next exercise',
+                    busy: _completing,
                     onPressed: () async {
+                      if (_completing) return;
+                      setState(() => _completing = true);
+                      try {
                       final finished = await ref
                           .read(workoutSessionProvider.notifier)
                           .completeCurrentExercise();
@@ -1000,6 +1266,9 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                             ? '/app/workout-summary'
                             : _nextAfterLog(ref.read(workoutSessionProvider)),
                       );
+                      } finally {
+                        if (mounted) setState(() => _completing = false);
+                      }
                     },
                   ),
                   const SizedBox(height: 8),
@@ -1065,11 +1334,16 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
           ),
           const SizedBox(width: 8),
           InkWell(
-            onTap: done
+            onTap: done || _completing
                 ? null
                 : () async {
-                    await ref.read(workoutSessionProvider.notifier).completeSet(i);
-                    if (mounted) _startRest();
+                    setState(() => _completing = true);
+                    try {
+                      await ref.read(workoutSessionProvider.notifier).completeSet(i);
+                      if (mounted) _startRest();
+                    } finally {
+                      if (mounted) setState(() => _completing = false);
+                    }
                   },
             customBorder: done
                 ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
@@ -1107,6 +1381,9 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
   var _left = 28;
   var _started = true;
   var _running = false;
+  var _skipping = false;
+  var _swapping = false;
+  var _completing = false;
   Timer? _timer;
   var _setIndex = 0;
 
@@ -1143,12 +1420,20 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
   }
 
   Future<void> _swap() async {
+    if (_swapping) return;
+    setState(() => _swapping = true);
+    try {
+      await _swapInner();
+    } finally {
+      if (mounted) setState(() => _swapping = false);
+    }
+  }
+
+  Future<void> _swapInner() async {
     final exercise = _currentExercise(ref.read(workoutSessionProvider));
     if (_isFloorLocked(exercise)) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Floor Work cannot be swapped.')),
-      );
+      showPocketNotice(context, 'Floor Work cannot be swapped.', error: true);
       return;
     }
     final title = exercise == null ? 'this exercise' : ExerciseView.fromMap(exercise).title;
@@ -1163,19 +1448,34 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
             );
       }
     }
+    if (!mounted) return;
     final currentId = ref.read(workoutSessionProvider).session?.currentId ?? '';
+    final picked = await pickWorkoutSwapReplacement(ref, context, currentId);
+    if (picked == null || !mounted) return;
     final err = await ref
         .read(workoutSessionProvider.notifier)
-        .swapCurrent(currentId, reason: reason);
+        .swapCurrent(currentId, reason: reason, replacementId: picked);
     if (!mounted) return;
     if (err != null) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(err)));
+      showPocketNotice(context, err, error: true);
       return;
     }
     if (reason == 'pain') context.push('/app/health-safety');
   }
 
   Future<void> _skip() async {
+    if (_skipping) return;
+    setState(() => _skipping = true);
+    try {
+      await _skipInner();
+    } finally {
+      if (mounted) setState(() => _skipping = false);
+    }
+  }
+
+  Future<void> _skipInner() async {
+    final sure = await showWorkoutSkipConfirmSheet(context);
+    if (sure != true || !mounted) return;
     final ui = ref.read(workoutSessionProvider);
     final session = ui.session;
     final total = session == null
@@ -1232,9 +1532,7 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
         );
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
+      showPocketNotice(context, e.message, error: true);
     }
   }
 
@@ -1267,7 +1565,7 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => context.push('/app/workout-paused'),
+                    onPressed: () => openWorkoutPaused(context, ref),
                     icon: const Icon(Icons.chevron_left, color: AppColors.navy, size: 28),
                   ),
                   Expanded(
@@ -1295,7 +1593,7 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                     button: true,
                     label: 'Pause',
                     child: InkWell(
-                      onTap: () => context.push('/app/workout-paused'),
+                      onTap: () => openWorkoutPaused(context, ref),
                       customBorder: const CircleBorder(),
                       child: Container(
                         width: 36,
@@ -1365,7 +1663,10 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                     ),
                   ),
                   const SizedBox(height: 10),
-                  if (_lastTimeLine(exercise?['last'] ?? exercise?['last_time']) !=
+                  if (_lastTimeLine(
+                        exercise?['last'] ?? exercise?['last_time'],
+                        exercise?['weight_hint'],
+                      ) !=
                       null)
                     Container(
                       width: double.infinity,
@@ -1375,7 +1676,10 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: Text(
-                        _lastTimeLine(exercise?['last'] ?? exercise?['last_time'])!,
+                        _lastTimeLine(
+                          exercise?['last'] ?? exercise?['last_time'],
+                          exercise?['weight_hint'],
+                        )!,
                         style: const TextStyle(
                           color: AppColors.orangeDeep,
                           height: 1.35,
@@ -1567,6 +1871,7 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                       Expanded(
                         child: PocketGhostButton(
                           label: 'Swap',
+                          busy: _swapping,
                           onPressed: _swap,
                         ),
                       ),
@@ -1574,6 +1879,7 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                       Expanded(
                         child: PocketGhostButton(
                           label: 'Skip',
+                          busy: _skipping,
                           onPressed: _skip,
                         ),
                       ),
@@ -1582,7 +1888,11 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                   const SizedBox(height: 8),
                   PocketPrimaryButton(
                     label: 'Next exercise',
+                    busy: _completing,
                     onPressed: () async {
+                      if (_completing) return;
+                      setState(() => _completing = true);
+                      try {
                       if (!_started) _start(target);
                       if (sets.isNotEmpty) {
                         await ref.read(workoutSessionProvider.notifier).completeSet(_setIndex);
@@ -1605,6 +1915,9 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                               ? '/app/workout-summary'
                               : _nextAfterLog(ref.read(workoutSessionProvider)),
                         );
+                      }
+                      } finally {
+                        if (mounted) setState(() => _completing = false);
                       }
                     },
                   ),
@@ -1700,11 +2013,60 @@ class WorkoutPausedScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkoutPausedScreenState extends ConsumerState<WorkoutPausedScreen> {
+  List<Widget> _redoSkipped(BuildContext context, WidgetRef ref) {
+    final session = ref.watch(workoutSessionProvider).session;
+    if (session == null) return const [];
+    final skipped = [
+      for (final id in session.exerciseIds)
+        if (session.outcomes[id] == ExerciseOutcome.skipped) id,
+    ];
+    if (skipped.isEmpty) return const [];
+    return [
+      const Text(
+        'Skipped today',
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          color: AppColors.navy,
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      const SizedBox(height: 8),
+      for (final id in skipped)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: PocketGhostButton(
+            label:
+                'Redo · ${ExerciseView.fromMap(session.exercisesById[id] ?? const {}).title}',
+            onPressed: () async {
+              final err = await ref
+                  .read(workoutSessionProvider.notifier)
+                  .redoSkipped(id);
+              if (!context.mounted) return;
+              if (err != null) {
+                showPocketNotice(context, err, error: true);
+                return;
+              }
+              context.pop();
+            },
+          ),
+        ),
+    ];
+  }
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      ref.read(workoutSessionProvider.notifier).pauseRemoteSession();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        await ref.read(workoutSessionProvider.notifier).pauseRemoteSession();
+      } catch (e) {
+        if (!mounted) return;
+        showPocketNotice(
+          context,
+          memberFacingError(e, 'Could not pause this workout. Try again.'),
+          error: true,
+        );
+      }
     });
   }
 
@@ -1746,6 +2108,8 @@ class _WorkoutPausedScreenState extends ConsumerState<WorkoutPausedScreen> {
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.muted, height: 1.4),
               ),
+              const SizedBox(height: 16),
+              ..._redoSkipped(context, ref),
               const Spacer(),
               PocketPrimaryButton(
                 label: 'Resume',
@@ -1778,6 +2142,7 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
   int _minutes = 15;
   int _left = 15 * 60;
   Timer? _timer;
+  String? _machineOverride;
 
   @override
   void initState() {
@@ -1792,6 +2157,32 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
   void dispose() {
     _timer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _pickCardioMachine() async {
+    final items = ref.read(catalogExercisesProvider).value ?? const [];
+    final cardio = [
+      for (final row in items)
+        if ('${row['exercise_type'] ?? row['category'] ?? ''}'
+            .toLowerCase()
+            .contains('cardio'))
+          row,
+    ];
+    final names = <String>{
+      for (final row in cardio) '${row['name'] ?? ''}'.trim(),
+      'Outdoor walk / run',
+    }.where((s) => s.isNotEmpty).toList();
+    if (names.isEmpty) return;
+    final picked = await showPocketSelectSheet(
+      context: context,
+      title: 'Cardio machine',
+      selected: _machineOverride ?? '',
+      options: [
+        for (final name in names) (value: name, label: name),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    setState(() => _machineOverride = picked);
   }
 
   Widget _stepButton({
@@ -1825,6 +2216,7 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.watch(catalogExercisesProvider);
     return Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
@@ -1838,7 +2230,7 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
                   Expanded(
                     child: PocketNavHeader(
                       title: 'Cardio',
-                      onBack: () => context.push('/app/workout-paused'),
+                      onBack: () => openWorkoutPaused(context, ref),
                     ),
                   ),
                   Container(
@@ -1866,6 +2258,10 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
                     }
                   }
                   final view = ExerciseView.fromMap(cardio ?? const {'name': 'Cardio'});
+                  final title = _machineOverride ?? view.title;
+                  final level =
+                      '${ref.watch(memberDashboardProvider).value?.profile['experience_level'] ?? ref.watch(memberDashboardProvider).value?.profile['experience'] ?? ''}'
+                          .toLowerCase();
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -1877,7 +2273,7 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              view.title,
+                              title,
                               style: const TextStyle(
                                 color: AppColors.navy,
                                 fontSize: 26,
@@ -1887,11 +2283,38 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
                           ),
                         ],
                       ),
-                      Text(
-                        view.detailsLine.isEmpty
-                            ? 'Steady pace for the planned minutes.'
-                            : view.detailsLine,
-                        style: const TextStyle(color: AppColors.muted),
+                      const Text(
+                        'Brisk walk or easy jog, steady pace.',
+                        style: TextStyle(color: AppColors.muted),
+                      ),
+                      if (level.contains('begin')) ...[
+                        const SizedBox(height: 6),
+                        const Text(
+                          'Start at an easy pace you can keep for 15 minutes.',
+                          style: TextStyle(color: AppColors.muted),
+                        ),
+                      ],
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton(
+                          onPressed: cardio == null
+                              ? null
+                              : () => context.push('/app/workout-body', extra: cardio),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.orange,
+                            side: const BorderSide(color: AppColors.orange),
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                          ),
+                          child: const Text(
+                            'How to ›',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
                       ),
                     ],
                   );
@@ -1968,9 +2391,16 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
                 style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
               ),
               const SizedBox(height: 6),
-              const Text(
-                'Used another machine or went outside? Change it before you log.',
-                style: TextStyle(color: AppColors.muted, fontSize: 12),
+              InkWell(
+                onTap: _pickCardioMachine,
+                child: const Text(
+                  'Used another machine or went outside? Change it before you log.',
+                  style: TextStyle(
+                    color: AppColors.orange,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
               const SizedBox(height: 12),
               PocketPrimaryButton(
@@ -2121,11 +2551,40 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
                       break;
                     }
                   }
-                  return ExerciseDemoPlayer(
-                    view: ExerciseView.fromMap(
-                      current ?? {'name': _stretchTitle()},
-                    ),
-                    height: 160,
+                  return Column(
+                    children: [
+                      ExerciseDemoPlayer(
+                        view: ExerciseView.fromMap(
+                          current ?? {'name': _stretchTitle()},
+                        ),
+                        height: 160,
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OutlinedButton(
+                          onPressed: current == null
+                              ? null
+                              : () => context.push(
+                                    '/app/workout-body',
+                                    extra: current,
+                                  ),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: AppColors.orange,
+                            side: const BorderSide(color: AppColors.orange),
+                            minimumSize: const Size(0, 36),
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                          ),
+                          child: const Text(
+                            'How to ›',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                    ],
                   );
                 },
               ),
@@ -2555,13 +3014,37 @@ class WorkoutWelcomeBackScreen extends ConsumerWidget {
             title: '2 Full Body return sessions (recommended)',
             subtitle: 'Lighter sessions, then your plan',
             selected: true,
-            onTap: () => context.go('/app/workout'),
+            onTap: () async {
+              try {
+                final started = await ref
+                    .read(workoutSessionProvider.notifier)
+                    .startReturnWorkout(continuePlan: false);
+                if (!context.mounted) return;
+                if (started != null) {
+                  context.pushReplacement('/app/workout-log');
+                  return;
+                }
+              } catch (_) {}
+              if (context.mounted) context.go('/app/workout');
+            },
           ),
           PocketChoiceCard(
             title: 'Continue my plan',
             subtitle: "Start today's workout as planned",
             selected: false,
-            onTap: () => context.go('/app/workout'),
+            onTap: () async {
+              try {
+                final started = await ref
+                    .read(workoutSessionProvider.notifier)
+                    .startReturnWorkout(continuePlan: true);
+                if (!context.mounted) return;
+                if (started != null) {
+                  context.pushReplacement('/app/workout-log');
+                  return;
+                }
+              } catch (_) {}
+              if (context.mounted) context.go('/app/workout');
+            },
           ),
           const SizedBox(height: 8),
           const Text(
@@ -2684,6 +3167,54 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
                     howTo,
                     style: const TextStyle(color: AppColors.navy, height: 1.4),
                   ),
+                  if (_exerciseText(exercise, const ['breathing']) != null) ...[
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Breathing',
+                      style: TextStyle(
+                        color: AppColors.navy,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 18,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _exerciseText(exercise, const ['breathing'])!,
+                      style: const TextStyle(color: AppColors.navy, height: 1.4),
+                    ),
+                  ],
+                  if (_exerciseText(exercise, const ['common_mistakes']) != null) ...[
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Common mistakes',
+                      style: TextStyle(
+                        color: AppColors.navy,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 18,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _exerciseText(exercise, const ['common_mistakes'])!,
+                      style: const TextStyle(color: AppColors.navy, height: 1.4),
+                    ),
+                  ],
+                  if (_exerciseText(exercise, const ['safety']) != null) ...[
+                    const SizedBox(height: 14),
+                    const Text(
+                      'Safety',
+                      style: TextStyle(
+                        color: AppColors.navy,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 18,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _exerciseText(exercise, const ['safety'])!,
+                      style: const TextStyle(color: AppColors.navy, height: 1.4),
+                    ),
+                  ],
                   const SizedBox(height: 14),
                   Builder(
                     builder: (context) {
@@ -2793,11 +3324,11 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
     }
     return [
       for (final name in primary)
-        _legend(AppColors.legendPrimary, name, 'Primary'),
+        _legend(AppColors.legendPrimary, name, 'Primary · Light Coral · 60%'),
       for (final name in secondary)
-        _legend(AppColors.legendSecondary, name, 'Secondary 1'),
+        _legend(AppColors.legendSecondary, name, 'Secondary 1 · Light Purple · 30%'),
       for (final name in third)
-        _legend(AppColors.legendTertiary, name, 'Secondary 2'),
+        _legend(AppColors.legendTertiary, name, 'Secondary 2 · Sky Blue · 10%'),
     ];
   }
 

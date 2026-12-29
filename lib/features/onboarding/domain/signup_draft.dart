@@ -40,6 +40,7 @@ class SignupDraft {
     this.blockNo = '',
     this.buildingName = '',
     this.stateName = '',
+    this.country = 'India',
     this.experience = 'beginner',
     this.trainPlace = 'gym',
     List<String>? equipmentIds,
@@ -82,6 +83,7 @@ class SignupDraft {
   String blockNo;
   String buildingName;
   String stateName;
+  String country;
   String experience;
   String trainPlace;
   final List<String> equipmentIds;
@@ -198,7 +200,8 @@ class SignupDraft {
             area.trim().isEmpty ||
             city.trim().isEmpty ||
             postalCode.trim().isEmpty ||
-            stateName.trim().isEmpty) {
+            stateName.trim().isEmpty ||
+            country.trim().isEmpty) {
           return 'Full address is required.';
         }
         return null;
@@ -255,6 +258,7 @@ class SignupDraft {
       blockNo: blockNo.trim(),
       buildingName: buildingName.trim(),
       state: stateName.trim(),
+      country: country.trim().isEmpty ? 'India' : country.trim(),
       trainPlace: trainPlace,
     );
   }
@@ -296,6 +300,7 @@ class SignupDraft {
         'blockNo': blockNo,
         'buildingName': buildingName,
         'stateName': stateName,
+        'country': country,
         'experience': experience,
         'trainPlace': trainPlace,
         'equipmentIds': equipmentIds,
@@ -341,6 +346,7 @@ class SignupDraft {
       blockNo: '${json['blockNo'] ?? ''}',
       buildingName: '${json['buildingName'] ?? ''}',
       stateName: '${json['stateName'] ?? ''}',
+      country: '${json['country'] ?? 'India'}',
       experience: '${json['experience'] ?? 'beginner'}',
       trainPlace: '${json['trainPlace'] ?? 'gym'}',
       equipmentIds: strings(json['equipmentIds']),

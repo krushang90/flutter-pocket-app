@@ -165,7 +165,7 @@ class HomeOnboardingPayload {
             : experience.toLowerCase().contains('inter')
                 ? 65
                 : 0,
-        'platform_consent_version': '2026-12-21',
+        'platform_consent_version': '2026-12-28',
         'gender': gender,
         'session_minutes': sessionMinutes,
         'session_duration_min': sessionMinutes,
@@ -189,7 +189,9 @@ class HomeOnboardingPayload {
           if (city.trim().isNotEmpty) city.trim(),
           if (postalCode.trim().isNotEmpty) postalCode.trim(),
           if (state.trim().isNotEmpty) state.trim(),
+          if (country.trim().isNotEmpty) country.trim(),
         ].join(', '),
+        'address_country': country.trim().isEmpty ? 'India' : country.trim(),
       };
 }
 
@@ -197,6 +199,7 @@ class AuthState {
   const AuthState({
     required this.status,
     this.phone,
+    this.email,
     this.debugOtp,
     this.user,
     this.error,
@@ -207,6 +210,7 @@ class AuthState {
 
   final AuthStatus status;
   final String? phone;
+  final String? email;
   final String? debugOtp;
   final AuthUser? user;
   final String? error;
@@ -223,6 +227,7 @@ class AuthState {
   AuthState copyWith({
     AuthStatus? status,
     String? phone,
+    String? email,
     String? debugOtp,
     AuthUser? user,
     String? error,
@@ -237,6 +242,7 @@ class AuthState {
     return AuthState(
       status: status ?? this.status,
       phone: phone ?? this.phone,
+      email: email ?? this.email,
       debugOtp: clearDebugOtp ? null : (debugOtp ?? this.debugOtp),
       user: clearUser ? null : (user ?? this.user),
       error: clearError ? null : (error ?? this.error),

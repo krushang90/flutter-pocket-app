@@ -19,6 +19,7 @@ class CatalogOptions {
     this.levelIntermediateAt = 65,
     this.levelAdvancedAt = 391,
     this.durationMinima = const {},
+    this.countries = const [],
   });
 
   final List<CatalogChoice> goals;
@@ -27,6 +28,7 @@ class CatalogOptions {
   final int levelIntermediateAt;
   final int levelAdvancedAt;
   final Map<String, int> durationMinima;
+  final List<CatalogChoice> countries;
 
   bool get isEmpty =>
       goals.isEmpty && planTypes.isEmpty && sessionMinutes.isEmpty;
@@ -84,12 +86,18 @@ class CatalogRepository {
       levelIntermediateAt: _positiveInt(raw['level_intermediate_at'], 65),
       levelAdvancedAt: _positiveInt(raw['level_advanced_at'], 391),
       durationMinima: _intMap(raw['duration_minima']),
+      countries: _choicesFrom(raw['countries']),
     );
   }
 
   Future<List<Map<String, dynamic>>> fetchMuscles() async {
     if (!apiConfigured) return const [];
     return _api.fetchMuscles();
+  }
+
+  Future<List<Map<String, dynamic>>> fetchExercises() async {
+    if (!apiConfigured) return const [];
+    return _api.fetchExercises();
   }
 
   Future<List<Map<String, dynamic>>> fetchBodyMap() async {

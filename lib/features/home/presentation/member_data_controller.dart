@@ -173,8 +173,10 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
       final status = '${sessionMap['status'] ?? ''}'.toLowerCase();
       final inProgress =
           status.contains('progress') || status == 'started' || status == 'in_progress';
+      final finished =
+          status == 'completed' || status == 'closed';
       exercises = fromSession;
-      if (!inProgress && fromPlan.length > fromSession.length) {
+      if (!inProgress && !finished && fromPlan.length > fromSession.length) {
         final sessionBlocks = {
           for (final e in fromSession)
             '${e['block'] ?? e['plan_block'] ?? ''}'.toLowerCase(),
@@ -199,7 +201,11 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
         dayIndex: dayIndex,
       );
     }
-    if (exercises.isEmpty && !isRest) {
+    final finishedToday = sessionMap != null &&
+        sessionIsToday &&
+        ('${sessionMap['status'] ?? ''}'.toLowerCase() == 'completed' ||
+            '${sessionMap['status'] ?? ''}'.toLowerCase() == 'closed');
+    if (exercises.isEmpty && !isRest && !finishedToday) {
       exercises = extractExercises(plans, dayIndex: dayIndex);
     }
     final medicalHold = today['medical_hold'] == true;
@@ -208,8 +214,9 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
     final canStart = !restLocked &&
         !medicalHold &&
         !membershipEnded &&
-        (today['can_start'] == true ||
-            (hasPlan && !isRest && exercises.isNotEmpty));
+        (today.containsKey('can_start')
+            ? today['can_start'] == true
+            : (hasPlan && !isRest && exercises.isNotEmpty));
     _loadedAt = DateTime.now();
     return MemberDashboard(
       stats: stats,
@@ -386,7 +393,20 @@ String todayWorkoutSubtitle({
   final showPro =
       proWorkoutEnabled && hasPro && planPro != false && profilePro != false;
   final cardio = showCardio ? ' · + 15 min cardio' : '';
-  final pro = showPro ? ' · + $proCount stretches' : '';
+  var stretchSec = 0;
+  if (showPro) {
+    for (final raw in exercises) {
+      final block = '${raw['block'] ?? raw['category'] ?? raw['plan_block'] ?? ''}'
+          .toLowerCase();
+      if (!block.contains('pro')) continue;
+      final sec = raw['hold_seconds'] ?? raw['plan_hold_seconds'] ?? 30;
+      stretchSec += sec is num ? sec.round() : int.tryParse('$sec') ?? 30;
+    }
+  }
+  final stretchClock = stretchSec <= 0
+      ? ''
+      : ' (${stretchSec ~/ 60} min ${stretchSec % 60} s)';
+  final pro = showPro ? ' · + $proCount stretches$stretchClock' : '';
   return '$minutes min · $strength exercises$cardio$pro';
 }
 

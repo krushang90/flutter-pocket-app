@@ -4,7 +4,9 @@ import 'package:go_router/go_router.dart';
 
 import '../features/auth/domain/auth_models.dart';
 import '../features/auth/presentation/auth_controller.dart';
+import '../features/auth/presentation/login_email_screen.dart';
 import '../features/auth/presentation/login_screen.dart';
+import '../features/home/presentation/notifications_screen.dart';
 import '../features/auth/presentation/otp_screen.dart';
 import '../features/auth/presentation/splash_screen.dart';
 import '../features/home/presentation/calendar_focus_screen.dart';
@@ -47,7 +49,8 @@ GoRouter createAppRouter(Ref ref) {
     redirect: (context, state) {
       final auth = ref.read(authControllerProvider);
       final loc = state.matchedLocation;
-      final authPages = loc == '/login' || loc == '/otp' || loc == '/splash';
+      final authPages =
+          loc == '/login' || loc == '/login-email' || loc == '/otp' || loc == '/splash';
       const hidden = <String>{};
 
       if (auth.status == AuthStatus.booting) {
@@ -55,14 +58,21 @@ GoRouter createAppRouter(Ref ref) {
       }
 
       if (auth.status == AuthStatus.unauthenticated) {
-        if (loc == '/deletion-requested') return null;
-        if (loc.startsWith('/app') || loc.startsWith('/signup'))
+        if (loc == '/deletion-requested' ||
+            loc == '/help' ||
+            loc == '/help-answer') {
+          return null;
+        }
+        if (loc.startsWith('/app') || loc.startsWith('/signup')) {
           return '/login';
+        }
         return null;
       }
 
       if (auth.status == AuthStatus.awaitingOtp) {
-        return loc == '/otp' || loc == '/login' ? null : '/otp';
+        return loc == '/otp' || loc == '/login' || loc == '/login-email'
+            ? null
+            : '/otp';
       }
 
       final target = authStatusRoute(auth.status);
@@ -88,6 +98,23 @@ GoRouter createAppRouter(Ref ref) {
         builder: (context, state) => const SplashScreen(),
       ),
       GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
+      GoRoute(path: '/help', builder: (context, state) => const HelpScreen()),
+      GoRoute(
+        path: '/help-answer',
+        builder: (context, state) {
+          final extra = state.extra;
+          final data = extra is Map
+              ? Map<String, dynamic>.from(extra)
+              : const {};
+          return HelpAnswerScreen(
+            topic: '${data['topic'] ?? data['title'] ?? 'My plan'}',
+          );
+        },
+      ),
+      GoRoute(
+        path: '/login-email',
+        builder: (context, state) => const LoginEmailScreen(),
+      ),
       GoRoute(
         path: '/deletion-requested',
         builder: (context, state) =>
@@ -105,6 +132,10 @@ GoRouter createAppRouter(Ref ref) {
       GoRoute(
         path: '/signup/plan',
         builder: (context, state) => const PlanReadyScreen(),
+      ),
+      GoRoute(
+        path: '/app/notifications',
+        builder: (context, state) => const NotificationsScreen(),
       ),
       GoRoute(
         path: '/app/help',
@@ -327,6 +358,38 @@ GoRouter createAppRouter(Ref ref) {
       GoRoute(
         path: '/app/membership',
         builder: (context, state) => const MembershipScreen(),
+      ),
+      GoRoute(
+        path: '/app/membership-trial',
+        builder: (context, state) => const MembershipTrialScreen(),
+      ),
+      GoRoute(
+        path: '/app/membership-change',
+        builder: (context, state) => MembershipChangeScreen(
+          intent: state.uri.queryParameters['intent'],
+          preferCustom: state.uri.queryParameters['custom'] == '1',
+        ),
+      ),
+      GoRoute(
+        path: '/app/membership-pay',
+        builder: (context, state) => MembershipPayScreen(
+          planCode: state.uri.queryParameters['plan'] ?? 'guided_monthly',
+          intent: state.uri.queryParameters['intent'],
+          offerCode: state.uri.queryParameters['offer'],
+        ),
+      ),
+      GoRoute(
+        path: '/app/membership-done',
+        builder: (context, state) {
+          final extra = state.extra;
+          return MembershipDoneScreen(
+            payload: extra is Map ? Map<String, dynamic>.from(extra) : null,
+          );
+        },
+      ),
+      GoRoute(
+        path: '/app/membership-autorenew',
+        builder: (context, state) => const MembershipAutoRenewScreen(),
       ),
       GoRoute(
         path: '/app/plan-ended',

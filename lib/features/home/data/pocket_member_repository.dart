@@ -207,17 +207,37 @@ class PocketMemberRepository {
     );
   }
 
+  Future<Map<String, dynamic>> fetchSwapOptions(
+    String sessionId,
+    String sessionExerciseId,
+  ) async {
+    if (await _isDemoSession()) {
+      return {'ok': true, 'items': <Map<String, dynamic>>[], 'demo': true};
+    }
+    return sessionApi.fetchSwapOptions(sessionId, sessionExerciseId);
+  }
+
   Future<Map<String, dynamic>> swapNestExercise(
     String sessionId,
     String sessionExerciseId, {
     required String reason,
+    String? exerciseId,
   }) async {
     if (await _isDemoSession()) return {'ok': true, 'demo': true};
     return sessionApi.swapExercise(
       sessionId,
       sessionExerciseId,
       reason: reason,
+      exerciseId: exerciseId,
     );
+  }
+
+  Future<Map<String, dynamic>> redoNestExercise(
+    String sessionId,
+    String sessionExerciseId,
+  ) async {
+    if (await _isDemoSession()) return {'ok': true, 'demo': true};
+    return sessionApi.redoExercise(sessionId, sessionExerciseId);
   }
 
   Future<Map<String, dynamic>> logNestSets(
@@ -599,6 +619,23 @@ class PocketMemberRepository {
     return res['avatar_url']?.toString();
   }
 
+  Future<Map<String, dynamic>> fetchMemberSettings() async {
+    if (await _isDemoSession()) {
+      return {
+        'ok': true,
+        'settings': {'reminders_on': false},
+      };
+    }
+    return memberApi.fetchMemberSettings();
+  }
+
+  Future<Map<String, dynamic>> putMemberSettings(
+    Map<String, dynamic> data,
+  ) async {
+    if (await _isDemoSession()) return {'ok': true, 'settings': data};
+    return memberApi.putMemberSettings(data);
+  }
+
   Future<Map<String, dynamic>> fetchNotifications() async {
     if (await _isDemoSession()) return DemoMemberData.notifications();
     return memberApi.fetchNotifications();
@@ -718,7 +755,9 @@ bool sessionMatchesActivePlan(
   final sessionPlanId = '${session['plan_id'] ?? ''}'.trim();
   final planId = (activePlanId ?? '').trim();
   if (planId.isEmpty || sessionPlanId.isEmpty) return true;
-  return sessionPlanId == planId;
+  if (sessionPlanId == planId) return true;
+  final status = '${session['status'] ?? ''}'.toLowerCase();
+  return status == 'completed' || status == 'closed';
 }
 
 /// Helpers to parse flexible API plan shapes (Nest `/plans/active` + legacy).

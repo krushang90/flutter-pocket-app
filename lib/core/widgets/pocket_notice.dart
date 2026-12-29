@@ -8,7 +8,11 @@ import '../theme/app_colors.dart';
 OverlayEntry? _activeNotice;
 
 /// Drops a branded notice from the top of the screen.
-void showPocketNotice(BuildContext context, String message) {
+void showPocketNotice(
+  BuildContext context,
+  String message, {
+  bool error = false,
+}) {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null || message.trim().isEmpty) return;
 
@@ -20,6 +24,7 @@ void showPocketNotice(BuildContext context, String message) {
     builder: (context) {
       return _PocketNoticeBanner(
         message: message,
+        error: error,
         onDismissed: () {
           if (_activeNotice == entry) _activeNotice = null;
           entry.remove();
@@ -35,10 +40,12 @@ class _PocketNoticeBanner extends StatefulWidget {
   const _PocketNoticeBanner({
     required this.message,
     required this.onDismissed,
+    this.error = false,
   });
 
   final String message;
   final VoidCallback onDismissed;
+  final bool error;
 
   @override
   State<_PocketNoticeBanner> createState() => _PocketNoticeBannerState();
@@ -120,7 +127,11 @@ class _PocketNoticeBannerState extends State<_PocketNoticeBanner>
                   decoration: BoxDecoration(
                     color: AppColors.card,
                     borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFFFE0D2)),
+                    border: Border.all(
+                      color: widget.error
+                          ? const Color(0xFFFECACA)
+                          : const Color(0xFFFFE0D2),
+                    ),
                     boxShadow: const [
                       BoxShadow(
                         color: Color(0x1A212943),
@@ -143,12 +154,18 @@ class _PocketNoticeBannerState extends State<_PocketNoticeBanner>
                                 width: 36,
                                 height: 36,
                                 decoration: BoxDecoration(
-                                  color: AppColors.peach,
+                                  color: widget.error
+                                      ? const Color(0xFFFEE2E2)
+                                      : AppColors.peach,
                                   borderRadius: BorderRadius.circular(12),
                                 ),
-                                child: const Icon(
-                                  Icons.info_outline,
-                                  color: AppColors.orange,
+                                child: Icon(
+                                  widget.error
+                                      ? Icons.error_outline
+                                      : Icons.info_outline,
+                                  color: widget.error
+                                      ? AppColors.danger
+                                      : AppColors.orange,
                                   size: 20,
                                 ),
                               ),
@@ -183,9 +200,11 @@ class _PocketNoticeBannerState extends State<_PocketNoticeBanner>
                               ),
                             );
                           },
-                          child: const ColoredBox(
-                            color: AppColors.orange,
-                            child: SizedBox(height: 3, width: double.infinity),
+                          child: ColoredBox(
+                            color: widget.error
+                                ? AppColors.danger
+                                : AppColors.orange,
+                            child: const SizedBox(height: 3, width: double.infinity),
                           ),
                         ),
                       ],

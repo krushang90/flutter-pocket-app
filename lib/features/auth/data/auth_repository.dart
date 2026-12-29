@@ -56,6 +56,47 @@ class AuthRepository {
     }
   }
 
+  Future<OtpRequestResult> requestEmailOtp(String email) async {
+    final normalized = email.trim().toLowerCase();
+    try {
+      final data = await memberApi.requestMemberEmailOtp(normalized);
+      return OtpRequestResult(
+        phone: '${data['phone'] ?? ''}',
+        debugOtp: data['debug_otp'] as String?,
+        message: data['message'] as String?,
+        accountExists: true,
+      );
+    } catch (e) {
+      throw mapDioToApiFailure(e, endpoint: ApiEndpoints.otpRequest);
+    }
+  }
+
+  Future<OtpVerifyResult> verifyEmailOtp({
+    required String email,
+    required String phone,
+    required String code,
+  }) async {
+    try {
+      final data = await memberApi.verifyMemberEmailOtp(
+        email: email.trim().toLowerCase(),
+        code: code.trim(),
+      );
+      final token = _tokenFromOtpPayload(data);
+      final user = _userFromOtpPayload(data, fallbackPhone: phone);
+      if (token.isEmpty || user == null) {
+        throw ApiFailure(
+          data['message']?.toString() ?? 'Could not finish signing in. Try again.',
+          endpoint: ApiEndpoints.otpVerify,
+        );
+      }
+      await tokenStore.saveToken(token);
+      await tokenStore.savePhone(phone);
+      return OtpVerifyResult(token: token, user: user);
+    } catch (e) {
+      throw mapDioToApiFailure(e, endpoint: ApiEndpoints.otpVerify);
+    }
+  }
+
   Future<OtpVerifyResult> verifyOtp({
     required String phone,
     required String code,

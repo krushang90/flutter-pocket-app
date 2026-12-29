@@ -4,10 +4,12 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/api_exception_mapper.dart';
+import '../../../core/network/member_api.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../app/tab_activation.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../../core/widgets/pocket_notice.dart';
 import '../../home/data/plan_generate_payload.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
@@ -28,7 +30,6 @@ class PlanSetupScreen extends ConsumerStatefulWidget {
 class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   int _days = 5;
   String _lastGuidedType = 'full_body';
-  var _showDays = false;
   var _daysPad = false;
   var _daysSheet = false;
   final _scroll = ScrollController();
@@ -354,7 +355,6 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       ...prefs.injuries.where((i) => i != 'None' && i.trim().isNotEmpty),
       ...prefs.medicalProblems.where((m) => m.trim().isNotEmpty),
     ];
-    final medical = healthBits.isEmpty ? 'None of these' : healthBits.join(', ');
     final draft = ref.watch(equipmentDraftProvider);
     final liveSelectedIds = [
       for (final row in ref.watch(equipmentListProvider).value ?? const [])
@@ -415,10 +415,11 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
+                  const Text(
                     'Plan Setup',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                       color: AppColors.navy,
                       fontSize: 28,
@@ -426,7 +427,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                     ),
                   ),
                   if (!_daysSheet) ...[
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 10),
                     const Text(
                       'Changes here build you a new plan (small equipment fixes can keep yours).',
                       style: TextStyle(color: AppColors.muted, height: 1.35),
@@ -458,8 +459,8 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                 ],
               )
             else ...[
-            Text(
-              () {
+            Builder(
+              builder: (context) {
                 final runtimeRoot =
                     ref.watch(memberDashboardProvider).value?.runtime ?? {};
                 final runtime = runtimeRoot['runtime'] is Map
@@ -477,193 +478,204 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                     : level == 'Intermediate'
                         ? 'Advanced at ${options?.levelAdvancedAt ?? 391}'
                         : 'Advanced';
-                return '$level\n$total workout days · $next';
-              }(),
-              style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w700, height: 1.35),
-            ),
-            const SizedBox(height: 16),
-            const _Section('MY EQUIPMENT'),
-            const Text(
-              'Where do you train?',
-              style: TextStyle(
-                color: AppColors.navy,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 8),
-            PocketSelectField(
-              value: trainingPlaceLabel(place),
-              onTap: () => _pickTrainingPlace(place),
-            ),
-            const SizedBox(height: 8),
-            _LinkRow(
-              title: 'Equipment',
-              value: '$ticked ticked ›',
-              onTap: () => context.push('/app/equipment'),
-            ),
-            const SizedBox(height: 12),
-            const _Section('GOAL'),
-            Builder(
-              builder: (context) {
-                final goalsAsync = ref.watch(goalOptionsProvider);
-                final goals = goalsAsync.value ?? const [];
-                if (goalsAsync.isLoading && goals.isEmpty) {
-                  return const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 12),
-                    child: Center(child: CircularProgressIndicator()),
-                  );
-                }
-                if (goals.isEmpty) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        goalsAsync.hasError
-                            ? memberFacingError(goalsAsync.error)
-                            : 'No goals yet. Try again.',
-                        style: const TextStyle(
-                          color: AppColors.muted,
-                          height: 1.35,
+                return Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  decoration: BoxDecoration(
+                    color: AppColors.peach,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: level,
+                          style: const TextStyle(
+                            color: AppColors.navy,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      PocketGhostButton(
-                        label: 'Retry',
-                        onPressed: () =>
-                            ref.read(goalOptionsProvider.notifier).refresh(),
-                      ),
-                    ],
-                  );
-                }
-                var goalLabel = goals.first.label;
-                for (final item in goals) {
-                  if (normalizeProfileGoal(item.value) == goal) {
-                    goalLabel = item.label;
-                    break;
-                  }
-                }
-                return PocketSelectField(
-                  value: goalLabel,
-                  onTap: () => _pickGoal(goals, goal),
+                        TextSpan(
+                          text: ' $total workout days · $next',
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            fontWeight: FontWeight.w600,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 );
               },
             ),
-            const SizedBox(height: 14),
-            const _Section('PLAN TYPE'),
-            PocketSelectField(
-              value: prefs.planType == 'custom' ? 'Custom Plan' : 'Guided Plan',
-              onTap: () => _pickPlanKind(prefs.planType),
+            const SizedBox(height: 12),
+            Builder(
+              builder: (context) {
+                final goals = ref.watch(goalOptionsProvider).value ?? const [];
+                final muscleChoices = _muscleChoices(
+                  goal: goal,
+                  place: place,
+                  draft: draft,
+                );
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _PlanChip(
+                        icon: Icons.fitness_center,
+                        label: 'Equipment',
+                        onTap: () => _openEquipment(place),
+                      ),
+                      _PlanChip(
+                        icon: Icons.flag_outlined,
+                        label: 'Goal',
+                        onTap: () => _pickGoal(goals, goal),
+                      ),
+                      _PlanChip(
+                        icon: Icons.accessibility_new,
+                        label: 'Muscle',
+                        onTap: () => _pickPlanType(muscleChoices, prefs.planType),
+                      ),
+                      _PlanChip(
+                        icon: Icons.view_list_outlined,
+                        label: 'Plan type',
+                        onTap: () => _pickPlanKind(prefs.planType),
+                      ),
+                      _PlanChip(
+                        icon: Icons.calendar_today_outlined,
+                        label: 'Days a week',
+                        onTap: () => _pickDaysSheet(prefs.planType),
+                      ),
+                      _PlanChip(
+                        icon: Icons.schedule,
+                        label: 'Duration',
+                        onTap: () => _pickDuration(
+                          goal: prefs.goal,
+                          experience: experience,
+                          trainPlace: place,
+                        ),
+                      ),
+                      _PlanChip(
+                        icon: Icons.health_and_safety_outlined,
+                        label: 'Health',
+                        onTap: () => context.push('/app/health-safety'),
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
-            if (prefs.planType != 'custom') ...[
+            if (goal == 'fat_loss') ...[
               const SizedBox(height: 8),
-              Builder(
-                builder: (context) {
-                  final optionsAsync = ref.watch(catalogOptionsProvider);
-                  final liveIds = [
-                    for (final row
-                        in ref.watch(equipmentListProvider).value ?? const [])
-                      if (row['selected'] == true)
-                        '${row['equipment_item_id'] ?? row['id'] ?? ''}',
-                  ];
-                  final noStrength = place == 'none' ||
-                      !equipmentListHasStrength(
-                        draft.dirty ? draft.selectedIds : liveIds,
+              const Text(
+                'Fat Loss uses the Full Body plan.',
+                style: TextStyle(color: AppColors.muted, height: 1.35),
+              ),
+            ],
+            const SizedBox(height: 16),
+            const _Section('YOUR PLAN'),
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.card,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Column(
+                children: [
+                  _YourPlanRow(
+                    title: 'Equipment',
+                    value: '${trainingPlaceLabel(place)} · $ticked items ›',
+                    onTap: () => _openEquipment(place),
+                  ),
+                  const Divider(height: 1, color: AppColors.border),
+                  _YourPlanRow(
+                    title: 'Goal',
+                    value: () {
+                      final goals = ref.watch(goalOptionsProvider).value ?? const [];
+                      for (final item in goals) {
+                        if (normalizeProfileGoal(item.value) == goal) {
+                          return item.label;
+                        }
+                      }
+                      return goalLabelFromApi(goal);
+                    }(),
+                    onTap: () => _pickGoal(
+                      ref.read(goalOptionsProvider).value ?? const [],
+                      goal,
+                    ),
+                  ),
+                  const Divider(height: 1, color: AppColors.border),
+                  _YourPlanRow(
+                    title: 'Muscle',
+                    value: () {
+                      if (prefs.planType == 'custom') return 'Custom';
+                      final choices = _muscleChoices(
+                        goal: goal,
+                        place: place,
+                        draft: draft,
                       );
-                  final planTypes = (optionsAsync.value?.planTypes ?? const [])
-                      .where((p) {
-                        if (p.value == 'without_equipment' ||
-                            p.value == 'custom') {
-                          return false;
-                        }
-                        if (goal == 'fat_loss' || noStrength) {
-                          return p.value == 'full_body';
-                        }
-                        return true;
-                      })
-                      .toList();
-                  if (optionsAsync.isLoading && planTypes.isEmpty) {
-                    return const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
-                      child: Center(child: CircularProgressIndicator()),
-                    );
-                  }
-                  if (planTypes.isEmpty) {
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          optionsAsync.hasError
-                              ? memberFacingError(optionsAsync.error)
-                              : 'No plan types yet. Try again.',
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            height: 1.35,
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        PocketGhostButton(
-                          label: 'Retry',
-                          onPressed: () => ref
-                              .read(catalogOptionsProvider.notifier)
-                              .refresh(),
-                        ),
-                      ],
-                    );
-                  }
-                  final selectedType = planTypes.where(
-                    (item) => item.value == prefs.planType,
-                  );
-                  final typeLabel = selectedType.isEmpty
-                      ? planTypes.first.label
-                      : selectedType.first.label;
-                  return PocketSelectField(
-                    value: typeLabel,
-                    onTap: () => _pickPlanType(planTypes, prefs.planType),
+                      for (final item in choices) {
+                        if (item.value == prefs.planType) return item.label;
+                      }
+                      return choices.isEmpty ? 'Full Body' : choices.first.label;
+                    }(),
+                    onTap: () => _pickPlanType(
+                      _muscleChoices(goal: goal, place: place, draft: draft),
+                      prefs.planType,
+                    ),
+                  ),
+                  const Divider(height: 1, color: AppColors.border),
+                  _YourPlanRow(
+                    title: 'Plan type',
+                    value: prefs.planType == 'custom' ? 'Custom Plan ›' : 'Guided Plan ›',
+                    onTap: () => _pickPlanKind(prefs.planType),
+                  ),
+                  const Divider(height: 1, color: AppColors.border),
+                  _YourPlanRow(
+                    title: 'Days a week',
+                    value: '$_days ›',
+                    onTap: () => _pickDaysSheet(prefs.planType),
+                  ),
+                  const Divider(height: 1, color: AppColors.border),
+                  _YourPlanRow(
+                    title: 'Duration',
+                    value: '${prefs.sessionMinutes} min',
+                    onTap: () => _pickDuration(
+                      goal: prefs.goal,
+                      experience: experience,
+                      trainPlace: place,
+                    ),
+                  ),
+                  const Divider(height: 1, color: AppColors.border),
+                  _YourPlanRow(
+                    title: 'Health',
+                    value: healthBits.isEmpty
+                        ? 'None'
+                        : '${healthBits.length} ticked',
+                    onTap: () => context.push('/app/health-safety'),
+                  ),
+                ],
+              ),
+            ),
+            if (prefs.planType == 'custom') ...[
+              const SizedBox(height: 8),
+              FutureBuilder<int>(
+                future: _customSavedFuture,
+                builder: (context, snap) {
+                  final n = snap.data ?? _customSavedCount;
+                  return _LinkRow(
+                    title: 'Your Custom plans',
+                    value: n == 0 ? 'Design ›' : '$n saved ›',
+                    onTap: () async {
+                      await context.push('/app/custom-plans');
+                      if (mounted) _refreshCustomSavedCount();
+                    },
                   );
                 },
               ),
             ],
-            FutureBuilder<int>(
-              future: _customSavedFuture,
-              builder: (context, snap) {
-                final n = snap.data ?? _customSavedCount;
-                return _LinkRow(
-                  title: 'Your Custom plans',
-                  value: n == 0 ? 'Design ›' : '$n saved ›',
-                  onTap: () async {
-                    await context.push('/app/custom-plans');
-                    if (mounted) _refreshCustomSavedCount();
-                  },
-                );
-              },
-            ),
-            const SizedBox(height: 8),
-            _LinkRow(
-              title: 'Workout days per week',
-              value: '$_days ›',
-              onTap: () => setState(() => _showDays = !_showDays),
-            ),
-            if (_showDays) ...[
-              const SizedBox(height: 8),
-              Row(
-                key: _daysKey,
-                children: [
-                  for (final day in const [3, 4, 5, 6, 7])
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: PocketPill(
-                          label: '$day',
-                          selected: _days == day,
-                          onTap: () => _pickDays(day, prefs.planType),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ],
-            const SizedBox(height: 14),
-            const _Section('DURATION'),
             Builder(
               builder: (context) {
                 final options = ref.watch(catalogOptionsProvider).value;
@@ -676,14 +688,6 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                       '${row['equipment_item_id'] ?? row['id'] ?? ''}',
                 ]);
                 final minima = options?.durationMinima ?? const {};
-                final chips = planSetupDurationChips(
-                  presets: options?.sessionMinutes ?? const [],
-                  goal: prefs.goal,
-                  experience: experience,
-                  trainPlace: trainPlace,
-                  hasStrengthEquipment: hasStrength,
-                  minima: minima,
-                );
                 final snapped = snapPlanSetupDuration(
                   prefs.sessionMinutes,
                   goal: prefs.goal,
@@ -701,62 +705,59 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                         );
                   });
                 }
-                return Row(
-                  children: [
-                    for (final minutes in chips)
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 6),
-                          child: PocketPill(
-                            label: '$minutes',
-                            selected: prefs.sessionMinutes == minutes,
-                            onTap: () =>
-                                ref.read(final9PrefsProvider.notifier).patch(
-                                      prefs.copyWith(sessionMinutes: minutes),
-                                    ),
-                          ),
-                        ),
-                      ),
-                  ],
-                );
+                return const SizedBox.shrink();
               },
             ),
-            _CheckToggle(
-              title: 'Add extra time for Cardio',
-              subtitle: '15 min cardio',
-              value: prefs.cardioEnabled,
-              onChanged: (v) => ref.read(final9PrefsProvider.notifier).patch(
-                    prefs.copyWith(cardioEnabled: v),
+            const SizedBox(height: 16),
+            const _Section('DURATION'),
+            Container(
+              decoration: BoxDecoration(
+                color: AppColors.card,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: AppColors.border),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+              child: Column(
+                children: [
+                  _CheckToggle(
+                    title: 'Add extra time for Cardio',
+                    subtitle: '+ 15 min cardio',
+                    value: prefs.cardioEnabled,
+                    onChanged: (v) {
+                      ref.read(final9PrefsProvider.notifier).patch(
+                            prefs.copyWith(cardioEnabled: v),
+                          );
+                      if (!v && goal == 'fat_loss' && context.mounted) {
+                        showPocketNotice(
+                          context,
+                          'Cardio helps fat loss. You can turn it back on at any time.',
+                        );
+                      }
+                    },
                   ),
-            ),
-            _CheckToggle(
-              title: 'Include Pro Workout',
-              subtitle: () {
-                final dash = ref.watch(memberDashboardProvider).value;
-                final count = (dash?.exercises ?? const <Map<String, dynamic>>[])
-                    .where((raw) {
-                      final block =
-                          '${raw['block'] ?? raw['category'] ?? ''}'.toLowerCase();
-                      return block.contains('pro');
-                    })
-                    .length;
-                final n = count > 0 ? count : 4;
-                return '$n stretches · 30 s a place';
-              }(),
-              value: prefs.proWorkoutEnabled,
-              onChanged: (v) => ref.read(final9PrefsProvider.notifier).patch(
-                    prefs.copyWith(proWorkoutEnabled: v),
+                  const Divider(height: 1, color: AppColors.border),
+                  _CheckToggle(
+                    title: 'Include Pro Workout',
+                    subtitle: '+ stretches at the end',
+                    value: prefs.proWorkoutEnabled,
+                    onChanged: (v) {
+                      ref.read(final9PrefsProvider.notifier).patch(
+                            prefs.copyWith(proWorkoutEnabled: v),
+                          );
+                      if (!v && context.mounted) {
+                        showPocketNotice(
+                          context,
+                          'Pro Workout helps recovery and flexibility.',
+                        );
+                      }
+                    },
                   ),
+                ],
+              ),
             ),
-            const _Section('HEALTH & SAFETY'),
-            _LinkRow(
-              title: 'Injuries & medical problems',
-              value: '$medical ›',
-              onTap: () => context.push('/app/health-safety'),
-            ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 16),
             PocketPrimaryButton(
-              label: 'Save & generate plan',
+              label: 'Save changes',
               busy: _saving,
               onPressed: _saving ? null : () => _save(context),
             ),
@@ -802,6 +803,103 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     return choice == true;
   }
 
+  List<({String value, String label})> _muscleChoices({
+    required String goal,
+    required String place,
+    required EquipmentDraft draft,
+  }) {
+    final liveIds = [
+      for (final row in ref.read(equipmentListProvider).value ?? const [])
+        if (row['selected'] == true)
+          '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+    ];
+    final noStrength = place == 'none' ||
+        !equipmentListHasStrength(
+          draft.dirty ? draft.selectedIds : liveIds,
+        );
+    return (ref.read(catalogOptionsProvider).value?.planTypes ?? const [])
+        .where((p) {
+          if (p.value == 'without_equipment' || p.value == 'custom') {
+            return false;
+          }
+          if (goal == 'fat_loss' || noStrength) {
+            return p.value == 'full_body';
+          }
+          return true;
+        })
+        .toList();
+  }
+
+  Future<void> _openEquipment(String place) async {
+    final picked = await showPocketSelectSheet(
+      context: context,
+      title: 'Equipment',
+      selected: 'list',
+      options: [
+        (value: 'place', label: 'Where do you train? · ${trainingPlaceLabel(place)}'),
+        (value: 'list', label: 'Edit equipment list'),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    if (picked == 'place') {
+      await _pickTrainingPlace(place);
+      return;
+    }
+    await context.push('/app/equipment');
+  }
+
+  Future<void> _pickDaysSheet(String planType) async {
+    final picked = await showPocketSelectSheet(
+      context: context,
+      title: 'Days a week',
+      selected: '$_days',
+      options: [
+        for (final day in const [3, 4, 5, 6, 7])
+          (value: '$day', label: '$day'),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    final day = int.tryParse(picked);
+    if (day == null) return;
+    await _pickDays(day, planType);
+  }
+
+  Future<void> _pickDuration({
+    required String goal,
+    required String experience,
+    required String trainPlace,
+  }) async {
+    final options = ref.read(catalogOptionsProvider).value;
+    final hasStrength = equipmentListHasStrength([
+      for (final row in ref.read(equipmentListProvider).value ?? const [])
+        if (row['selected'] == true)
+          '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+    ]);
+    final chips = planSetupDurationChips(
+      presets: options?.sessionMinutes ?? const [],
+      goal: goal,
+      experience: experience,
+      trainPlace: trainPlace,
+      hasStrengthEquipment: hasStrength,
+      minima: options?.durationMinima ?? const {},
+    );
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    final picked = await showPocketSelectSheet(
+      context: context,
+      title: 'Duration',
+      selected: '${prefs.sessionMinutes}',
+      options: [
+        for (final minutes in chips) (value: '$minutes', label: '$minutes min'),
+      ],
+    );
+    if (picked == null || !mounted) return;
+    final minutes = int.tryParse(picked);
+    if (minutes == null) return;
+    await ref.read(final9PrefsProvider.notifier).patch(
+          prefs.copyWith(sessionMinutes: minutes),
+        );
+  }
+
   Future<void> _pickTrainingPlace(String current) async {
     final picked = await showPocketSelectSheet(
       context: context,
@@ -821,12 +919,22 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     List<({String value, String label})> goals,
     String current,
   ) async {
+    var options = goals;
+    if (options.isEmpty) {
+      await ref.read(goalOptionsProvider.notifier).refresh();
+      if (!mounted) return;
+      options = ref.read(goalOptionsProvider).value ?? const [];
+    }
+    if (options.isEmpty) {
+      showPocketNotice(context, 'No goals yet. Try again.', error: true);
+      return;
+    }
     final picked = await showPocketSelectSheet(
       context: context,
       title: 'Goal',
       selected: current,
       options: [
-        for (final item in goals)
+        for (final item in options)
           (value: normalizeProfileGoal(item.value), label: item.label),
       ],
     );
@@ -873,8 +981,16 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       ),
     );
     if (upgrade != true || !mounted) return;
-    await context.push('/app/membership');
+    await context.push('/app/membership-change?custom=1');
     if (!mounted) return;
+    final membership = await ref.read(memberApiProvider).fetchMembership();
+    if (!mounted) return;
+    final row = membership['membership'];
+    final kind = row is Map ? '${row['kind'] ?? ''}' : '';
+    final status = row is Map ? '${row['status'] ?? ''}' : '';
+    final customOk =
+        kind == 'custom' && (status == 'trial' || status == 'active');
+    if (!customOk) return;
     if (planType != 'custom') {
       _lastGuidedType = planType;
     }
@@ -898,12 +1014,26 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     List<({String value, String label})> planTypes,
     String current,
   ) async {
+    var choices = planTypes;
+    if (choices.isEmpty) {
+      await ref.read(catalogOptionsProvider.notifier).refresh();
+      if (!mounted) return;
+      choices = _muscleChoices(
+        goal: normalizeProfileGoal(ref.read(final9PrefsProvider).prefs.goal),
+        place: _savedPlace,
+        draft: ref.read(equipmentDraftProvider),
+      );
+    }
+    if (choices.isEmpty) {
+      showPocketNotice(context, 'No plan types yet. Try again.', error: true);
+      return;
+    }
     final picked = await showPocketSelectSheet(
       context: context,
-      title: 'Plan type',
+      title: 'Muscle area',
       selected: current,
       options: [
-        for (final item in planTypes) (value: item.value, label: item.label),
+        for (final item in choices) (value: item.value, label: item.label),
       ],
     );
     if (picked == null || picked == current || !mounted) return;
@@ -990,7 +1120,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
           ),
           const SizedBox(height: 8),
           PocketGhostButton(
-            label: 'Choose another type',
+            label: 'Choose another area',
             onPressed: () => Navigator.pop(context, 'other'),
           ),
         ],
@@ -1044,7 +1174,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     final picked = await showCanvasSheet<String>(
       context: context,
       child: CanvasSheetBody(
-        title: 'Choose a Guided Plan type',
+        title: 'Muscle area',
         children: [
           for (final item in choices) ...[
             PocketPrimaryButton(
@@ -1065,7 +1195,6 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       setState(() {
         _days = day;
         _daysPad = true;
-        _showDays = true;
         _daysSheet = true;
       });
       await WidgetsBinding.instance.endOfFrame;
@@ -1107,6 +1236,24 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       );
       if (mounted) setState(() => _daysSheet = false);
       if (custom == true) {
+        if (!mounted) return;
+        await context.push('/app/membership-change?custom=1');
+        if (!mounted) return;
+        final membership = await ref.read(memberApiProvider).fetchMembership();
+        if (!mounted) return;
+        final row = membership['membership'];
+        final kind = row is Map ? '${row['kind'] ?? ''}' : '';
+        final status = row is Map ? '${row['status'] ?? ''}' : '';
+        final customOk =
+            kind == 'custom' && (status == 'trial' || status == 'active');
+        if (!customOk) {
+          setState(() {
+            _days = 5;
+            _daysPad = false;
+            _daysSheet = false;
+          });
+          return;
+        }
         await ref.read(final9PrefsProvider.notifier).patch(
               ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
             );
@@ -1118,7 +1265,6 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       } else if (mounted) {
         setState(() {
           _days = 5;
-          _showDays = false;
           _daysPad = false;
           _daysSheet = false;
         });
@@ -1143,6 +1289,10 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     setState(() => _saving = true);
     try {
       await _saveInner(context);
+    } catch (e) {
+      if (context.mounted) {
+        showPocketNotice(context, memberFacingError(e), error: true);
+      }
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -1154,9 +1304,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     final prefs = ref.read(final9PrefsProvider).prefs;
     if (medicalListHasOther(prefs.medicalProblems)) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(kMedicalOtherStop)),
-      );
+      showPocketNotice(context, kMedicalOtherStop, error: true);
       return;
     }
     if (prefs.medicalProblems.isNotEmpty && !prefs.medicalConsent) {
@@ -1165,9 +1313,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         ...?ref.read(catalogContentProvider).value,
         ...?ref.read(memberDashboardProvider).value?.content,
       };
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(medicalConsentParts(content).body)),
-      );
+      showPocketNotice(context, medicalConsentParts(content).body, error: true);
       context.push('/app/health-safety');
       return;
     }
@@ -1234,12 +1380,10 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       );
       if (bumped < minDuration) {
         if (!context.mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Session duration must be at least $minDuration minutes. Pick $minDuration or longer.',
-            ),
-          ),
+        showPocketNotice(
+          context,
+          'Session duration must be at least $minDuration minutes. Pick $minDuration or longer.',
+          error: true,
         );
         return;
       }
@@ -1248,11 +1392,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
             prefs.copyWith(sessionMinutes: bumped),
           );
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Duration set to $bumped min for your goal.'),
-        ),
-      );
+      showPocketNotice(context, 'Duration set to $bumped min for your goal.');
     }
 
     if (prefs.planType == 'custom') {
@@ -1371,6 +1511,100 @@ class _CheckToggle extends StatelessWidget {
                 border: Border.all(color: value ? AppColors.orange : AppColors.border),
               ),
               child: value ? const Icon(Icons.check, size: 16, color: AppColors.onOrange) : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanChip extends StatelessWidget {
+  const _PlanChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Material(
+        color: AppColors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(99),
+          side: const BorderSide(color: AppColors.border),
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(99),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(
+              children: [
+                Icon(icon, size: 16, color: AppColors.orange),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: AppColors.navy,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Icon(Icons.keyboard_arrow_down, size: 18, color: AppColors.muted),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _YourPlanRow extends StatelessWidget {
+  const _YourPlanRow({
+    required this.title,
+    required this.value,
+    required this.onTap,
+  });
+
+  final String title;
+  final String value;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  color: AppColors.navy,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 180),
+              child: Text(
+                value,
+                textAlign: TextAlign.right,
+                maxLines: 2,
+                style: const TextStyle(
+                  color: AppColors.muted,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ),
           ],
         ),

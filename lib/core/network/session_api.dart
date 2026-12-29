@@ -107,15 +107,32 @@ class SessionApi {
         data: confirmHalf ? {'confirm_half': true} : const <String, dynamic>{},
       );
 
+  Future<Map<String, dynamic>> fetchSwapOptions(
+    String sessionId,
+    String sessionExerciseId,
+  ) =>
+      _get(ApiEndpoints.sessionExerciseSwapOptions(sessionId, sessionExerciseId));
+
   Future<Map<String, dynamic>> swapExercise(
     String sessionId,
     String sessionExerciseId, {
     required String reason,
+    String? exerciseId,
   }) =>
       _post(
         ApiEndpoints.sessionExerciseSwap(sessionId, sessionExerciseId),
-        data: {'reason': reason},
+        data: {
+          'reason': reason,
+          if (exerciseId != null && exerciseId.isNotEmpty)
+            'exercise_id': exerciseId,
+        },
       );
+
+  Future<Map<String, dynamic>> redoExercise(
+    String sessionId,
+    String sessionExerciseId,
+  ) =>
+      _post(ApiEndpoints.sessionExerciseRedo(sessionId, sessionExerciseId));
 
   Future<Map<String, dynamic>> logSet(
     String sessionId,

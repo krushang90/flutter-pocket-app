@@ -39,13 +39,18 @@ class PlanEndedScreen extends ConsumerWidget {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      'Your plan and history stay saved.',
+                      'Your plan, workouts and history are kept. After you pay, you continue from where you stopped.',
+                      style: TextStyle(color: AppColors.muted, height: 1.35),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Settings, Help and My Voice still work.',
                       style: TextStyle(color: AppColors.muted, height: 1.35),
                     ),
                     const Spacer(),
                     PocketPrimaryButton(
                       label: 'Renew',
-                      onPressed: () => context.push('/app/membership'),
+                      onPressed: () => context.push('/app/membership-change?intent=renew'),
                     ),
                   ],
                 ),

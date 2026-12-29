@@ -6,6 +6,8 @@ import '../../../core/navigation/pocket_back.dart';
 import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../auth/domain/auth_models.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../../catalog/data/catalog_providers.dart';
 import '../../catalog/data/catalog_repository.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
@@ -16,9 +18,14 @@ class HelpScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final name = _firstName(ref.watch(memberDashboardProvider).value?.profile);
+    final signedIn =
+        ref.watch(authControllerProvider).status == AuthStatus.authenticated;
+    final name = signedIn
+        ? _firstName(ref.watch(memberDashboardProvider).value?.profile)
+        : 'there';
     final helpAsync = ref.watch(helpCatalogProvider);
     final topics = helpAsync.value ?? const <HelpTopic>[];
+    final helpAnswer = signedIn ? '/app/help-answer' : '/help-answer';
 
     return Scaffold(
       backgroundColor: AppColors.bg,
@@ -27,7 +34,10 @@ class HelpScreen extends ConsumerWidget {
           children: [
             PocketNavHeader(
               title: 'Help',
-              onBack: () => pocketBack(context, fallback: '/app/settings'),
+              onBack: () => pocketBack(
+                context,
+                fallback: signedIn ? '/app/settings' : '/login',
+              ),
             ),
             Expanded(
               child: ListView(
@@ -71,13 +81,15 @@ class HelpScreen extends ConsumerWidget {
                       onPressed: () =>
                           ref.read(helpCatalogProvider.notifier).refresh(),
                     ),
-                    const SizedBox(height: 14),
-                    PocketPill(
-                      label: 'My Voice',
-                      selected: false,
-                      accent: true,
-                      onTap: () => context.push('/app/my-voice'),
-                    ),
+                    if (signedIn) ...[
+                      const SizedBox(height: 14),
+                      PocketPill(
+                        label: 'My Voice',
+                        selected: false,
+                        accent: true,
+                        onTap: () => context.push('/app/my-voice'),
+                      ),
+                    ],
                   ] else
                     Wrap(
                       spacing: 8,
@@ -89,29 +101,32 @@ class HelpScreen extends ConsumerWidget {
                             selected: false,
                             accent: true,
                             onTap: () => context.push(
-                              '/app/help-answer',
+                              helpAnswer,
                               extra: {'topic': topic.title},
                             ),
                           ),
-                        PocketPill(
-                          label: 'My Voice',
-                          selected: false,
-                          accent: true,
-                          onTap: () => context.push('/app/my-voice'),
-                        ),
+                        if (signedIn)
+                          PocketPill(
+                            label: 'My Voice',
+                            selected: false,
+                            accent: true,
+                            onTap: () => context.push('/app/my-voice'),
+                          ),
                       ],
                     ),
                 ],
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
               child: Text(
-                "Buttons only: pick a topic, then a question. Can't find it? Tap My Voice to write to us.",
-                style: TextStyle(color: AppColors.muted, height: 1.35),
+                signedIn
+                    ? "Buttons only: pick a topic, then a question. Can't find it? Tap My Voice to write to us."
+                    : 'Buttons only: pick a topic, then a question. Sign in with your mobile or email after this.',
+                style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
             ),
-            const PocketMemberTabs(selected: 0),
+            if (signedIn) const PocketMemberTabs(selected: 0),
           ],
         ),
       ),
@@ -140,6 +155,8 @@ class _HelpAnswerScreenState extends ConsumerState<HelpAnswerScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final signedIn =
+        ref.watch(authControllerProvider).status == AuthStatus.authenticated;
     final helpAsync = ref.watch(helpCatalogProvider);
     final topics = helpAsync.value ?? const <HelpTopic>[];
     final topic = _findTopic(topics);
@@ -162,7 +179,10 @@ class _HelpAnswerScreenState extends ConsumerState<HelpAnswerScreen> {
           children: [
             PocketNavHeader(
               title: 'Help',
-              onBack: () => pocketBack(context, fallback: '/app/help'),
+              onBack: () => pocketBack(
+                context,
+                fallback: signedIn ? '/app/help' : '/help',
+              ),
             ),
             Expanded(
               child: ListView(
@@ -295,29 +315,34 @@ class _HelpAnswerScreenState extends ConsumerState<HelpAnswerScreen> {
                           label: 'Yes',
                           selected: false,
                           accent: true,
-                          onTap: () => context.push('/app/help'),
+                          onTap: () =>
+                              context.push(signedIn ? '/app/help' : '/help'),
                         ),
-                        const SizedBox(width: 8),
-                        PocketPill(
-                          label: 'No',
-                          selected: false,
-                          accent: true,
-                          onTap: () => context.push('/app/my-voice'),
-                        ),
+                        if (signedIn) ...[
+                          const SizedBox(width: 8),
+                          PocketPill(
+                            label: 'No',
+                            selected: false,
+                            accent: true,
+                            onTap: () => context.push('/app/my-voice'),
+                          ),
+                        ],
                       ],
                     ),
                   ],
                 ],
               ),
             ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 0, 20, 10),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
               child: Text(
-                'Yes to ask something else. No to write to us.',
-                style: TextStyle(color: AppColors.muted, height: 1.35),
+                signedIn
+                    ? 'Yes to ask something else. No to write to us.'
+                    : 'Yes to ask something else. Sign in with your mobile or email after this.',
+                style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
             ),
-            const PocketMemberTabs(selected: 0),
+            if (signedIn) const PocketMemberTabs(selected: 0),
           ],
         ),
       ),

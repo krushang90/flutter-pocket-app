@@ -61,6 +61,7 @@ final workoutSessionProvider =
 class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   Timer? _persistDebounce;
   ActiveSession? _pendingPersist;
+  Future<ActiveSession>? _startInFlight;
   var lastSkipOfferSwap = false;
 
   @override
@@ -74,7 +75,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   WorkoutSessionStore get _store => ref.read(workoutSessionStoreProvider);
 
   Future<void> _applyRestPrefs() async {
-    final prefs = await ref.read(final9PrefsStoreProvider).load();
+    final prefs = ref.read(final9PrefsProvider).prefs;
     state = state.copyWith(
       setRestSec: clampSetRestSeconds(prefs.setRestSeconds),
       exerciseRestSec: clampExerciseRestSeconds(prefs.exerciseRestSeconds),
@@ -102,14 +103,27 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   Future<ActiveSession> startWorkout(
     List<Map<String, dynamic>> exercises, {
     int startIndex = 0,
+  }) {
+    final inFlight = _startInFlight;
+    if (inFlight != null) return inFlight;
+    final future = _startWorkoutInner(exercises, startIndex: startIndex);
+    _startInFlight = future;
+    return future.whenComplete(() {
+      if (identical(_startInFlight, future)) _startInFlight = null;
+    });
+  }
+
+  Future<ActiveSession> _startWorkoutInner(
+    List<Map<String, dynamic>> exercises, {
+    int startIndex = 0,
   }) async {
-    final prefs = await ref.read(final9PrefsStoreProvider).load();
+    final prefs = ref.read(final9PrefsProvider).prefs;
     final visible = filterExercisesByBlockPrefs(exercises, prefs);
     if (visible.isEmpty) {
       throw StateError('No exercises to start');
     }
     await _applyRestPrefs();
-    final existing = await _store.load();
+    final existing = state.session ?? await _store.load();
     if (existing != null &&
         existing.date == _today() &&
         existing.exerciseIds.isNotEmpty) {
@@ -119,7 +133,10 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
 
     // Live JWT + API → Nest POST /sessions/start (demo stays local).
     if (await _isLiveApiSession()) {
-      final nest = await _tryStartNestSession(startIndex: startIndex);
+      final nest = await _tryStartNestSession(
+        startIndex: startIndex,
+        localExercises: visible,
+      );
       if (nest == null) {
         throw ApiFailure(
           'Could not start workout on server. Generate a plan first, then retry.',
@@ -219,18 +236,29 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
         !MockAuth.isMockToken(token);
   }
 
-  Future<ActiveSession?> _tryStartNestSession({int startIndex = 0}) async {
+  Future<ActiveSession?> _tryStartNestSession({
+    int startIndex = 0,
+    List<Map<String, dynamic>> localExercises = const [],
+  }) async {
     if (!await _isLiveApiSession()) return null;
     final repo = ref.read(pocketMemberRepositoryProvider);
     try {
       final raw = await repo.startNestSession();
-      return _sessionFromNestPayload(raw, startIndex: startIndex);
+      return _sessionFromNestPayload(
+        raw,
+        startIndex: startIndex,
+        localExercises: localExercises,
+      );
     } on ApiFailure catch (e) {
       // 409 conflict → resume in-progress via /sessions/today
       if (e.statusCode == 409) {
         try {
           final today = await repo.fetchTodaySession();
-          return _sessionFromNestPayload(today, startIndex: startIndex);
+          return _sessionFromNestPayload(
+            today,
+            startIndex: startIndex,
+            localExercises: localExercises,
+          );
         } catch (_) {
           return null;
         }
@@ -242,6 +270,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   ActiveSession? _sessionFromNestPayload(
     Map<String, dynamic> raw, {
     int startIndex = 0,
+    List<Map<String, dynamic>> localExercises = const [],
   }) {
     final sessionRaw = raw['session'];
     if (sessionRaw is! Map) return null;
@@ -266,6 +295,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
           map['block'] = map['plan_block'];
           map['category'] = map['plan_block'];
         }
+        _mergeLocalExerciseMedia(map, localExercises);
         list.add(map);
       }
     }
@@ -278,6 +308,44 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       startIndex: startIndex,
       remoteSessionId: remoteId,
     );
+  }
+
+  void _mergeLocalExerciseMedia(
+    Map<String, dynamic> map,
+    List<Map<String, dynamic>> localExercises,
+  ) {
+    if (localExercises.isEmpty) return;
+    final id = '${map['exercise_id'] ?? ''}'.trim();
+    final name = '${map['name'] ?? map['exercise_name'] ?? ''}'.trim().toLowerCase();
+    Map<String, dynamic>? local;
+    for (final row in localExercises) {
+      final rowId = '${row['exercise_id'] ?? row['id'] ?? ''}'.trim();
+      if (id.isNotEmpty && rowId == id) {
+        local = row;
+        break;
+      }
+      final rowName =
+          '${row['name'] ?? row['exercise_name'] ?? ''}'.trim().toLowerCase();
+      if (name.isNotEmpty && rowName == name) {
+        local = row;
+        break;
+      }
+    }
+    if (local == null) return;
+    for (final key in const [
+      'name',
+      'image_url',
+      'video_url',
+      'figure_url',
+      'muscle',
+      'muscles',
+    ]) {
+      final current = '${map[key] ?? ''}'.trim();
+      final next = local[key];
+      if (current.isEmpty && next != null && '$next'.trim().isNotEmpty) {
+        map[key] = next;
+      }
+    }
   }
 
   Future<void> _softNest(Future<void> Function() call) async {
@@ -316,7 +384,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
 
     await _persist(session);
     state = state.copyWith(session: session);
-    await _syncNestLog(session, id, outcome: allDone ? 'done' : null);
+    unawaited(_syncNestLog(session, id, outcome: allDone ? 'done' : null));
     return kind;
   }
 
@@ -548,8 +616,66 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     return session.outcomes.values.every((o) => o != ExerciseOutcome.pending);
   }
 
+  /// Rule 15: redo a skipped exercise while the session is still open.
+  Future<String?> redoSkipped(String exerciseId) async {
+    final session = state.session;
+    if (session == null) return 'No active session';
+    if (session.outcomes[exerciseId] != ExerciseOutcome.skipped) {
+      return 'Only a skipped exercise can be redone';
+    }
+    final remote = session.remoteSessionId;
+    final sexId = session.sessionExerciseIdFor(exerciseId);
+    if (remote != null && sexId != null) {
+      try {
+        await ref
+            .read(pocketMemberRepositoryProvider)
+            .redoNestExercise(remote, sexId);
+        final today = await ref
+            .read(pocketMemberRepositoryProvider)
+            .fetchTodaySession();
+        final nest = _sessionFromNestPayload(today);
+        if (nest != null) {
+          final idx = nest.exerciseIds.indexOf(exerciseId);
+          if (idx >= 0) nest.currentIndex = idx;
+          await _persist(nest);
+          state = state.copyWith(session: nest, clearRest: true);
+        }
+        return null;
+      } on ApiFailure catch (e) {
+        return e.message;
+      }
+    }
+    session.outcomes[exerciseId] = ExerciseOutcome.pending;
+    final idx = session.exerciseIds.indexOf(exerciseId);
+    if (idx >= 0) session.currentIndex = idx;
+    await _persist(session);
+    state = state.copyWith(session: session, clearRest: true);
+    return null;
+  }
+
   /// Rule 15: swap a just-skipped exercise with "I don't like it".
-  Future<String?> swapSkipped(String exerciseId, {String reason = 'dont_like'}) async {
+  Future<List<Map<String, dynamic>>> swapOptionsFor(String exerciseId) async {
+    final session = state.session;
+    if (session == null) return const [];
+    final remote = session.remoteSessionId;
+    final sexId = session.sessionExerciseIdFor(exerciseId);
+    if (remote == null || sexId == null) return const [];
+    final payload = await ref
+        .read(pocketMemberRepositoryProvider)
+        .fetchSwapOptions(remote, sexId);
+    final items = payload['items'];
+    if (items is! List) return const [];
+    return [
+      for (final row in items)
+        if (row is Map) Map<String, dynamic>.from(row),
+    ];
+  }
+
+  Future<String?> swapSkipped(
+    String exerciseId, {
+    String reason = 'dont_like',
+    String? replacementId,
+  }) async {
     final session = state.session;
     if (session == null) return 'No active session';
     final remote = session.remoteSessionId;
@@ -560,6 +686,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
             remote,
             sexId,
             reason: reason,
+            exerciseId: replacementId,
           );
       return null;
     } on ApiFailure catch (e) {
@@ -568,7 +695,11 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   }
 
   /// Returns null on success, or Nest/local error message (swap-cap / floor-lock).
-  Future<String?> swapCurrent(String candidateId, {String reason = 'dont_like'}) async {
+  Future<String?> swapCurrent(
+    String candidateId, {
+    String reason = 'dont_like',
+    String? replacementId,
+  }) async {
     final session = state.session;
     if (session == null || state.isResting) return 'No active session';
     final currentId = session.currentId;
@@ -594,6 +725,8 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
               remote,
               sexId,
               reason: reason,
+              exerciseId: replacementId ??
+                  (candidateId != currentId ? candidateId : null),
             );
         final today = await ref
             .read(pocketMemberRepositoryProvider)
@@ -641,12 +774,16 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     return null;
   }
 
+  Future<void> persistPaused() async {
+    final session = state.session;
+    if (session == null) return;
+    await _persist(session);
+  }
+
   Future<void> pauseRemoteSession() async {
     final remote = state.session?.remoteSessionId;
     if (remote == null || remote.isEmpty) return;
-    await _softNest(() async {
-      await ref.read(pocketMemberRepositoryProvider).pauseNestSession(remote);
-    });
+    await ref.read(pocketMemberRepositoryProvider).pauseNestSession(remote);
   }
 
   Future<void> undoSwap() async {

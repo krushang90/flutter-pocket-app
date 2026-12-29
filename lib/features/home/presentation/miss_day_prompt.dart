@@ -6,6 +6,7 @@ import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../../core/widgets/pocket_notice.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../plan_setup/data/home_profile_options.dart';
 import '../data/pocket_member_repository.dart';
@@ -132,12 +133,9 @@ Future<void> promptCheckInIfNeeded(
   } else if (choice == 'pain') {
     context.push('/app/health-safety');
   } else if (choice == 'machines busy') {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text(
-          'You can swap an exercise for today with Machine busy / not available today.',
-        ),
-      ),
+    showPocketNotice(
+      context,
+      'You can swap an exercise for today with Machine busy / not available today.',
     );
   }
 }
@@ -184,15 +182,11 @@ Future<void> _offerShorterSession(WidgetRef ref, BuildContext context) async {
     await ref.read(pocketMemberRepositoryProvider).generatePlan();
     await ref.read(memberDashboardProvider.notifier).refresh();
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('New plan ready at $picked min.')),
-      );
+      showPocketNotice(context, 'New plan ready at $picked min.');
     }
   } catch (e) {
     if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(memberFacingError(e))),
-      );
+      showPocketNotice(context, memberFacingError(e), error: true);
     }
   }
 }

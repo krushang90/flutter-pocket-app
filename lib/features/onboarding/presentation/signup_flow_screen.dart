@@ -272,7 +272,10 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
                             ? 'Continue'
                             : 'Next',
                     busy: auth.busy,
-                    onPressed: _continue,
+                    onPressed: step == SignupStepId.platform &&
+                            !draft.platformConsent
+                        ? null
+                        : _continue,
                   ),
                   if (step == SignupStepId.injuries) ...[
                     const SizedBox(height: 8),
@@ -336,7 +339,7 @@ String _navTitle(SignupStepId step, SignupDraft draft) {
     SignupStepId.equipment => 'My Equipment',
     SignupStepId.cardio => 'Cardio',
     SignupStepId.goal => 'Goal',
-    SignupStepId.planType => 'Plan type',
+    SignupStepId.planType => 'Muscle area',
     SignupStepId.injuries => 'Health',
     SignupStepId.doctor => 'Health',
     SignupStepId.body => 'Your body',
@@ -383,7 +386,7 @@ class _StepBody extends ConsumerWidget {
             const SizedBox(height: 8),
             Text(
               consent.isEmpty
-                  ? 'Before you start Pocket is a fitness platform that gives general workout plans. It is not medical advice. Please check with your doctor, physiotherapist or a qualified fitness professional before starting any workout or plan. Exercise within your limits and stop if you feel pain, dizziness or unwell. You use the workouts and plans at your own risk. Pocket is not responsible for any injury or health problem that results from using them. Your health answers (injuries and medical conditions) are used only to build a safe plan for you. Authorised Pocket staff can see them only to help you or fix a problem, and every view is recorded.'
+                  ? 'Before you start Pocket is a fitness platform that gives general workout plans. It is not medical advice. Please check with your doctor, physiotherapist or a qualified fitness professional before starting any workout or plan. Exercise within your limits and stop if you feel pain, dizziness or unwell. You use the workouts and plans at your own risk. Pocket is not responsible for any injury or health problem that results from using them. Your health answers (injuries and medical conditions) are used only to build a safe plan for you. Authorised Pocket staff can see them only to help you or fix a problem, and every view is recorded. Your app activity (log-ins, screens, workouts, payments, messages) is kept for 3 days so staff can help you or fix a problem, then deleted (your plan, workout history and payment records stay).'
                   : consent,
               style: const TextStyle(color: AppColors.muted, height: 1.4),
             ),
@@ -392,11 +395,6 @@ class _StepBody extends ConsumerWidget {
               label: 'I have read and agree to the above.',
               value: draft.platformConsent,
               onChanged: (v) => set((d) => d.platformConsent = v),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              "No tick, no account: sign-up can't continue.",
-              style: TextStyle(color: AppColors.muted, fontSize: 13),
             ),
           ],
         );
@@ -559,7 +557,7 @@ class _StepBody extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Choose your plan',
+              'Muscle area',
               style: TextStyle(
                 color: AppColors.navy,
                 fontSize: 26,
@@ -609,6 +607,14 @@ class _StepBody extends ConsumerWidget {
               'Fat Loss: Full Body only. No strength equipment: Full Body without equipment.',
               style: TextStyle(color: AppColors.muted, height: 1.35),
             ),
+            if (draft.experience == 'intermediate' ||
+                draft.experience == 'advanced') ...[
+              const SizedBox(height: 8),
+              const Text(
+                'Prefer to design your own? Create a Custom Plan later in Plan Setup.',
+                style: TextStyle(color: AppColors.muted, height: 1.35),
+              ),
+            ],
           ],
         );
       case SignupStepId.injuries:
@@ -986,6 +992,33 @@ class _AddressBodyState extends ConsumerState<_AddressBody> {
           controller: _state,
           hint: 'Maharashtra',
           onChanged: (v) => set((d) => d.stateName = v),
+        ),
+        const SizedBox(height: 12),
+        const PocketFieldLabel('Country'),
+        PocketSelectField(
+          value: widget.draft.country.trim().isEmpty
+              ? 'India'
+              : widget.draft.country,
+          onTap: () async {
+            final options =
+                ref.read(catalogOptionsProvider).value?.countries ?? const [];
+            final choices = options.isEmpty
+                ? const [(value: 'India', label: 'India')]
+                : [
+                    for (final item in options)
+                      (value: item.value, label: item.label),
+                  ];
+            final picked = await showPocketSelectSheet(
+              context: context,
+              title: 'Country',
+              selected: widget.draft.country.trim().isEmpty
+                  ? 'India'
+                  : widget.draft.country,
+              options: choices,
+            );
+            if (picked == null) return;
+            set((d) => d.country = picked);
+          },
         ),
       ],
     );

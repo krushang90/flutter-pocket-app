@@ -18,15 +18,32 @@ class LoginScreen extends ConsumerStatefulWidget {
 
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _phone = TextEditingController();
+  final _email = TextEditingController();
   String? _localError;
+  var _emailTab = false;
 
   @override
   void dispose() {
     _phone.dispose();
+    _email.dispose();
     super.dispose();
   }
 
   Future<void> _getOtp() async {
+    if (_emailTab) {
+      final email = _email.text.trim();
+      if (!email.contains('@')) {
+        setState(() => _localError = 'Enter a verified email.');
+        showPocketNotice(context, 'Enter a verified email.');
+        return;
+      }
+      setState(() => _localError = null);
+      final ok =
+          await ref.read(authControllerProvider.notifier).requestEmailOtp(email);
+      if (!mounted) return;
+      if (ok) context.go('/otp');
+      return;
+    }
     final digits = _phone.text.replaceAll(RegExp(r'\D'), '');
     if (digits.length != 10) {
       setState(() => _localError = 'Enter a 10-digit mobile number.');
@@ -60,7 +77,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               const PocketLogo(height: 72),
               const SizedBox(height: 28),
               const Text(
-                'Your workout plan, built for you',
+                'Welcome back',
                 style: TextStyle(
                   color: AppColors.navy,
                   fontSize: 28,
@@ -70,23 +87,61 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
               const SizedBox(height: 10),
               const Text(
-                'Plans by goal, level and equipment. Every exercise picked by the rules.',
+                'Sign in with your mobile number or verified email.',
                 style: TextStyle(color: AppColors.muted, height: 1.4, fontSize: 15),
               ),
-              const Spacer(flex: 3),
-              const PocketFieldLabel('Mobile number'),
-              PocketTextField(
-                controller: _phone,
-                hint: '98765 43210',
-                keyboardType: TextInputType.phone,
-                onChanged: (_) {
-                  if (_localError != null) setState(() => _localError = null);
-                },
-                inputFormatters: [
-                  FilteringTextInputFormatter.digitsOnly,
-                  LengthLimitingTextInputFormatter(10),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: PocketPill(
+                      label: 'Mobile number',
+                      selected: !_emailTab,
+                      onTap: () => setState(() {
+                        _emailTab = false;
+                        _localError = null;
+                      }),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: PocketPill(
+                      label: 'Email',
+                      selected: _emailTab,
+                      onTap: () => setState(() {
+                        _emailTab = true;
+                        _localError = null;
+                      }),
+                    ),
+                  ),
                 ],
               ),
+              const Spacer(flex: 2),
+              if (_emailTab) ...[
+                const PocketFieldLabel('Verified email'),
+                PocketTextField(
+                  controller: _email,
+                  hint: 'you@email.com',
+                  keyboardType: TextInputType.emailAddress,
+                  onChanged: (_) {
+                    if (_localError != null) setState(() => _localError = null);
+                  },
+                ),
+              ] else ...[
+                const PocketFieldLabel('Mobile number'),
+                PocketTextField(
+                  controller: _phone,
+                  hint: '98765 43210',
+                  keyboardType: TextInputType.phone,
+                  onChanged: (_) {
+                    if (_localError != null) setState(() => _localError = null);
+                  },
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(10),
+                  ],
+                ),
+              ],
               const SizedBox(height: 8),
               const Text(
                 "We'll send a one-time password (OTP)",
@@ -107,9 +162,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               ),
               const SizedBox(height: 14),
               const Text(
-                'Already have an account? Log in with the same number.',
+                'Already have an account? Sign in with your mobile or email',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: AppColors.muted, fontSize: 13),
+              ),
+              TextButton(
+                onPressed: () => context.push('/help'),
+                child: const Text("Can't use your mobile or email?"),
+              ),
+              TextButton(
+                onPressed: () => context.go('/signup'),
+                child: const Text('New to Pocket? Sign up'),
               ),
             ],
           ),

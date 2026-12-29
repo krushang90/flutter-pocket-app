@@ -10,6 +10,7 @@ import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
+import '../../catalog/data/catalog_providers.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
@@ -184,6 +185,7 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
   late final TextEditingController _area;
   late final TextEditingController _city;
   late final TextEditingController _pin;
+  var _country = 'India';
   var _busy = false;
 
   Map<String, dynamic> _nested() {
@@ -202,6 +204,8 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
     _area = TextEditingController(text: '${address['area'] ?? nested['area'] ?? ''}');
     _city = TextEditingController(text: '${nested['city'] ?? address['city'] ?? ''}');
     _pin = TextEditingController(text: '${address['pin'] ?? nested['postal_code'] ?? ''}');
+    _country = '${nested['address_country'] ?? nested['country'] ?? 'India'}'.trim();
+    if (_country.isEmpty) _country = 'India';
   }
 
   @override
@@ -234,6 +238,8 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
               'building_name': _house.text.trim(),
               'area': _area.text.trim(),
               'postal_code': _pin.text.trim(),
+              'address_country': _country,
+              'country': _country,
             });
             await ref.read(memberDashboardProvider.notifier).refresh();
             if (context.mounted) context.pop();
@@ -274,6 +280,29 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
             controller: _pin,
             hint: '411005',
             keyboardType: TextInputType.number,
+          ),
+          const SizedBox(height: 12),
+          const PocketFieldLabel('Country'),
+          PocketSelectField(
+            value: _country,
+            onTap: () async {
+              final options =
+                  ref.read(catalogOptionsProvider).value?.countries ?? const [];
+              final choices = options.isEmpty
+                  ? const [(value: 'India', label: 'India')]
+                  : [
+                      for (final item in options)
+                        (value: item.value, label: item.label),
+                    ];
+              final picked = await showPocketSelectSheet(
+                context: context,
+                title: 'Country',
+                selected: _country,
+                options: choices,
+              );
+              if (picked == null || !mounted) return;
+              setState(() => _country = picked);
+            },
           ),
         ],
       ),
@@ -319,7 +348,7 @@ class _ChangeMobileScreenState extends ConsumerState<ChangeMobileScreen> {
                   .requestPhoneChange(phone);
               if (mounted) setState(() => _sent = true);
             } catch (e) {
-              if (mounted) showPocketNotice(context, '$e');
+              if (mounted) showPocketNotice(this.context, '$e');
             }
             return;
           }
@@ -329,9 +358,9 @@ class _ChangeMobileScreenState extends ConsumerState<ChangeMobileScreen> {
                   code: _code,
                 );
             await ref.read(memberDashboardProvider.notifier).refresh();
-            if (context.mounted) context.pop();
+            if (mounted) this.context.pop();
           } catch (e) {
-            if (mounted) showPocketNotice(context, '$e');
+            if (mounted) showPocketNotice(this.context, '$e');
           }
         },
       ),
@@ -409,10 +438,10 @@ class _EmailEditScreenState extends ConsumerState<EmailEditScreen> {
                     code: _code,
                   );
               await ref.read(memberDashboardProvider.notifier).refresh();
-              if (context.mounted) context.pop();
+              if (mounted) this.context.pop();
             }
           } on ApiFailure catch (e) {
-            if (mounted) showPocketNotice(context, e.message);
+            if (mounted) showPocketNotice(this.context, e.message);
           } finally {
             if (mounted) setState(() => _busy = false);
           }
@@ -939,7 +968,7 @@ class _DontShowAgainScreenState extends ConsumerState<DontShowAgainScreen> {
         if ('${item['exercise_id'] ?? item['name']}' != id) item,
     ];
     if (laterReason.isNotEmpty && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(laterReason)));
+      showPocketNotice(context, laterReason, error: true);
     }
     final prefs = ref.read(final9PrefsProvider).prefs;
     await ref.read(final9PrefsProvider.notifier).patch(
@@ -1104,10 +1133,17 @@ class WorkoutRemindersScreen extends ConsumerWidget {
             title: 'Workout reminders',
             subtitle: 'On plan days only',
             value: prefs.reminderEnabled,
-            onChanged: (v) => ref.read(final9PrefsProvider.notifier).patch(
-                  prefs.copyWith(reminderEnabled: v),
-                  markDirty: false,
-                ),
+            onChanged: (v) async {
+              await ref.read(final9PrefsProvider.notifier).patch(
+                    prefs.copyWith(reminderEnabled: v),
+                    markDirty: false,
+                  );
+              try {
+                await ref.read(pocketMemberRepositoryProvider).putMemberSettings({
+                  'reminders_on': v,
+                });
+              } catch (_) {}
+            },
           ),
           const SizedBox(height: 12),
           const PocketFieldLabel('Usual time'),
@@ -1371,7 +1407,7 @@ class LegalScreen extends ConsumerWidget {
         ? contentCopy(
             content,
             'legal.consent',
-            'Before you start Pocket is a fitness platform that gives general workout plans. It is not medical advice. Please check with your doctor, physiotherapist or a qualified fitness professional before starting any workout or plan. Exercise within your limits and stop if you feel pain, dizziness or unwell. You use the workouts and plans at your own risk. Pocket is not responsible for any injury or health problem that results from using them. Your health answers (injuries and medical conditions) are used only to build a safe plan for you. Authorised Pocket staff can see them only to help you or fix a problem, and every view is recorded.',
+            'Before you start Pocket is a fitness platform that gives general workout plans. It is not medical advice. Please check with your doctor, physiotherapist or a qualified fitness professional before starting any workout or plan. Exercise within your limits and stop if you feel pain, dizziness or unwell. You use the workouts and plans at your own risk. Pocket is not responsible for any injury or health problem that results from using them. Your health answers (injuries and medical conditions) are used only to build a safe plan for you. Authorised Pocket staff can see them only to help you or fix a problem, and every view is recorded. Your app activity (log-ins, screens, workouts, payments, messages) is kept for 3 days so staff can help you or fix a problem, then deleted (your plan, workout history and payment records stay).',
           )
         : contentCopy(
             content,

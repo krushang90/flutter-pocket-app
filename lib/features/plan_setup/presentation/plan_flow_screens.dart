@@ -5,9 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
+import '../../../core/network/member_api.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../../core/widgets/pocket_notice.dart';
 import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
 import '../../equipment/presentation/equipment_category_list.dart';
@@ -395,8 +397,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
       await _saveInner();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(memberFacingError(e))));
+      showPocketNotice(context, memberFacingError(e), error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -631,8 +632,9 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                         child: Padding(
                           padding: EdgeInsets.all(16),
                           child: Text(
-                            'No equipment is needed for this place.',
-                            style: TextStyle(color: AppColors.muted),
+                            'No equipment is needed for this place. Outdoor walk / run stays on. Always on in the without-equipment plan.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: AppColors.muted, height: 1.35),
                           ),
                         ),
                       )
@@ -643,29 +645,38 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                           for (final group in _canvasGroups())
                             if (group.$2.isNotEmpty)
                               _groupCard(group.$1, group.$2),
-                          if (_place == 'gym')
-                                InkWell(
-                                  onTap: () => ref
-                                      .read(final9PrefsProvider.notifier)
-                                      .patch(
-                                        prefs.copyWith(
-                                          outdoorCardioEnabled:
-                                              !prefs.outdoorCardioEnabled,
-                                        ),
-                                        markDirty: false,
-                                      ),
+                          if (_place == 'gym' || _place == 'home')
+                            Builder(
+                              builder: (context) {
+                                final hasCardio = _selected.any(
+                                  (id) => id.startsWith('cardio__'),
+                                );
+                                final lockedOn = !hasCardio;
+                                final on = lockedOn || prefs.outdoorCardioEnabled;
+                                return InkWell(
+                                  onTap: lockedOn
+                                      ? null
+                                      : () => ref
+                                          .read(final9PrefsProvider.notifier)
+                                          .patch(
+                                            prefs.copyWith(
+                                              outdoorCardioEnabled:
+                                                  !prefs.outdoorCardioEnabled,
+                                            ),
+                                            markDirty: false,
+                                          ),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                       vertical: 10,
                                     ),
                                     child: Row(
                                       children: [
-                                        const Expanded(
+                                        Expanded(
                                           child: Column(
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                              Text(
+                                              const Text(
                                                 'Include outdoor walk / run',
                                                 style: TextStyle(
                                                   color: AppColors.navy,
@@ -673,8 +684,10 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                                                 ),
                                               ),
                                               Text(
-                                                'Walk and interval run outside, in your cardio',
-                                                style: TextStyle(
+                                                lockedOn
+                                                    ? 'Kept on because you have no cardio machine'
+                                                    : 'Walk and interval run outside, in your cardio',
+                                                style: const TextStyle(
                                                   color: AppColors.muted,
                                                   fontSize: 12,
                                                 ),
@@ -686,18 +699,18 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                                           width: 24,
                                           height: 24,
                                           decoration: BoxDecoration(
-                                            color: prefs.outdoorCardioEnabled
+                                            color: on
                                                 ? AppColors.orange
                                                 : AppColors.transparent,
                                             borderRadius:
                                                 BorderRadius.circular(6),
                                             border: Border.all(
-                                              color: prefs.outdoorCardioEnabled
+                                              color: on
                                                   ? AppColors.orange
                                                   : AppColors.border,
                                             ),
                                           ),
-                                          child: prefs.outdoorCardioEnabled
+                                          child: on
                                               ? const Icon(
                                                   Icons.check,
                                                   size: 16,
@@ -708,7 +721,9 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                                       ],
                                     ),
                                   ),
-                                ),
+                                );
+                              },
+                            ),
                         ],
                       ),
               ),
@@ -1150,8 +1165,7 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(memberFacingError(e))));
+        showPocketNotice(context, memberFacingError(e), error: true);
       }
     }
     if (!mounted) return;
@@ -1232,16 +1246,14 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
         _plans = [..._plans];
         _plans[index] = _stubForPlan(plan);
       });
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('$name plan removed')));
+      showPocketNotice(context, '$name plan removed');
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _plans = [..._plans];
         _plans[index] = plan;
       });
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(memberFacingError(e))));
+      showPocketNotice(context, memberFacingError(e), error: true);
     } finally {
       if (mounted) setState(() => _busyKey = null);
     }
@@ -1343,6 +1355,17 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
 
   Future<void> _markActive(int index) async {
     try {
+      final membership = await ref.read(memberApiProvider).fetchMembership();
+      final row = membership['membership'];
+      final kind = row is Map ? '${row['kind'] ?? ''}' : '';
+      final status = row is Map ? '${row['status'] ?? ''}' : '';
+      final customOk =
+          kind == 'custom' && (status == 'trial' || status == 'active');
+      if (!customOk) {
+        if (!mounted) return;
+        await context.push('/app/membership-change?custom=1');
+        return;
+      }
       final plan = normalizeCustomPlanMap(
         Map<String, dynamic>.from(_plans[index]),
       );
@@ -1371,8 +1394,7 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
       await _openSetup('/app/replace-consent?fresh=1');
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(memberFacingError(e))));
+      showPocketNotice(context, memberFacingError(e), error: true);
     }
   }
 
@@ -2033,8 +2055,7 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
     );
     if (validation != null) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(validation)));
+      showPocketNotice(context, validation, error: true);
       return;
     }
 
@@ -2347,8 +2368,7 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _busy = false);
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(memberFacingError(e))));
+      showPocketNotice(context, memberFacingError(e), error: true);
       return;
     }
     if (!mounted) return;
@@ -2694,8 +2714,7 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
   Future<void> _saveHealthInner() async {
     final prefs = ref.read(final9PrefsProvider).prefs;
     if (medicalListHasOther(prefs.medicalProblems)) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(const SnackBar(content: Text(kMedicalOtherStop)));
+      showPocketNotice(context, kMedicalOtherStop, error: true);
       return;
     }
     if (prefs.medicalProblems.isNotEmpty && !prefs.medicalConsent) {
@@ -2717,8 +2736,7 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
         await ref.read(memberDashboardProvider.notifier).refresh();
       } catch (e) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(memberFacingError(e))));
+        showPocketNotice(context, memberFacingError(e), error: true);
         return;
       }
       if (!mounted) return;
@@ -2762,12 +2780,10 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
       );
       if (cleared != true) {
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Your plan is on medical hold until you tick your doctor\'s OK.',
-            ),
-          ),
+        showPocketNotice(
+          context,
+          'Your plan is on medical hold until you tick your doctor\'s OK.',
+          error: true,
         );
         return;
       }
@@ -2808,8 +2824,7 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
       );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(memberFacingError(e))));
+      showPocketNotice(context, memberFacingError(e), error: true);
       return;
     }
     final afterInjuries = latest.injuries

@@ -180,6 +180,45 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
+  Future<bool> requestEmailOtp(String rawEmail) async {
+    state = state.copyWith(busy: true, clearError: true, clearDebugOtp: true);
+    final email = rawEmail.trim().toLowerCase();
+    if (!email.contains('@')) {
+      state = state.copyWith(
+        busy: false,
+        error: 'Enter a verified email.',
+      );
+      return false;
+    }
+    try {
+      final result = await _repo.requestEmailOtp(email);
+      final phone = result.phone.isEmpty ? email : result.phone;
+      state = state.copyWith(
+        status: AuthStatus.awaitingOtp,
+        phone: phone,
+        email: email,
+        debugOtp: result.debugOtp,
+        busy: false,
+        isMock: false,
+      );
+      return true;
+    } on ApiFailure catch (e) {
+      state = state.copyWith(
+        busy: false,
+        error: e.message.isNotEmpty
+            ? e.message
+            : 'Could not send the OTP. Check the email and try again.',
+      );
+      return false;
+    } catch (_) {
+      state = state.copyWith(
+        busy: false,
+        error: 'Could not send the OTP. Check the email and try again.',
+      );
+      return false;
+    }
+  }
+
   Future<bool> verifyOtp(String code) async {
     final phone = state.phone;
     if (phone == null || phone.isEmpty) {
@@ -192,7 +231,14 @@ class AuthController extends Notifier<AuthState> {
     // hits /plans/generate — not local DemoMemberData.
     if (ApiConfig.baseUrl.isNotEmpty) {
       try {
-        final result = await _repo.verifyOtp(phone: phone, code: code);
+        final email = state.email;
+        final result = email != null && email.contains('@')
+            ? await _repo.verifyEmailOtp(
+                email: email,
+                phone: phone,
+                code: code,
+              )
+            : await _repo.verifyOtp(phone: phone, code: code);
         final ents = MemberEntitlements.fromJson(result.entitlements);
         final gate = await _resolveAfterAuth(phone, verify: result);
         state = AuthState(

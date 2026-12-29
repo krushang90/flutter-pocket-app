@@ -1,5 +1,30 @@
 # CHANGELOG
 
+## 2026-12-28 — How-to, Goal Wise copy, Workout Tab, Screen Flow
+- **What:** Excel v3 how-to texts are on `exercises` (795/795 matched). W13 shows How to do it, Breathing, Common mistakes, Safety, and the 60/30/10 legend. Cardio and Pro have How to ›. Home shows the Rule 24 Custom tip and H07 only when phone notifications are off. Login is Welcome back with Mobile | Email. Membership lists Payment history. Plan Setup keeps the simple YOUR PLAN list; Workout keeps the week strip and finished banner. APK `0.1.20`.
+- **Why:** Combined Excel, Goal Wise 7, Workout Tab Screens 7, Screen Flow 7, and Mobile Screens 4 gaps after the simple Plan Setup pass.
+- **Risk:** low for copy and how-to UI. Live catalog already returns the 4 how-to fields from the seeded `exercises` rows. Beige Nest still needs a deploy before membership returns invoices and notifications insert the Custom Plan notice. Partner gym, Superadmin, FCM send, and live merchant charge stay out.
+
+## 2026-12-28 — Simple Plan Setup and finished Workout
+- **What:** Plan Setup is the short YOUR PLAN list with chips, Fat Loss Full Body helper, and **Save changes**. Workout after finish shows the week strip, finished banner, skipped/done rows, and the next-day Plan Setup note. Nest keeps today’s finished session after generate so the new plan starts on the next workout day. Beige deploy `dpl_EvqB2uuqKmh16grWQFA6yk8vmp8X`. APK `0.1.19`. Demo restored to Stay Fit / gym / Guided / Full Body.
+- **Why:** Client screenshots asked for a simpler Plan Setup so members are not confused, and a finished Workout state that keeps today’s list after Plan Setup changes.
+- **Risk:** low for the simple list and finished banner. Partner gym, Superadmin, FCM, and live merchant charge stay out.
+
+## 2026-12-28 — PDF `_6` pack
+- **What:** Applied Goal-Wise `_6` and Mobile Screens `_3`/`_6` member gaps: Muscle area copy, Rule 24 Choose another area, member-picked swap list with Nest refuse, skip confirm + Redo while the session is open, one finished workout a day, in-app reminders/bell/H07, verified-email sign-in, country on address, and purge after the 30-day deletion wait. Seed retired `Dumbell Bench Press`; live library is 797 `review_ok` rows. Beige deploy `dpl_2knr8PgL2ewKQHZr7PUwt8BSEAkz`. APK `0.1.18`. Demo restored to Stay Fit / gym / Guided / Full Body.
+- **Why:** Client PDFs `_6` and today’s notes asked for the swap pick list, skip confirm, one workout a day, bell, email sign-in, country, and deletion purge.
+- **Risk:** low for in-app reminders — FCM and local device alarms stay out. Live store/UPI/card charge still waits on merchant keys. Partner gym and Superadmin stay out. No 795-row workbook was in the tree; seed kept the current list after dropping the Dumbell duplicate.
+
+## 2026-12-28 — CTA speed, top notices, consent copy
+- **What:** Primary CTAs lock on the first tap and show busy. Home Start runs the real start flow and opens the log. Pause shows **Workout paused** immediately. Errors and notices sit at the top. S02 keeps the 3-day consent line, drops the extra No-tick helper, and keeps Continue disabled until the tick. APK `0.1.17`. Demo restored to Stay Fit / gym / Guided / Full Body.
+- **Why:** Start needed more than one tap, Pause felt dead, and notices sat at the bottom of the screen.
+- **Risk:** low for CTA/notice/copy — live store/UPI/card charge still waits on merchant keys. Partner gym, Superadmin REBUILD, and FCM stay out.
+
+## 2026-12-28 — Final client delivery `_4` + Rule 32
+- **What:** Consent now says app activity is kept 3 days, then deleted, and S18 re-ticks on version `2026-12-28`. Rule 32 membership is live: Guided/Custom × 4 durations, signup trial, T20–T25, sandbox store/UPI/card pay, GST invoice, offer codes, Custom gate, P22 → T21, H05 renew/end copy, W15 Renew pay path. Beige matrix 21/0, parity 9/0, launch-gap 29/29. Emulator walk on APK `0.1.16`. Demo restored to Stay Fit / gym / Guided / Full Body.
+- **Why:** The `_4` PDFs match `_3`, and client delivery still needed the consent line plus full Rule 32 membership.
+- **Risk:** medium — live store/UPI/card charge waits on merchant keys. Partner gym, Superadmin REBUILD, and FCM stay out.
+
 ## 2026-12-28 — Full PDF launch close
 - **What:** Closed remaining member-app PDF gaps: hold set index/logging, gym usual equipment pre-tick, Home/return weight persist, 90-day start-lower, W13 muscle-role colours, live log kcal, H05/W15/T20 membership screens, P22 Upgrade to Custom, H02 copy, and the dead Home bell. Beige matrix 21/0, parity 9/0, launch-gap 26/26. Emulator walk on APK `0.1.15`. Demo restored to Stay Fit / gym / Guided / Full Body.
 - **Why:** The `_2` PDFs still had launch gaps after the plan-data close, and membership H05/W15/T20 had no member screens.

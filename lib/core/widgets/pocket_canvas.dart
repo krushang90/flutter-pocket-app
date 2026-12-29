@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -387,7 +389,7 @@ class PocketStepBar extends StatelessWidget {
   }
 }
 
-class PocketPrimaryButton extends StatelessWidget {
+class PocketPrimaryButton extends StatefulWidget {
   const PocketPrimaryButton({
     super.key,
     required this.label,
@@ -396,39 +398,97 @@ class PocketPrimaryButton extends StatelessWidget {
   });
 
   final String label;
-  final VoidCallback? onPressed;
+  final FutureOr<void> Function()? onPressed;
   final bool busy;
 
   @override
+  State<PocketPrimaryButton> createState() => _PocketPrimaryButtonState();
+}
+
+class _PocketPrimaryButtonState extends State<PocketPrimaryButton> {
+  var _locked = false;
+
+  Future<void> _handleTap() async {
+    final action = widget.onPressed;
+    if (action == null || widget.busy || _locked) return;
+    setState(() => _locked = true);
+    HapticFeedback.selectionClick();
+    try {
+      final result = action();
+      if (result is Future) {
+        await result;
+      } else {
+        await Future<void>.delayed(const Duration(milliseconds: 180));
+      }
+    } finally {
+      if (mounted) setState(() => _locked = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final busy = widget.busy || _locked;
     return FilledButton(
-      onPressed: busy ? null : onPressed,
+      onPressed: busy || widget.onPressed == null ? null : _handleTap,
       child: busy
           ? const SizedBox(
               height: 22,
               width: 22,
               child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onOrange),
             )
-          : Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+          : Text(widget.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
     );
   }
 }
 
-class PocketGhostButton extends StatelessWidget {
+class PocketGhostButton extends StatefulWidget {
   const PocketGhostButton({
     super.key,
     required this.label,
     required this.onPressed,
+    this.busy = false,
   });
 
   final String label;
-  final VoidCallback? onPressed;
+  final FutureOr<void> Function()? onPressed;
+  final bool busy;
+
+  @override
+  State<PocketGhostButton> createState() => _PocketGhostButtonState();
+}
+
+class _PocketGhostButtonState extends State<PocketGhostButton> {
+  var _locked = false;
+
+  Future<void> _handleTap() async {
+    final action = widget.onPressed;
+    if (action == null || widget.busy || _locked) return;
+    setState(() => _locked = true);
+    HapticFeedback.selectionClick();
+    try {
+      final result = action();
+      if (result is Future) {
+        await result;
+      } else {
+        await Future<void>.delayed(const Duration(milliseconds: 180));
+      }
+    } finally {
+      if (mounted) setState(() => _locked = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final busy = widget.busy || _locked;
     return OutlinedButton(
-      onPressed: onPressed,
-      child: Text(label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+      onPressed: busy || widget.onPressed == null ? null : _handleTap,
+      child: busy
+          ? const SizedBox(
+              height: 22,
+              width: 22,
+              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.navy),
+            )
+          : Text(widget.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
     );
   }
 }

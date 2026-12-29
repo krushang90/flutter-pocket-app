@@ -114,12 +114,24 @@ class MemberApi {
   Future<Map<String, dynamic>> requestMemberOtp(String phone) =>
       _post(ApiEndpoints.otpRequest, data: {'phone': phone});
 
+  Future<Map<String, dynamic>> requestMemberEmailOtp(String email) =>
+      _post(ApiEndpoints.otpRequest, data: {'email': email});
+
   Future<Map<String, dynamic>> verifyMemberOtp({
     required String phone,
     required String code,
   }) =>
       _post(ApiEndpoints.otpVerify, data: {
         'phone': phone,
+        'code': code,
+      });
+
+  Future<Map<String, dynamic>> verifyMemberEmailOtp({
+    required String email,
+    required String code,
+  }) =>
+      _post(ApiEndpoints.otpVerify, data: {
+        'email': email,
         'code': code,
       });
 
@@ -206,6 +218,8 @@ class MemberApi {
       'email',
       'gender',
       'address_line',
+      'address_country',
+      'country',
       'goal',
       'experience_level',
       'experience_start_days',
@@ -249,6 +263,9 @@ class MemberApi {
     }
     if (out['address_line'] == null && data['city'] != null) {
       out['address_line'] = data['city'];
+    }
+    if (out['address_country'] == null && data['country'] != null) {
+      out['address_country'] = data['country'];
     }
     final gender = '${out['gender'] ?? data['gender'] ?? ''}'.trim();
     if (gender == 'prefer_not' || gender == 'Prefer not to say') {
@@ -514,6 +531,39 @@ class MemberApi {
 
   Future<Map<String, dynamic>> renewMembership() =>
       _post(ApiEndpoints.membersMembershipRenew, data: {});
+
+  Future<Map<String, dynamic>> checkoutMembership({
+    required String planCode,
+    required String method,
+    String? intent,
+    String? offerCode,
+  }) =>
+      _post(ApiEndpoints.membersMembershipCheckout, data: {
+        'plan_code': planCode,
+        'method': method,
+        if (intent != null && intent.isNotEmpty) 'intent': intent,
+        if (offerCode != null && offerCode.isNotEmpty) 'offer_code': offerCode,
+      });
+
+  Future<Map<String, dynamic>> payMembership({
+    required String paymentId,
+    bool sandbox = false,
+  }) =>
+      _post(ApiEndpoints.membersMembershipPay, data: {
+        'payment_id': paymentId,
+        'sandbox': sandbox,
+      });
+
+  Future<Map<String, dynamic>> applyMembershipOffer({
+    required String code,
+    required String planCode,
+    required String intent,
+  }) =>
+      _post(ApiEndpoints.membersMembershipOffer, data: {
+        'code': code,
+        'plan_code': planCode,
+        'intent': intent,
+      });
 
   Future<Map<String, dynamic>> fetchPartnerGym() =>
       _get(ApiEndpoints.membersPartnerGym);

@@ -6,6 +6,7 @@ import '../../../core/network/catalog_api.dart';
 import '../../../core/network/member_api.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../../core/widgets/pocket_notice.dart';
 
 class PartnerGymScreen extends ConsumerStatefulWidget {
   const PartnerGymScreen({super.key});
@@ -56,9 +57,7 @@ class _PartnerGymScreenState extends ConsumerState<PartnerGymScreen> {
       setState(() => _linked = linked);
     } catch (e) {
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(memberFacingError(e))),
-      );
+      showPocketNotice(context, memberFacingError(e), error: true);
     }
   }
 

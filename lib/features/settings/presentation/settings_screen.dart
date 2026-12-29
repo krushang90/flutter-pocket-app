@@ -8,6 +8,7 @@ import '../../../core/profile/member_profile.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../../core/widgets/pocket_notice.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
@@ -194,6 +195,29 @@ class SettingsScreen extends ConsumerWidget {
                   title: 'Log out',
                   value: '›',
                   onTap: () async {
+                    final ok = await showCanvasSheet<bool>(
+                      context: context,
+                      child: CanvasSheetBody(
+                        title: 'Log out?',
+                        children: [
+                          const Text(
+                            'You can sign in again with your mobile number or your verified email (OTP).',
+                            style: TextStyle(color: AppColors.muted, height: 1.35),
+                          ),
+                          const SizedBox(height: 14),
+                          PocketPrimaryButton(
+                            label: 'Log out',
+                            onPressed: () => Navigator.pop(context, true),
+                          ),
+                          const SizedBox(height: 8),
+                          PocketGhostButton(
+                            label: 'Stay signed in',
+                            onPressed: () => Navigator.pop(context, false),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok != true) return;
                     await ref.read(authControllerProvider.notifier).signOut();
                     if (context.mounted) context.go('/login');
                   },
@@ -277,12 +301,10 @@ class SettingsScreen extends ConsumerWidget {
                 } catch (e) {
                   otp.dispose();
                   if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          memberFacingError(e, 'Could not delete this account.'),
-                        ),
-                      ),
+                    showPocketNotice(
+                      context,
+                      memberFacingError(e, 'Could not delete this account.'),
+                      error: true,
                     );
                   }
                   return;

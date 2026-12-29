@@ -35,6 +35,10 @@ abstract final class ApiEndpoints {
       '/sessions/$id/exercises/$sessionExerciseId/skip';
   static String sessionExerciseSwap(String id, String sessionExerciseId) =>
       '/sessions/$id/exercises/$sessionExerciseId/swap';
+  static String sessionExerciseSwapOptions(String id, String sessionExerciseId) =>
+      '/sessions/$id/exercises/$sessionExerciseId/swap-options';
+  static String sessionExerciseRedo(String id, String sessionExerciseId) =>
+      '/sessions/$id/exercises/$sessionExerciseId/redo';
   static String sessionExerciseLog(String id, String sessionExerciseId) =>
       '/sessions/$id/exercises/$sessionExerciseId/log';
 
@@ -57,6 +61,9 @@ abstract final class ApiEndpoints {
   static const membersMe = '/members/me';
   static const membersMembership = '/members/me/membership';
   static const membersMembershipRenew = '/members/me/membership/renew';
+  static const membersMembershipCheckout = '/members/me/membership/checkout';
+  static const membersMembershipPay = '/members/me/membership/pay';
+  static const membersMembershipOffer = '/members/me/membership/offer';
   static const membersPartnerGym = '/members/me/partner-gym';
   static const membersEquipment = '/members/me/equipment';
   static const membersInjuries = '/members/me/injuries';
