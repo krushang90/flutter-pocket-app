@@ -115,7 +115,7 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
 
 ## This run (2026-12-30) — APK 0.1.23
-- [ ] Bump to `0.1.23+24`. Build `dist/pocket-member-beige-0.1.23.apk` (fat, emulator) and `dist/pocket-member-beige-0.1.23-arm64.apk` (phone). Install on `emulator-5554`. Phone install waits on USB `adb devices`.
+- [x] Bumped to `0.1.23+24`. Built `dist/pocket-member-beige-0.1.23.apk` (fat, emulator) and `dist/pocket-member-beige-0.1.23-arm64.apk` (phone). Installed and launched `0.1.23` (`versionCode` 24) on `emulator-5554`. Phone was not in `adb devices`, so the arm64 APK was not installed on mobile.
 
 ## This run (2026-12-30) — Bug fixes and UI restyle
 - [x] Living map: DOB uses a calendar picker on signup and Settings. OTP boxes accept typing, paste, and backspace. Skip set rest stays on the same exercise. Skip exercise rest and skip exercise open the next pending exercise, or summary if none remain. Swap uses the session-exercise UUID. Restyle the whole app to the reference visual language. Keep current data and the existing bottom bar.
