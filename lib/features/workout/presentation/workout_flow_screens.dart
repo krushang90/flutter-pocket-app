@@ -23,6 +23,7 @@ import '../domain/exercise_view.dart';
 import 'exercise_demo_player.dart';
 import 'exercise_thumb.dart';
 import 'favourite_actions.dart';
+import 'workout_nav.dart';
 import 'workout_session_controller.dart';
 
 Future<void> offerDontShowAfterSkip(
@@ -132,23 +133,6 @@ Future<void> _changeSetCount(
   final message = add ? await notifier.addSet() : await notifier.removeSet();
   if (message == null || !context.mounted) return;
   showPocketNotice(context, message);
-}
-
-void openWorkoutPaused(BuildContext context, WidgetRef ref) {
-  unawaited(ref.read(workoutSessionProvider.notifier).persistPaused());
-  context.push('/app/workout-paused');
-  unawaited(() async {
-    try {
-      await ref.read(workoutSessionProvider.notifier).pauseRemoteSession();
-    } catch (e) {
-      if (!context.mounted) return;
-      showPocketNotice(
-        context,
-        memberFacingError(e, 'Could not pause this workout. Try again.'),
-        error: true,
-      );
-    }
-  }());
 }
 
 bool _isFloorLocked(Map<String, dynamic>? exercise) {
@@ -573,21 +557,6 @@ Future<bool?> showWorkoutSkipSheet(BuildContext context) {
   );
 }
 
-String _nextAfterLog(WorkoutSessionUi ui) {
-  final session = ui.session;
-  if (session == null) return '/app/workout';
-  final pending = session.exerciseIds.where(
-    (id) => session.outcomes[id] == ExerciseOutcome.pending,
-  );
-  if (pending.isEmpty) return '/app/workout-summary';
-  final nextId = pending.first;
-  final next = session.exercisesById[nextId];
-  if (_isCardio(next)) return '/app/workout-cardio';
-  if (_isPro(next)) return '/app/workout-pro';
-  if (_isHold(next)) return '/app/workout-hold';
-  return '/app/workout-log';
-}
-
 int _proCount(ActiveSession? session) {
   var n = 0;
   for (final id in session?.exerciseIds ?? const <String>[]) {
@@ -675,7 +644,7 @@ class WorkoutMedicalScreen extends ConsumerWidget {
                     .read(workoutSessionProvider.notifier)
                     .startWorkout(exercises);
                 if (context.mounted) {
-                  context.pushReplacement('/app/workout-log');
+                  context.go('/app/workout');
                 }
               } catch (e) {
                 if (!context.mounted) return;
@@ -735,8 +704,6 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
   var _completing = false;
   final _reps = <int, TextEditingController>{};
   final _kg = <int, TextEditingController>{};
-  var _restLeft = 60;
-  Timer? _rest;
 
   @override
   void initState() {
@@ -748,7 +715,6 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
 
   @override
   void dispose() {
-    _rest?.cancel();
     for (final c in _reps.values) {
       c.dispose();
     }
@@ -758,21 +724,24 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
     super.dispose();
   }
 
-  void _startRest() {
-    _rest?.cancel();
+  void _syncCopiedSets() {
     final session = ref.read(workoutSessionProvider).session;
-    final current = session == null || session.currentId == null
-        ? null
-        : session.exercisesById[session.currentId];
-    setState(() => _restLeft = _restSetSeconds(current));
-    _rest = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) return;
-      if (_restLeft <= 0) {
-        timer.cancel();
-        return;
-      }
-      setState(() => _restLeft -= 1);
-    });
+    final id = session?.currentId;
+    final sets = id == null ? null : session!.byExerciseId[id]?.sets;
+    if (sets == null) return;
+    for (var i = 0; i < sets.length; i++) {
+      final set = sets[i];
+      final reps = _reps[i];
+      if (reps != null && reps.text != set.reps) reps.text = set.reps;
+      final kg = _kg[i];
+      if (kg == null) continue;
+      final next = set.weightKg == null
+          ? ''
+          : set.weightKg! % 1 == 0
+              ? set.weightKg!.toInt().toString()
+              : '${set.weightKg}';
+      if (kg.text != next) kg.text = next;
+    }
   }
 
   Future<void> _skip() async {
@@ -818,11 +787,11 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
       if (!mounted) return;
       await offerDontShowAfterSkip(ref, context, skippedId);
       if (!mounted) return;
-      context.pushReplacement(
-        finished
-            ? '/app/workout-summary'
-            : _nextAfterLog(ref.read(workoutSessionProvider)),
-      );
+      if (finished) {
+        context.pushReplacement('/app/workout-summary');
+      } else {
+        returnToWorkoutList(context);
+      }
     } on ApiFailure catch (e) {
       if (!mounted) return;
       if (e.code == 'HALF_SKIP_WARNING' ||
@@ -837,11 +806,11 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
         if (!mounted) return;
         await offerDontShowAfterSkip(ref, context, skippedId);
         if (!mounted) return;
-        context.pushReplacement(
-          finished
-              ? '/app/workout-summary'
-              : _nextAfterLog(ref.read(workoutSessionProvider)),
-        );
+        if (finished) {
+          context.pushReplacement('/app/workout-summary');
+        } else {
+          returnToWorkoutList(context);
+        }
         return;
       }
       showPocketNotice(context, e.message, error: true);
@@ -954,7 +923,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => openWorkoutPaused(context, ref),
+                    onPressed: () => returnToWorkoutList(context),
                     icon: const Icon(Icons.chevron_left, color: AppColors.navy, size: 28),
                   ),
                   Expanded(
@@ -979,7 +948,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                     button: true,
                     label: 'Pause',
                     child: InkWell(
-                      onTap: () => openWorkoutPaused(context, ref),
+                      onTap: () => returnToWorkoutList(context),
                       customBorder: const CircleBorder(),
                       child: Container(
                         width: 36,
@@ -1206,23 +1175,6 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                     'At least 1 set, no upper limit. Extra sets use your spare 10% time; fewer sets still count as done.',
                     style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
                   ),
-                  const SizedBox(height: 10),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    decoration: BoxDecoration(
-                      color: AppColors.canvasGrey,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      'Rest ${formatClock(_restLeft)}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: AppColors.navy,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
                 ],
               ),
             ),
@@ -1257,15 +1209,11 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                       if (_completing) return;
                       setState(() => _completing = true);
                       try {
-                      final finished = await ref
+                      await ref
                           .read(workoutSessionProvider.notifier)
                           .completeCurrentExercise();
                       if (!context.mounted) return;
-                      context.pushReplacement(
-                        finished
-                            ? '/app/workout-summary'
-                            : _nextAfterLog(ref.read(workoutSessionProvider)),
-                      );
+                      await leaveFinishedExercise(context, ref);
                       } finally {
                         if (mounted) setState(() => _completing = false);
                       }
@@ -1316,8 +1264,10 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               textAlign: TextAlign.center,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(hintText: ''),
-              onChanged: (v) =>
-                  ref.read(workoutSessionProvider.notifier).updateSetReps(i, v),
+              onChanged: (v) {
+                ref.read(workoutSessionProvider.notifier).updateSetReps(i, v);
+                _syncCopiedSets();
+              },
             ),
           ),
           const SizedBox(width: 8),
@@ -1327,9 +1277,12 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               textAlign: TextAlign.center,
               keyboardType: TextInputType.number,
               decoration: const InputDecoration(hintText: ''),
-              onChanged: (v) => ref
-                  .read(workoutSessionProvider.notifier)
-                  .updateSetWeight(i, double.tryParse(v)),
+              onChanged: (v) {
+                ref
+                    .read(workoutSessionProvider.notifier)
+                    .updateSetWeight(i, double.tryParse(v));
+                _syncCopiedSets();
+              },
             ),
           ),
           const SizedBox(width: 8),
@@ -1339,8 +1292,15 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                 : () async {
                     setState(() => _completing = true);
                     try {
-                      await ref.read(workoutSessionProvider.notifier).completeSet(i);
-                      if (mounted) _startRest();
+                      final kind = await ref
+                          .read(workoutSessionProvider.notifier)
+                          .completeSet(i);
+                      if (!mounted) return;
+                      if (kind == RestKind.setRest) {
+                        await showSetRestPopup(context, ref);
+                      } else if (kind == RestKind.exerciseRest) {
+                        await leaveFinishedExercise(context, ref);
+                      }
                     } finally {
                       if (mounted) setState(() => _completing = false);
                     }
@@ -1506,11 +1466,11 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
       if (!mounted) return;
       await offerDontShowAfterSkip(ref, context, skippedId);
       if (!mounted) return;
-      context.pushReplacement(
-        finished
-            ? '/app/workout-summary'
-            : _nextAfterLog(ref.read(workoutSessionProvider)),
-      );
+      if (finished) {
+        context.pushReplacement('/app/workout-summary');
+      } else {
+        returnToWorkoutList(context);
+      }
     } on ApiFailure catch (e) {
       if (!mounted) return;
       if (e.code == 'HALF_SKIP_WARNING' ||
@@ -1525,11 +1485,11 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
         if (!mounted) return;
         await offerDontShowAfterSkip(ref, context, skippedId);
         if (!mounted) return;
-        context.pushReplacement(
-          finished
-              ? '/app/workout-summary'
-              : _nextAfterLog(ref.read(workoutSessionProvider)),
-        );
+        if (finished) {
+          context.pushReplacement('/app/workout-summary');
+        } else {
+          returnToWorkoutList(context);
+        }
         return;
       }
       showPocketNotice(context, e.message, error: true);
@@ -1565,7 +1525,7 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => openWorkoutPaused(context, ref),
+                    onPressed: () => returnToWorkoutList(context),
                     icon: const Icon(Icons.chevron_left, color: AppColors.navy, size: 28),
                   ),
                   Expanded(
@@ -1593,7 +1553,7 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                     button: true,
                     label: 'Pause',
                     child: InkWell(
-                      onTap: () => openWorkoutPaused(context, ref),
+                      onTap: () => returnToWorkoutList(context),
                       customBorder: const CircleBorder(),
                       child: Container(
                         width: 36,
@@ -1894,10 +1854,17 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                       setState(() => _completing = true);
                       try {
                       if (!_started) _start(target);
+                      RestKind? kind;
                       if (sets.isNotEmpty) {
-                        await ref.read(workoutSessionProvider.notifier).completeSet(_setIndex);
+                        kind = await ref
+                            .read(workoutSessionProvider.notifier)
+                            .completeSet(_setIndex);
                       }
                       if (_setIndex + 1 < holds.length) {
+                        if (kind == RestKind.setRest && context.mounted) {
+                          await showSetRestPopup(context, ref);
+                        }
+                        if (!mounted) return;
                         setState(() {
                           _setIndex += 1;
                           _started = false;
@@ -1906,15 +1873,11 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                         _start(holds[_setIndex]);
                         return;
                       }
-                      final finished = await ref
+                      await ref
                           .read(workoutSessionProvider.notifier)
                           .completeCurrentExercise();
                       if (context.mounted) {
-                        context.pushReplacement(
-                          finished
-                              ? '/app/workout-summary'
-                              : _nextAfterLog(ref.read(workoutSessionProvider)),
-                        );
+                        await leaveFinishedExercise(context, ref);
                       }
                       } finally {
                         if (mounted) setState(() => _completing = false);
@@ -2113,7 +2076,7 @@ class _WorkoutPausedScreenState extends ConsumerState<WorkoutPausedScreen> {
               const Spacer(),
               PocketPrimaryButton(
                 label: 'Resume',
-                onPressed: () => context.pop(),
+                onPressed: () => context.go('/app/workout'),
               ),
               const SizedBox(height: 8),
               PocketGhostButton(
@@ -2230,7 +2193,7 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
                   Expanded(
                     child: PocketNavHeader(
                       title: 'Cardio',
-                      onBack: () => openWorkoutPaused(context, ref),
+                      onBack: () => returnToWorkoutList(context),
                     ),
                   ),
                   Container(
@@ -2249,12 +2212,15 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
               Builder(
                 builder: (context) {
                   final session = ref.watch(workoutSessionProvider).session;
-                  Map<String, dynamic>? cardio;
-                  for (final id in session?.exerciseIds ?? const <String>[]) {
-                    final ex = session?.exercisesById[id];
-                    if (_isCardio(ex)) {
-                      cardio = ex;
-                      break;
+                  Map<String, dynamic>? cardio = session?.currentExercise;
+                  if (!_isCardio(cardio)) {
+                    cardio = null;
+                    for (final id in session?.exerciseIds ?? const <String>[]) {
+                      final ex = session?.exercisesById[id];
+                      if (_isCardio(ex)) {
+                        cardio = ex;
+                        break;
+                      }
                     }
                   }
                   final view = ExerciseView.fromMap(cardio ?? const {'name': 'Cardio'});
@@ -2413,7 +2379,32 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
                       'source': 'flutter_pocket',
                     });
                   } catch (_) {}
-                  if (context.mounted) context.push('/app/workout-pro');
+                  await ref
+                      .read(workoutSessionProvider.notifier)
+                      .completeCurrentExercise();
+                  if (context.mounted) {
+                    await leaveFinishedExercise(context, ref);
+                  }
+                },
+              ),
+              const SizedBox(height: 8),
+              PocketGhostButton(
+                label: 'Skip',
+                onPressed: () async {
+                  try {
+                    final finished = await ref
+                        .read(workoutSessionProvider.notifier)
+                        .skipCurrent(confirmHalf: true);
+                    if (!context.mounted) return;
+                    if (finished) {
+                      context.pushReplacement('/app/workout-summary');
+                    } else {
+                      returnToWorkoutList(context);
+                    }
+                  } on ApiFailure catch (e) {
+                    if (!context.mounted) return;
+                    showPocketNotice(context, e.message, error: true);
+                  }
                 },
               ),
             ],
@@ -2440,7 +2431,56 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _syncIndexFromSession();
+    });
     _run();
+  }
+
+  void _syncIndexFromSession() {
+    final session = ref.read(workoutSessionProvider).session;
+    if (session == null) return;
+    var seen = 0;
+    for (final id in session.exerciseIds) {
+      if (!_isPro(session.exercisesById[id])) continue;
+      seen += 1;
+      if (id == session.currentId) {
+        setState(() => _index = seen);
+        return;
+      }
+    }
+  }
+
+  String? _currentProId() {
+    final session = ref.read(workoutSessionProvider).session;
+    if (session == null) return null;
+    var seen = 0;
+    for (final id in session.exerciseIds) {
+      if (!_isPro(session.exercisesById[id])) continue;
+      seen += 1;
+      if (seen == _index) return id;
+    }
+    return session.currentId;
+  }
+
+  Future<void> _focusProId(String id) async {
+    final session = ref.read(workoutSessionProvider).session;
+    if (session == null) return;
+    final idx = session.exerciseIds.indexOf(id);
+    if (idx >= 0) {
+      ref.read(workoutSessionProvider.notifier).focusExercise(idx);
+    }
+  }
+
+  String? _nextPendingProId() {
+    final session = ref.read(workoutSessionProvider).session;
+    if (session == null) return null;
+    for (final id in session.exerciseIds) {
+      if (!_isPro(session.exercisesById[id])) continue;
+      if (session.outcomes[id] == ExerciseOutcome.pending) return id;
+    }
+    return null;
   }
 
   @override
@@ -2495,7 +2535,10 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              PocketNavHeader(title: 'Pro Workout', onBack: () => context.pop()),
+              PocketNavHeader(
+                title: 'Pro Workout',
+                onBack: () => returnToWorkoutList(context),
+              ),
               Align(
                 alignment: Alignment.centerRight,
                 child: Container(
@@ -2633,18 +2676,61 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
               const Spacer(),
               PocketPrimaryButton(
                 label: 'Next stretch',
-                onPressed: () {
-                  final total = _proCount(ref.read(workoutSessionProvider).session);
-                  if (_index < total) {
+                onPressed: () async {
+                  final currentId = _currentProId();
+                  if (currentId != null) await _focusProId(currentId);
+                  await ref
+                      .read(workoutSessionProvider.notifier)
+                      .completeCurrentExercise();
+                  if (!context.mounted) return;
+                  final nextId = _nextPendingProId();
+                  if (nextId != null) {
+                    await _focusProId(nextId);
+                    if (!context.mounted) return;
                     setState(() {
                       _index += 1;
                       _phase = 'Left';
                       _left = 30;
                     });
+                    _syncIndexFromSession();
                     _run();
                     return;
                   }
-                  context.push('/app/workout-summary');
+                  await leaveFinishedExercise(context, ref);
+                },
+              ),
+              const SizedBox(height: 8),
+              PocketGhostButton(
+                label: 'Skip',
+                onPressed: () async {
+                  final currentId = _currentProId();
+                  if (currentId != null) await _focusProId(currentId);
+                  try {
+                    final finished = await ref
+                        .read(workoutSessionProvider.notifier)
+                        .skipCurrent(confirmHalf: true);
+                    if (!context.mounted) return;
+                    if (finished) {
+                      context.pushReplacement('/app/workout-summary');
+                      return;
+                    }
+                    final nextId = _nextPendingProId();
+                    if (nextId != null) {
+                      await _focusProId(nextId);
+                      if (!context.mounted) return;
+                      setState(() {
+                        _phase = 'Left';
+                        _left = 30;
+                      });
+                      _syncIndexFromSession();
+                      _run();
+                      return;
+                    }
+                    returnToWorkoutList(context);
+                  } on ApiFailure catch (e) {
+                    if (!context.mounted) return;
+                    showPocketNotice(context, e.message, error: true);
+                  }
                 },
               ),
             ],
@@ -3021,7 +3107,7 @@ class WorkoutWelcomeBackScreen extends ConsumerWidget {
                     .startReturnWorkout(continuePlan: false);
                 if (!context.mounted) return;
                 if (started != null) {
-                  context.pushReplacement('/app/workout-log');
+                  context.go('/app/workout');
                   return;
                 }
               } catch (_) {}
@@ -3039,7 +3125,7 @@ class WorkoutWelcomeBackScreen extends ConsumerWidget {
                     .startReturnWorkout(continuePlan: true);
                 if (!context.mounted) return;
                 if (started != null) {
-                  context.pushReplacement('/app/workout-log');
+                  context.go('/app/workout');
                   return;
                 }
               } catch (_) {}

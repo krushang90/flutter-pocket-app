@@ -43,7 +43,7 @@ Future<void> _runMemberStartWorkoutInner({
   if (!context.mounted) return;
   final existing = ref.read(workoutSessionProvider).session;
   if (existing != null) {
-    context.push('/app/workout-log');
+    context.go('/app/workout');
     return;
   }
 
@@ -280,7 +280,7 @@ Future<void> _runMemberStartWorkoutInner({
     return;
   }
   if (!context.mounted) return;
-  context.push('/app/workout-log');
+  context.go('/app/workout');
 }
 
 Future<void> _stampMedicalReminder(WidgetRef ref) async {

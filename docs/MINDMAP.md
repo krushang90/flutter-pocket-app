@@ -23,6 +23,7 @@ mindmap
         list
         active
         timers
+        rest
         swap
         detail
         myPlan

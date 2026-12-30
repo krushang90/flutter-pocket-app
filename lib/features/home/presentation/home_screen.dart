@@ -3,6 +3,8 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/notifications/phone_notifications.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/storage/pocket_ui_store.dart';
@@ -104,6 +106,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _maybeShowSheets() async {
     if (_sheetsChecked || !mounted) return;
     _sheetsChecked = true;
+    try {
+      await ref.read(workoutSessionProvider.notifier).bootstrap();
+    } on ApiFailure catch (e) {
+      if (!mounted) return;
+      showPocketNotice(
+        context,
+        memberFacingError(e, 'Could not load today\'s workout. Try again.'),
+        error: true,
+      );
+    } catch (_) {}
+    if (!mounted) return;
     final session = ref.read(workoutSessionProvider).session;
     if (session != null) {
       final resume = await showCanvasSheet<bool>(

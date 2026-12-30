@@ -26,6 +26,7 @@ import '../features/settings/presentation/settings_screen.dart';
 import '../features/plan_setup/presentation/partner_gym_screen.dart';
 import '../features/workout/presentation/plan_ended_screen.dart';
 import '../features/workout/presentation/workout_flow_screens.dart';
+import '../features/workout/presentation/workout_nav.dart';
 import '../features/workout/presentation/workout_screen.dart';
 import 'module_registry.dart';
 import 'shell_scaffold.dart';
@@ -195,6 +196,10 @@ GoRouter createAppRouter(Ref ref) {
       GoRoute(
         path: '/app/workout-log',
         builder: (context, state) => const WorkoutLogScreen(),
+      ),
+      GoRoute(
+        path: '/app/workout-rest',
+        builder: (context, state) => const WorkoutRestScreen(),
       ),
       GoRoute(
         path: '/app/workout-hold',

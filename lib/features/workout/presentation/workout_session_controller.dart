@@ -33,6 +33,7 @@ class WorkoutSessionUi {
 
   WorkoutSessionUi copyWith({
     ActiveSession? session,
+    bool clearSession = false,
     RestUi? rest,
     bool clearRest = false,
     int? setRestSec,
@@ -42,7 +43,7 @@ class WorkoutSessionUi {
     bool clearSwap = false,
   }) {
     return WorkoutSessionUi(
-      session: session ?? this.session,
+      session: clearSession ? null : (session ?? this.session),
       rest: clearRest ? null : (rest ?? this.rest),
       setRestSec: setRestSec ?? this.setRestSec,
       exerciseRestSec: exerciseRestSec ?? this.exerciseRestSec,
@@ -85,9 +86,8 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   Future<void> bootstrap() async {
     await _applyRestPrefs();
     final existing = await _store.load();
-    if (existing == null) return;
     final today = _today();
-    if (existing.date != today) {
+    if (existing != null && existing.date != today) {
       await _store.clear();
       try {
         final ui = ref.read(pocketUiProvider);
@@ -95,9 +95,52 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
               ui.copyWith(unfinishedRecent: ui.unfinishedRecent + 1),
             );
       } catch (_) {}
-      return;
     }
-    state = state.copyWith(session: existing);
+    final local = existing != null && existing.date == today ? existing : null;
+    if (await _isLiveApiSession()) {
+      try {
+        final raw =
+            await ref.read(pocketMemberRepositoryProvider).fetchTodaySession();
+        final nest = _sessionFromNestPayload(raw);
+        if (nest != null) {
+          _restoreCurrentIndex(nest, local);
+          await _persist(nest);
+          state = state.copyWith(session: nest);
+          return;
+        }
+        final sessionRaw = raw['session'];
+        final status = sessionRaw is Map
+            ? '${sessionRaw['status'] ?? ''}'.toLowerCase()
+            : '';
+        if (status == 'completed' || status == 'closed') {
+          await _store.clear();
+          state = state.copyWith(clearSession: true, clearRest: true);
+          return;
+        }
+      } on ApiFailure {
+        rethrow;
+      } catch (_) {}
+    }
+    if (local == null) return;
+    state = state.copyWith(session: local);
+  }
+
+  void _restoreCurrentIndex(ActiveSession nest, ActiveSession? local) {
+    if (local != null &&
+        local.remoteSessionId != null &&
+        local.remoteSessionId == nest.remoteSessionId &&
+        local.currentIndex >= 0 &&
+        local.currentIndex < nest.exerciseIds.length) {
+      final id = nest.exerciseIds[local.currentIndex];
+      if (nest.outcomes[id] == ExerciseOutcome.pending) {
+        nest.currentIndex = local.currentIndex;
+        return;
+      }
+    }
+    final pending = nest.exerciseIds.indexWhere(
+      (id) => nest.outcomes[id] == ExerciseOutcome.pending,
+    );
+    if (pending >= 0) nest.currentIndex = pending;
   }
 
   Future<ActiveSession> startWorkout(
@@ -127,6 +170,24 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     if (existing != null &&
         existing.date == _today() &&
         existing.exerciseIds.isNotEmpty) {
+      if (await _isLiveApiSession()) {
+        try {
+          final today =
+              await ref.read(pocketMemberRepositoryProvider).fetchTodaySession();
+          final nest = _sessionFromNestPayload(
+            today,
+            localExercises: visible,
+          );
+          if (nest != null) {
+            _restoreCurrentIndex(nest, existing);
+            await _persist(nest);
+            state = state.copyWith(session: nest, clearRest: true);
+            return nest;
+          }
+        } on ApiFailure {
+          rethrow;
+        } catch (_) {}
+      }
       state = state.copyWith(session: existing, clearRest: true);
       return existing;
     }
@@ -195,25 +256,33 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       final id = exerciseStableId(ex, i);
       ids.add(id);
       byId[id] = ex;
-      outcomes[id] = ExerciseOutcome.pending;
+      outcomes[id] = parseExerciseOutcome(ex['outcome']);
       final setCount = _positiveInt(
         ex['sets'] ?? ex['plan_sets'] ?? ex['logged_sets'],
         fallback: 3,
       );
       final reps =
           '${ex['reps'] ?? ex['repetitions'] ?? ex['plan_reps_max'] ?? ''}';
-      byExercise[id] = ExerciseSessionState(
+      final weight = starterWeightKg(ex);
+      final exerciseState = ExerciseSessionState(
         sets: [
           for (var s = 0; s < setCount; s++)
             SetLog(
               reps: reps,
-              weightKg: null,
+              weightKg: weight,
               status: SetStatus.pending,
             ),
         ],
         targetReps: reps,
         originalSetCount: setCount,
       );
+      applySetLogs(exerciseState, ex['set_logs']);
+      if (outcomes[id] == ExerciseOutcome.completed) {
+        for (final set in exerciseState.sets) {
+          set.status = SetStatus.done;
+        }
+      }
+      byExercise[id] = exerciseState;
     }
 
     return ActiveSession(
@@ -277,6 +346,8 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     final sessionMap = Map<String, dynamic>.from(sessionRaw);
     final remoteId = '${sessionMap['id'] ?? ''}'.trim();
     if (remoteId.isEmpty) return null;
+    final status = '${sessionMap['status'] ?? 'in_progress'}'.toLowerCase();
+    if (status != 'in_progress') return null;
 
     final exercisesRaw = raw['exercises'];
     final list = <Map<String, dynamic>>[];
@@ -370,8 +441,14 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     RestKind? kind;
     if (allDone) {
       session.outcomes[id] = ExerciseOutcome.completed;
-      kind = RestKind.exerciseRest;
-      _startRest(kind, state.exerciseRestSec);
+      final after = restAfterSecondsForExercise(
+        session.exercisesById[id],
+        userRestSec: state.exerciseRestSec,
+      );
+      if (after > 0) {
+        kind = RestKind.exerciseRest;
+        _startRest(kind, after);
+      }
     } else {
       kind = RestKind.setRest;
       final exercise = session.exercisesById[id];
@@ -580,13 +657,29 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       set.status = SetStatus.done;
     }
     session.outcomes[id] = ExerciseOutcome.completed;
-    if (session.currentIndex < session.exerciseIds.length - 1) {
-      session.currentIndex += 1;
-    }
+    final after = restAfterSecondsForExercise(
+      session.exercisesById[id],
+      userRestSec: state.exerciseRestSec,
+    );
     await _persist(session);
-    state = state.copyWith(session: session, clearRest: true);
+    if (after > 0) {
+      _startRest(RestKind.exerciseRest, after);
+      state = state.copyWith(session: session);
+    } else {
+      state = state.copyWith(session: session, clearRest: true);
+    }
     await _syncNestLog(session, id, outcome: 'done');
     return session.outcomes.values.every((o) => o != ExerciseOutcome.pending);
+  }
+
+  int restAfterForCurrent() {
+    final session = state.session;
+    final id = session?.currentId;
+    if (session == null || id == null) return 0;
+    return restAfterSecondsForExercise(
+      session.exercisesById[id],
+      userRestSec: state.exerciseRestSec,
+    );
   }
 
   /// Skip current exercise. Pass [confirmHalf] after Rule 15 half-skip confirm.
@@ -608,9 +701,6 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     }
     lastSkipOfferSwap = skipRes['offer_swap'] == true;
     session.outcomes[id] = ExerciseOutcome.skipped;
-    if (session.currentIndex < session.exerciseIds.length - 1) {
-      session.currentIndex += 1;
-    }
     await _persist(session);
     state = state.copyWith(session: session, clearRest: true);
     return session.outcomes.values.every((o) => o != ExerciseOutcome.pending);
@@ -855,6 +945,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     final sets = session.byExerciseId[id]?.sets;
     if (sets == null || setIndex < 0 || setIndex >= sets.length) return;
     sets[setIndex].reps = reps;
+    copyRemainingUnfinishedSets(sets, setIndex, reps: reps);
     state = state.copyWith(session: session);
     _persistDebounced(session);
   }
@@ -866,6 +957,12 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     final sets = session.byExerciseId[id]?.sets;
     if (sets == null || setIndex < 0 || setIndex >= sets.length) return;
     sets[setIndex].weightKg = weightKg;
+    copyRemainingUnfinishedSets(
+      sets,
+      setIndex,
+      weightKg: weightKg,
+      copyWeight: true,
+    );
     state = state.copyWith(session: session);
     _persistDebounced(session);
   }
@@ -963,14 +1060,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   }
 
   void _advanceAfterExerciseRest() {
-    final session = state.session;
-    if (session == null) return;
-    if (session.currentIndex >= session.exerciseIds.length - 1) {
-      return;
-    }
-    session.currentIndex += 1;
-    _persist(session);
-    state = state.copyWith(session: session);
+    // List-first flow: stay on the finished exercise until the member picks another.
   }
 
   void _persistDebounced(ActiveSession session) {

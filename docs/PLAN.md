@@ -23,15 +23,16 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | H06 | `/app/notifications` | `GET /notifications`, `POST /notifications/:id/read` | `member_notifications` kept 30 days | unread bold; Renew / View offer → Membership or Plan Setup |
 | H07 | Home banner | OS notification permission | — | shown only when phone blocks notifications; **Turn on** asks permission, then `Settings → Apps → Pocket → Notifications`; dismiss hides 7 days |
 | T09–T12 | `/app/help`, `/app/help-answer`, `/app/my-voice` | `GET /catalog/help`, `/catalog/voice-topics`, `POST /members/me/voice` | `help_*`, `my_voice_*` | latest Q&A `_3` |
-| W01 | `/app/workout` | today payload | rest disables Start unless Rule 9 shift | week strip opens day detail; Day chip; numbered rows tap to How to; helper `Tap an exercise to see how to do it.`; stretch seconds in subtitle; finished banner; skipped/done labels; finished rows tap to How to; next-day Plan Setup note |
+| W01 | `/app/workout` | today payload + `POST /sessions/start` | rest disables Start unless Rule 9 shift | Start/resume lands here. Before start, rows tap to How to. During a session, Remaining rows open log/hold/cardio/Pro in any order. Cards show Done / Skipped / Remaining / Not done and a favourite heart except cardio. **Exit workout** or system back asks Pause or End. Finished rows tap to How to. |
 | W02 | `/app/workout-medical` | `GET /members/me/injuries\|medical` | member ticks | **I'm ready** / **Update my health info** |
-| W03 | `/app/workout-log` | session log | `video_url` + `image_url` + how-to fields | Muscles worked list; photo row; last time + Rule 19 suggestion; Also works |
-| W03b | `/app/workout-hold` | hold seconds | figure/video | How to › |
+| W03 | `/app/workout-log` | session log | `video_url` + `image_url` + how-to fields | Back returns to the list. 60 s set-rest popup. Weighted sets prefill 5 kg or `default_weight_kg`. Editing reps/weight copies to remaining unfinished sets. |
+| W03b | `/app/workout-hold` | hold seconds | figure/video | Back returns to the list. 60 s set-rest popup. How to › |
+| W03c | `/app/workout-rest` | `rest_after_sec` | — | 90 s between exercises; Skip rest; skip the screen when `rest_after_sec` is 0; then return to the list |
 | W04 | `/app/workout-swap` | `GET .../swap-options`, `POST .../swap` | candidate thumbs from Nest `image_url` | Rule 14; algorithm pick first; refuse if not on list |
 | W05 | `/app/workout-skip` | skip + redo | — | Rule 15 confirm, then half-skip + helper; Redo while session open |
-| W06 | `/app/workout-paused` | pause | — | Rule 16 |
-| W07 | `/app/workout-cardio` | session cardio row | cardio thumb/video | How to ›; Beginner tip; change machine before log |
-| W08 | `/app/workout-pro` | session pro rows | stretch media | How to › |
+| W06 | `/app/workout-paused` | pause | — | Rule 16. Resume returns to the list with the same exercise and unfinished sets. |
+| W07 | `/app/workout-cardio` | session cardio row | cardio thumb/video | Back returns to the list. Skip and Log cardio update the session row. How to ›; Beginner tip; change machine before log |
+| W08 | `/app/workout-pro` | session pro rows | stretch media | Back returns to the list. Skip and complete update that stretch row. How to › |
 | W09 | `/app/workout-summary` | complete | live kcal/muscle | — |
 | W10 | `/app/workout-weight` | runtime counters | — | — |
 | W11 | `/app/workout-welcome` | `welcome_back` on today | — | return / continue starts the real return flow |
@@ -112,6 +113,21 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-30) — Plan save errors
+- [ ] Debug signup `Plan was not saved` and Plan Setup `Failed to load plan days: statement timeout` with runtime logs. No speculative fix until logs confirm the failing endpoint.
+- [x] Logs confirmed `POST /plans/generate` 503 `Failed to load plan days: canceling statement due to statement timeout`. Live DB has 291750 `workout_plan_exercises` rows and no `day_id` index, so plan-day loads seq-scan. Added `day_id` indexes on the live database. Nest `GET /plans/active` now loads days, muscles, and exercises separately. Vercel production deploy was blocked because the commit author is not matched to the Vercel account. Live beige `POST /plans/generate` returned 201 after the indexes.
+- Out of this round: Flutter workout flow, Partner gym, Superadmin, FCM.
+
+## This run (2026-12-30) — APK 0.1.21
+- [x] Bumped to `0.1.21+22`. Built `dist/pocket-member-beige-0.1.21.apk` (fat, emulator) and `dist/pocket-member-beige-0.1.21-arm64.apk` (phone). Installed and launched `0.1.21` on `emulator-5554`. Phone was not in `adb devices`, so the arm64 APK was not installed on mobile.
+- Out of this round: Pocketgym-app, beige deploy, Partner gym, Superadmin, FCM.
+
+## This run (2026-12-30) — Workout flow fixes
+- [x] Living map: W01 Start/resume lands on the list. Remaining rows open log/hold/cardio/Pro in any order. Back returns to the list. Exit or system back asks Pause or End. W03/W03b use a 60 s set-rest popup. After an exercise, `/app/workout-rest` is 90 s unless `rest_after_sec` is 0. List cards show Done / Skipped / Remaining / Not done and a favourite heart except cardio. Weighted sets prefill `default_weight_kg` or 5 kg. Cardio and Pro Skip/log update the session row.
+- [x] Parse Nest `outcome`, `rest_set_sec`, `rest_after_sec`, `default_weight_kg`, and `set_logs`. Hydrate start, resume, and restart from `GET /sessions/today`.
+- [x] `flutter analyze --no-pub`: 7 infos, 0 errors. `flutter test --no-pub`: 41 passed. Emulator `emulator-5554` launched the debug build. Today’s session was already finished, so Start was hidden and checks 1–8 and 10–11 could not be walked live. Finished list showed Not done, hearts on strength/stretch rows, and no heart on Bicycle Machine. Day focus Back + Triceps + Forearms; stretch names Cat Cow Pose, Against Wall Chest Stretch, Chest Muscles Stretch, Chest & Back Muscles Stretch.
+- Out of this round: Pocketgym-app, new endpoints, client stretch picking, Partner gym, Superadmin, FCM.
 
 ## This run (2026-12-29) — Plan Setup save-revert
 - [x] Living map: P07 generate reads fresh profile and equipment. P01 derives saved place from the latest profile and asks once before writing. P09 keep-plan save confirms. T02 saves `address_line`.

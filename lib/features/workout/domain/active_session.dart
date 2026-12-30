@@ -1,4 +1,84 @@
-enum ExerciseOutcome { pending, completed, skipped }
+enum ExerciseOutcome { pending, completed, skipped, notDoneClosed }
+
+ExerciseOutcome parseExerciseOutcome(dynamic raw) {
+  final value = '${raw ?? ''}'.trim().toLowerCase();
+  switch (value) {
+    case 'done':
+    case 'completed':
+      return ExerciseOutcome.completed;
+    case 'skipped':
+      return ExerciseOutcome.skipped;
+    case 'not_done_closed':
+    case 'notdoneclosed':
+      return ExerciseOutcome.notDoneClosed;
+    default:
+      return ExerciseOutcome.pending;
+  }
+}
+
+String exerciseOutcomeLabel(ExerciseOutcome outcome) {
+  switch (outcome) {
+    case ExerciseOutcome.completed:
+      return 'Done';
+    case ExerciseOutcome.skipped:
+      return 'Skipped';
+    case ExerciseOutcome.notDoneClosed:
+      return 'Not done';
+    case ExerciseOutcome.pending:
+      return 'Remaining';
+  }
+}
+
+/// Weighted sets use Nest `default_weight_kg`. Explicit null stays empty.
+/// Missing field falls back to 5 kg.
+double? starterWeightKg(Map<String, dynamic> exercise) {
+  if (exercise.containsKey('default_weight_kg')) {
+    final raw = exercise['default_weight_kg'];
+    if (raw == null) return null;
+    final text = '$raw'.trim();
+    if (text.isEmpty || text == 'null') return null;
+    if (raw is num) return raw.toDouble();
+    return double.tryParse(text);
+  }
+  return 5;
+}
+
+void applySetLogs(ExerciseSessionState state, dynamic logs) {
+  if (logs is! List) return;
+  for (final row in logs.whereType<Map>()) {
+    final map = Map<String, dynamic>.from(row);
+    final setNo = map['set_no'] is num
+        ? (map['set_no'] as num).toInt()
+        : int.tryParse('${map['set_no'] ?? ''}');
+    if (setNo == null || setNo < 1 || setNo > state.sets.length) continue;
+    final set = state.sets[setNo - 1];
+    if (map['reps'] != null && '${map['reps']}'.trim().isNotEmpty) {
+      set.reps = '${map['reps']}';
+    }
+    final weight = map['weight_kg'] ?? map['weightKg'];
+    if (weight is num) {
+      set.weightKg = weight.toDouble();
+    } else if (weight != null && '$weight'.trim().isNotEmpty) {
+      set.weightKg = double.tryParse('$weight') ?? set.weightKg;
+    }
+    set.status = SetStatus.done;
+  }
+}
+
+void copyRemainingUnfinishedSets(
+  List<SetLog> sets,
+  int fromIndex, {
+  String? reps,
+  double? weightKg,
+  bool copyWeight = false,
+}) {
+  if (fromIndex < 0 || fromIndex >= sets.length) return;
+  for (var i = fromIndex + 1; i < sets.length; i++) {
+    if (sets[i].status == SetStatus.done) continue;
+    if (reps != null) sets[i].reps = reps;
+    if (copyWeight) sets[i].weightKg = weightKg;
+  }
+}
 
 enum SetStatus { pending, done }
 
@@ -136,10 +216,7 @@ class ActiveSession {
     final outcomes = <String, ExerciseOutcome>{};
     if (outRaw is Map) {
       for (final e in outRaw.entries) {
-        outcomes['${e.key}'] = ExerciseOutcome.values.firstWhere(
-          (o) => o.name == '${e.value}',
-          orElse: () => ExerciseOutcome.pending,
-        );
+        outcomes['${e.key}'] = parseExerciseOutcome(e.value);
       }
     }
     final byRaw = json['byExerciseId'];

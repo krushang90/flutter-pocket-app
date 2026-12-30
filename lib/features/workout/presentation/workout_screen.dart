@@ -2,16 +2,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/network/api_client.dart';
+import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/network/member_api.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/async_body.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../../core/widgets/pocket_notice.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
+import '../domain/active_session.dart';
 import '../domain/exercise_view.dart';
 import 'exercise_thumb.dart';
+import 'favourite_actions.dart';
 import 'start_workout_flow.dart';
+import 'workout_nav.dart';
 import 'workout_session_controller.dart';
 
 class WorkoutScreen extends ConsumerStatefulWidget {
@@ -29,7 +35,16 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      ref.read(workoutSessionProvider.notifier).bootstrap();
+      try {
+        await ref.read(workoutSessionProvider.notifier).bootstrap();
+      } on ApiFailure catch (e) {
+        if (!mounted) return;
+        showPocketNotice(
+          context,
+          memberFacingError(e, 'Could not load today\'s workout. Try again.'),
+          error: true,
+        );
+      } catch (_) {}
       try {
         await ref.read(memberDashboardProvider.notifier).refreshIfStale();
       } catch (_) {}
@@ -119,6 +134,8 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
     final finishedToday = session != null &&
         sessionStatus == 'completed' &&
         dashboard?.canStartWorkout != true;
+    final active = ref.watch(workoutSessionProvider).session;
+    final inSession = active != null && !finishedToday;
     final doneCount = visible
         .where((raw) => '${raw['outcome'] ?? ''}'.toLowerCase() == 'done')
         .length;
@@ -171,7 +188,13 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                   )
                 : 'Your plan has no exercises for this day. Open Plan Setup to regenerate.';
 
-    return Scaffold(
+    return PopScope(
+      canPop: !inSession,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop || !inSession) return;
+        showWorkoutExitSheet(context, ref);
+      },
+      child: Scaffold(
       backgroundColor: AppColors.bg,
       body: SafeArea(
         child: AsyncBody(
@@ -297,6 +320,11 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                     label: 'Generate plan',
                     onPressed: () => context.go('/app/plan-setup'),
                   )
+                else if (inSession)
+                  PocketPrimaryButton(
+                    label: 'Exit workout',
+                    onPressed: () => showWorkoutExitSheet(context, ref),
+                  )
                 else
                   PocketPrimaryButton(
                     label: 'Start workout',
@@ -305,9 +333,11 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                   ),
                 if (!empty) ...[
                   const SizedBox(height: 8),
-                  const Text(
-                    'Tap an exercise to see how to do it.',
-                    style: TextStyle(color: AppColors.muted, height: 1.35),
+                  Text(
+                    inSession
+                        ? 'Tap a remaining exercise to log it.'
+                        : 'Tap an exercise to see how to do it.',
+                    style: const TextStyle(color: AppColors.muted, height: 1.35),
                   ),
                 ],
               ],
@@ -340,6 +370,8 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                     ],
                   ),
                 )
+              else if (inSession)
+                _SessionExerciseList(session: active)
               else
                 ..._exerciseGroups(context, groups),
               if (finishedToday) ...[
@@ -373,6 +405,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 }
@@ -447,6 +480,7 @@ List<Widget> _exerciseGroups(
                               ),
                             ),
                           ),
+                          FavouriteHeart(exercise: raw),
                           const SizedBox(width: 8),
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 88),
@@ -579,6 +613,91 @@ class _WeekStrip extends StatelessWidget {
   }
 }
 
+class _SessionExerciseList extends ConsumerWidget {
+  const _SessionExerciseList({required this.session});
+
+  final ActiveSession session;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Column(
+        children: [
+          for (var i = 0; i < session.exerciseIds.length; i++) ...[
+            if (i > 0) const Divider(height: 1, color: AppColors.border),
+            Builder(
+              builder: (context) {
+                final id = session.exerciseIds[i];
+                final raw = session.exercisesById[id] ?? const <String, dynamic>{};
+                final view = ExerciseView.fromMap(raw);
+                final outcome =
+                    session.outcomes[id] ?? ExerciseOutcome.pending;
+                return InkWell(
+                  onTap: () => openRemainingSessionExercise(
+                    ref: ref,
+                    context: context,
+                    index: i,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    child: Row(
+                      children: [
+                        SizedBox(
+                          width: 22,
+                          child: Text(
+                            '${i + 1}',
+                            style: const TextStyle(
+                              color: AppColors.muted,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                        ExerciseThumb(view: view, size: 52),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            view.title,
+                            style: const TextStyle(
+                              color: AppColors.navy,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        FavouriteHeart(exercise: raw),
+                        const SizedBox(width: 8),
+                        Text(
+                          exerciseOutcomeLabel(outcome),
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12,
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right,
+                          color: AppColors.muted,
+                          size: 20,
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class _FinishedExerciseRow extends StatelessWidget {
   const _FinishedExerciseRow({required this.raw});
 
@@ -617,9 +736,12 @@ class _FinishedExerciseRow extends StatelessWidget {
             ),
           ),
         ),
+        FavouriteHeart(exercise: raw),
         const SizedBox(width: 8),
         Text(
-          skipped ? 'skipped' : _doneLabel(raw, view),
+          skipped
+              ? (outcome == 'not_done_closed' ? 'Not done' : 'Skipped')
+              : 'Done',
           style: const TextStyle(
             color: AppColors.muted,
             fontSize: 12,
@@ -633,22 +755,6 @@ class _FinishedExerciseRow extends StatelessWidget {
       ],
     );
   }
-}
-
-String _doneLabel(Map<String, dynamic> raw, ExerciseView view) {
-  final hold = raw['hold_set_seconds'] ??
-      raw['plan_hold_seconds'] ??
-      raw['hold_seconds'] ??
-      raw['logged_seconds'];
-  final seconds = hold is num ? hold.round() : int.tryParse('$hold');
-  if (seconds != null && seconds > 0 && seconds < 180) {
-    final eachSide = '${raw['each_side'] ?? raw['sides'] ?? ''}'
-            .toLowerCase()
-            .contains('each') ||
-        view.title.toLowerCase().contains('each side');
-    return eachSide ? '$seconds s each side' : '$seconds s';
-  }
-  return view.detailsLine;
 }
 
 List<(String, List<Map<String, dynamic>>)> _groups(

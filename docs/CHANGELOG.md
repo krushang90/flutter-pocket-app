@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-30 — Plan day load timeout
+- **What:** Live `workout_plan_exercises(day_id)` and `workout_plan_day_muscles(day_id)` indexes. Nest `GET /plans/active` loads days, muscles, and exercises in separate queries instead of one nested embed.
+- **Why:** Signup `POST /plans/generate` returned 503 `Failed to load plan days: canceling statement due to statement timeout` because plan-day exercise loads seq-scanned about 292k rows.
+- **Risk:** medium — plan payload shape stays the same. Beige must run the Nest query change for the split load; the indexes are already on the live database.
+
+## 2026-12-30 — APK 0.1.21
+- **What:** Release APK `0.1.21+22` with the workout flow fixes, pointed at beige `https://pocketgym-app-beige.vercel.app/api`.
+- **Why:** Ship the list-first workout session on emulator and phone.
+- **Risk:** low — same Flutter session UI as the 2026-12-30 workout flow fixes. Pocketgym-app is unchanged.
+
+## 2026-12-30 — Workout flow fixes
+- **What:** Start and resume land on the Workout list. Remaining rows open log, hold, cardio, or Pro in any order. Back from an exercise returns to the list. Exit or system back asks Pause or End. Set rest is a 60 s popup. Between exercises, rest is a 90 s screen unless `rest_after_sec` is 0. List cards show Done / Skipped / Remaining / Not done and a favourite heart except cardio. Weighted sets prefill `default_weight_kg` or 5 kg, and edits copy to remaining unfinished sets. Cardio and Pro Skip/log update the session row.
+- **Why:** The old flow opened the first exercise, paused on Back, used a 120 s between-exercise rest, left kg empty, and could leave cardio/Pro pending.
+- **Risk:** medium — Flutter session UI only. Nest `/sessions/*` and favourites stay the same. Pocketgym-app is unchanged.
+
 ## 2026-12-29 — Plan Setup save-revert
 - **What:** Saving Home equipment no longer flips back to Gym. Plan-ready generate reads fresh profile and equipment and does not write place or equipment back. Plan Setup asks once before writing. Keep-plan equipment save confirms. Outdoor walk / run persists. Signup saves injuries and medical problems. Missed-day rebuild sends `{}`. Address saves `address_line` and reopens without duplicating the line.
 - **Why:** My Equipment wrote `training_place: home`, then generate read a cached gym profile and wrote gym back.
