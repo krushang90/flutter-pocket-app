@@ -33,7 +33,7 @@ class SettingsScreen extends ConsumerWidget {
     final initial = name.trim().isEmpty ? 'P' : name.trim()[0].toUpperCase();
 
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),

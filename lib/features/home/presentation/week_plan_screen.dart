@@ -29,7 +29,7 @@ class WeekPlanScreen extends ConsumerWidget {
     final todayIdx = data?.todayDayIndex ?? 0;
 
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [

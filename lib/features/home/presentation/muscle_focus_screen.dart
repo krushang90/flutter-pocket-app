@@ -18,7 +18,7 @@ class MuscleFocusScreen extends ConsumerWidget {
     final stats = ref.watch(memberDashboardProvider).value?.stats ?? const {};
     final rows = muscleRowsFromStats(stats);
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [

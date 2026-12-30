@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 2026-12-30 — APK 0.1.23
+- **What:** Release APK `0.1.23+24` with the DOB calendar, OTP boxes, rest/skip navigation, session-exercise swap IDs, and UI restyle, pointed at beige `https://pocketgym-app-beige.vercel.app/api`.
+- **Why:** Ship the bug-fix and restyle build for emulator and phone.
+- **Risk:** low — same Flutter member UI as the 2026-12-30 bug fixes and UI restyle. Pocketgym-app is unchanged.
+
+## 2026-12-30 — Bug fixes and UI restyle
+- **What:** Signup and Settings date of birth use a calendar picker and still save ISO `date_of_birth`. OTP uses one numeric field behind six boxes, with typing, paste, and backspace. Skip set rest stays on the current exercise. Skip exercise rest and skip exercise open the next pending exercise, or workout summary if none remain. Swap sends the session-exercise UUID. The member UI uses the light canvas, rounded cards, navy titles, orange primary buttons, and teal accents. Bottom bar labels and routes stay Home, Workout, Plan Setup, Settings. Set rest stays 60 s and exercise rest stays 90 s.
+- **Why:** APK bugs blocked DOB entry, OTP backspace, rest/skip navigation, and swap IDs, and the screens needed the new reference look without mockup-only stats.
+- **Risk:** medium — Flutter member UI and session navigation. Swap sends the session-exercise UUID. A gym session listed replacements and `POST /sessions/:id/exercises/:sessionExerciseId/swap` replaced the live row. Nest was not changed. Pocketgym-app is unchanged.
+
+## 2026-12-30 — APK 0.1.22
+- **What:** Release APK `0.1.22+23` with the list-first workout flow, pointed at beige `https://pocketgym-app-beige.vercel.app/api`.
+- **Why:** Rebuild emulator and phone APKs after the workout flow ship and the plan-day timeout backend fix.
+- **Risk:** low — same Flutter session UI as `0.1.21`. Plan generate depends on the live `day_id` indexes.
+
 ## 2026-12-30 — Plan day load timeout
 - **What:** Live `workout_plan_exercises(day_id)` and `workout_plan_day_muscles(day_id)` indexes. Nest `GET /plans/active` loads days, muscles, and exercises in separate queries instead of one nested embed.
 - **Why:** Signup `POST /plans/generate` returned 503 `Failed to load plan days: canceling statement due to statement timeout` because plan-day exercise loads seq-scanned about 292k rows.

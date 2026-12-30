@@ -459,7 +459,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         : 'Guided';
 
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: AsyncBody(
           loading: dashboard.isLoading && data == null,
@@ -547,7 +547,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: AppColors.navy,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(22),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -955,12 +955,11 @@ class _OffCard extends StatelessWidget {
     return Material(
       color: AppColors.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(18),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Text(
@@ -1070,8 +1069,7 @@ class _MuscleCard extends StatelessWidget {
     return Material(
       color: AppColors.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: InkWell(
         onTap: onOpen,
@@ -1219,8 +1217,7 @@ class _CaloriesCard extends ConsumerWidget {
     return Material(
       color: AppColors.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: InkWell(
         onTap: onOpen,
@@ -1335,8 +1332,7 @@ class _CalendarCard extends StatelessWidget {
     return Material(
       color: AppColors.card,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.border),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: InkWell(
         onTap: onOpen,
@@ -1494,7 +1490,7 @@ class _NewConsentScreenState extends ConsumerState<NewConsentScreen> {
       'Before you start Pocket is a fitness platform that gives general workout plans. It is not medical advice. Please check with your doctor, physiotherapist or a qualified fitness professional before starting any workout or plan. Exercise within your limits and stop if you feel pain, dizziness or unwell. You use the workouts and plans at your own risk. Pocket is not responsible for any injury or health problem that results from using them. Your health answers (injuries and medical conditions) are used only to build a safe plan for you. Authorised Pocket staff can see them only to help you or fix a problem, and every view is recorded. Your app activity (log-ins, screens, workouts, payments, messages) is kept for 3 days so staff can help you or fix a problem, then deleted (your plan, workout history and payment records stay).',
     );
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
@@ -1565,7 +1561,7 @@ class DeletionRequestedScreen extends ConsumerWidget {
       'Your account is paused until $label. Log in during that time and tap Restore my account to keep it.',
     );
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 32, 20, 24),

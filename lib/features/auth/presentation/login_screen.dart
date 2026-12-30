@@ -66,7 +66,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final auth = ref.watch(authControllerProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 28, 24, 16),
@@ -117,48 +117,55 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ],
               ),
               const Spacer(flex: 2),
-              if (_emailTab) ...[
-                const PocketFieldLabel('Verified email'),
-                PocketTextField(
-                  controller: _email,
-                  hint: 'you@email.com',
-                  keyboardType: TextInputType.emailAddress,
-                  onChanged: (_) {
-                    if (_localError != null) setState(() => _localError = null);
-                  },
-                ),
-              ] else ...[
-                const PocketFieldLabel('Mobile number'),
-                PocketTextField(
-                  controller: _phone,
-                  hint: '98765 43210',
-                  keyboardType: TextInputType.phone,
-                  onChanged: (_) {
-                    if (_localError != null) setState(() => _localError = null);
-                  },
-                  inputFormatters: [
-                    FilteringTextInputFormatter.digitsOnly,
-                    LengthLimitingTextInputFormatter(10),
+              PocketSurfaceCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_emailTab) ...[
+                      const PocketFieldLabel('Verified email'),
+                      PocketTextField(
+                        controller: _email,
+                        hint: 'you@email.com',
+                        keyboardType: TextInputType.emailAddress,
+                        onChanged: (_) {
+                          if (_localError != null) setState(() => _localError = null);
+                        },
+                      ),
+                    ] else ...[
+                      const PocketFieldLabel('Mobile number'),
+                      PocketTextField(
+                        controller: _phone,
+                        hint: '98765 43210',
+                        keyboardType: TextInputType.phone,
+                        onChanged: (_) {
+                          if (_localError != null) setState(() => _localError = null);
+                        },
+                        inputFormatters: [
+                          FilteringTextInputFormatter.digitsOnly,
+                          LengthLimitingTextInputFormatter(10),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    const Text(
+                      "We'll send a one-time password (OTP)",
+                      style: TextStyle(color: AppColors.muted, fontSize: 13),
+                    ),
+                    if (_localError != null || auth.error != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        _localError ?? auth.error!,
+                        style: const TextStyle(color: AppColors.danger),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    PocketPrimaryButton(
+                      label: 'Get OTP',
+                      busy: auth.busy,
+                      onPressed: _getOtp,
+                    ),
                   ],
                 ),
-              ],
-              const SizedBox(height: 8),
-              const Text(
-                "We'll send a one-time password (OTP)",
-                style: TextStyle(color: AppColors.muted, fontSize: 13),
-              ),
-              if (_localError != null || auth.error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  _localError ?? auth.error!,
-                  style: const TextStyle(color: AppColors.danger),
-                ),
-              ],
-              const SizedBox(height: 16),
-              PocketPrimaryButton(
-                label: 'Get OTP',
-                busy: auth.busy,
-                onPressed: _getOtp,
               ),
               const SizedBox(height: 14),
               const Text(

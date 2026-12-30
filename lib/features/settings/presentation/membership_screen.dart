@@ -110,7 +110,7 @@ class _MembershipScreenState extends ConsumerState<MembershipScreen> {
     final expires = '${row?['expires_at'] ?? '—'}';
     final nextRenewal = row?['auto_renew'] == true ? expires : 'Off';
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -258,7 +258,7 @@ class _MembershipTrialScreenState extends ConsumerState<MembershipTrialScreen> {
   Widget build(BuildContext context) {
     final row = membershipRow(_data);
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -387,7 +387,7 @@ class _MembershipChangeScreenState extends ConsumerState<MembershipChangeScreen>
   Widget build(BuildContext context) {
     final plans = membershipPlans(_data);
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -548,7 +548,7 @@ class _MembershipPayScreenState extends ConsumerState<MembershipPayScreen> {
     final payment = _checkout?['payment'];
     final amount = payment is Map ? payment['amount_inr'] : null;
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -628,7 +628,7 @@ class MembershipDoneScreen extends StatelessWidget {
         invoice is Map ? Map<String, dynamic>.from(invoice) : const <String, dynamic>{};
     final membership = membershipRow(payload);
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -680,7 +680,7 @@ class MembershipAutoRenewScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [

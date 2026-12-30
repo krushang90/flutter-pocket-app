@@ -155,7 +155,7 @@ class _PlanReadyScreenState extends ConsumerState<PlanReadyScreen> {
     final auth = ref.watch(authControllerProvider);
 
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [

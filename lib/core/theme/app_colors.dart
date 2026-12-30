@@ -35,5 +35,5 @@ abstract final class AppColors {
 abstract final class PocketSpacing {
   static const page = EdgeInsets.fromLTRB(20, 16, 20, 24);
   static const pageAll = EdgeInsets.all(20);
-  static const radius = 14.0;
+  static const radius = 18.0;
 }

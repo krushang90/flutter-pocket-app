@@ -28,7 +28,7 @@ class HelpScreen extends ConsumerWidget {
     final helpAnswer = signedIn ? '/app/help-answer' : '/help-answer';
 
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -173,7 +173,7 @@ class _HelpAnswerScreenState extends ConsumerState<HelpAnswerScreen> {
     answer ??= questions.isEmpty ? null : questions.first;
 
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [

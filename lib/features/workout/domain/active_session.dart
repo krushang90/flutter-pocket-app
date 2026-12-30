@@ -181,10 +181,20 @@ class ActiveSession {
 
   String? sessionExerciseIdFor(String exerciseId) {
     final ex = exercisesById[exerciseId];
-    if (ex == null) return null;
-    final raw = ex['session_exercise_id'] ?? ex['id'];
-    final id = '${raw ?? ''}'.trim();
-    return id.isEmpty ? null : id;
+    if (ex != null) {
+      final sex = '${ex['session_exercise_id'] ?? ''}'.trim();
+      if (sex.isNotEmpty) return sex;
+      final rowId = '${ex['id'] ?? ''}'.trim();
+      final catalog = '${ex['exercise_id'] ?? ''}'.trim();
+      if (rowId.isNotEmpty && catalog.isNotEmpty && rowId != catalog) {
+        return rowId;
+      }
+    }
+    for (final row in exercisesById.values) {
+      final sex = '${row['session_exercise_id'] ?? ''}'.trim();
+      if (sex.isNotEmpty && sex == exerciseId) return sex;
+    }
+    return null;
   }
 
   Map<String, dynamic> toJson() => {
@@ -266,4 +276,23 @@ String exerciseStableId(Map<String, dynamic> ex, int index) {
   if (raw != null && '$raw'.trim().isNotEmpty) return '$raw';
   final name = '${ex['name'] ?? ex['title'] ?? ex['exercise_name'] ?? 'ex'}';
   return 'idx_${index}_$name';
+}
+
+int? nextPendingExerciseIndex(ActiveSession session) {
+  if (session.exerciseIds.isEmpty) return null;
+  final start = session.currentIndex.clamp(0, session.exerciseIds.length - 1);
+  for (var step = 1; step <= session.exerciseIds.length; step++) {
+    final i = (start + step) % session.exerciseIds.length;
+    final id = session.exerciseIds[i];
+    if (session.outcomes[id] == ExerciseOutcome.pending) return i;
+  }
+  return null;
+}
+
+int? pendingExerciseIndexToOpen(ActiveSession session) {
+  if (session.exerciseIds.isEmpty) return null;
+  final current = session.currentIndex.clamp(0, session.exerciseIds.length - 1);
+  final currentId = session.exerciseIds[current];
+  if (session.outcomes[currentId] == ExerciseOutcome.pending) return current;
+  return nextPendingExerciseIndex(session);
 }

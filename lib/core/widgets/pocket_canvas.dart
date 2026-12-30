@@ -271,7 +271,7 @@ String? parseDobInput(String raw) {
   final trimmed = raw.trim();
   final iso = DateTime.tryParse(trimmed);
   if (iso != null) {
-    return '${iso.year.toString().padLeft(4, '0')}-${iso.month.toString().padLeft(2, '0')}-${iso.day.toString().padLeft(2, '0')}';
+    return isoFromDate(iso);
   }
   final match = RegExp(r'^(\d{1,2})\s*/\s*(\d{1,2})\s*/\s*(\d{4})$').firstMatch(trimmed);
   if (match == null) return null;
@@ -280,7 +280,86 @@ String? parseDobInput(String raw) {
   final year = int.parse(match.group(3)!);
   final date = DateTime(year, month, day);
   if (date.year != year || date.month != month || date.day != day) return null;
-  return '${year.toString().padLeft(4, '0')}-${month.toString().padLeft(2, '0')}-${day.toString().padLeft(2, '0')}';
+  return isoFromDate(date);
+}
+
+String isoFromDate(DateTime date) {
+  return '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+}
+
+Future<DateTime?> pickDateOfBirth(
+  BuildContext context, {
+  DateTime? initial,
+}) {
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  var start = initial ?? DateTime(now.year - 25, now.month, now.day);
+  if (start.isAfter(today)) start = today;
+  final first = DateTime(now.year - 100);
+  if (start.isBefore(first)) start = first;
+  return showDatePicker(
+    context: context,
+    initialDate: start,
+    firstDate: first,
+    lastDate: today,
+    helpText: 'Date of birth',
+    builder: (context, child) {
+      return Theme(
+        data: Theme.of(context).copyWith(
+          colorScheme: Theme.of(context).colorScheme.copyWith(
+                primary: AppColors.orange,
+                onPrimary: AppColors.onOrange,
+                surface: AppColors.card,
+                onSurface: AppColors.navy,
+              ),
+        ),
+        child: child ?? const SizedBox.shrink(),
+      );
+    },
+  );
+}
+
+class PocketDobField extends StatelessWidget {
+  const PocketDobField({
+    super.key,
+    required this.iso,
+    required this.onPicked,
+    this.hint = 'Select date of birth',
+  });
+
+  final String iso;
+  final ValueChanged<String> onPicked;
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = iso.trim().isEmpty ? hint : formatDobDisplay(iso);
+    final empty = iso.trim().isEmpty;
+    return InkWell(
+      onTap: () async {
+        final picked = await pickDateOfBirth(
+          context,
+          initial: DateTime.tryParse(iso),
+        );
+        if (picked == null) return;
+        onPicked(isoFromDate(picked));
+      },
+      borderRadius: BorderRadius.circular(14),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          hintText: hint,
+          suffixIcon: const Icon(Icons.calendar_today_outlined, color: AppColors.navy),
+        ),
+        child: Text(
+          empty ? hint : label,
+          style: TextStyle(
+            color: empty ? AppColors.muted : AppColors.navy,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 String formatClock(int totalSeconds) {
@@ -329,7 +408,16 @@ class PocketNavHeader extends StatelessWidget {
                 alignment: Alignment.centerLeft,
                 child: IconButton(
                   onPressed: onBack ?? () => Navigator.maybePop(context),
-                  icon: const Icon(Icons.chevron_left, color: AppColors.navy, size: 28),
+                  icon: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: AppColors.card,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: const Icon(Icons.chevron_left, color: AppColors.navy, size: 24),
+                  ),
                 ),
               ),
             Text(
@@ -489,6 +577,39 @@ class _PocketGhostButtonState extends State<PocketGhostButton> {
               child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.navy),
             )
           : Text(widget.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+    );
+  }
+}
+
+class PocketSurfaceCard extends StatelessWidget {
+  const PocketSurfaceCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.color = AppColors.card,
+  });
+
+  final Widget child;
+  final EdgeInsets padding;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(PocketSpacing.radius),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x14000000),
+            blurRadius: 16,
+            offset: Offset(0, 6),
+          ),
+        ],
+      ),
+      child: child,
     );
   }
 }
@@ -1113,92 +1234,105 @@ class PocketOtpBoxes extends StatefulWidget {
 }
 
 class _PocketOtpBoxesState extends State<PocketOtpBoxes> {
-  late final List<TextEditingController> _controllers;
-  late final List<FocusNode> _nodes;
+  late final TextEditingController _controller;
+  late final FocusNode _focus;
 
   @override
   void initState() {
     super.initState();
-    _controllers = List.generate(6, (i) {
-      final digit = i < widget.initial.length ? widget.initial[i] : '';
-      return TextEditingController(text: digit);
-    });
-    _nodes = List.generate(6, (_) => FocusNode());
-    for (final node in _nodes) {
-      node.addListener(_onFocus);
-    }
+    final digits = widget.initial.replaceAll(RegExp(r'\D'), '');
+    _controller = TextEditingController(
+      text: digits.length > 6 ? digits.substring(0, 6) : digits,
+    );
+    _focus = FocusNode()..addListener(_onFocus);
+    _controller.addListener(_onCode);
   }
 
   void _onFocus() {
     if (mounted) setState(() {});
   }
 
+  void _onCode() {
+    widget.onChanged(_controller.text);
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
-    for (final c in _controllers) {
-      c.dispose();
-    }
-    for (final n in _nodes) {
-      n.removeListener(_onFocus);
-      n.dispose();
-    }
+    _controller.removeListener(_onCode);
+    _controller.dispose();
+    _focus.removeListener(_onFocus);
+    _focus.dispose();
     super.dispose();
   }
 
-  String get _code => _controllers.map((c) => c.text).join();
-
-  void _emit() => widget.onChanged(_code);
-
   @override
   Widget build(BuildContext context) {
-    return Row(
-      children: [
-        for (var i = 0; i < 6; i++) ...[
-          if (i > 0) const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: _controllers[i],
-              focusNode: _nodes[i],
-              autofocus: i == 0,
-              textAlign: TextAlign.center,
-              keyboardType: TextInputType.number,
-              inputFormatters: [
-                FilteringTextInputFormatter.digitsOnly,
-                LengthLimitingTextInputFormatter(1),
-              ],
-              style: const TextStyle(
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                color: AppColors.navy,
-              ),
-              decoration: InputDecoration(
-                contentPadding: const EdgeInsets.symmetric(vertical: 14),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(
-                    color: _controllers[i].text.isNotEmpty
-                        ? AppColors.orange
-                        : AppColors.border,
-                    width: 1.4,
+    final code = _controller.text;
+    return GestureDetector(
+      onTap: () => _focus.requestFocus(),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Row(
+            children: [
+              for (var i = 0; i < 6; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 120),
+                    height: 56,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: AppColors.card,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: (_focus.hasFocus && i == code.length) ||
+                                i < code.length
+                            ? AppColors.orange
+                            : AppColors.border,
+                        width: _focus.hasFocus && i == code.length ? 1.6 : 1.4,
+                      ),
+                    ),
+                    child: Text(
+                      i < code.length ? code[i] : '',
+                      style: const TextStyle(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.navy,
+                      ),
+                    ),
                   ),
                 ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: const BorderSide(color: AppColors.orange, width: 1.6),
-                ),
+              ],
+            ],
+          ),
+          Positioned.fill(
+            child: TextField(
+              controller: _controller,
+              focusNode: _focus,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              enableInteractiveSelection: true,
+              showCursor: false,
+              style: const TextStyle(color: Colors.transparent, fontSize: 1),
+              cursorColor: Colors.transparent,
+              inputFormatters: [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(6),
+              ],
+              decoration: const InputDecoration(
+                counterText: '',
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                filled: false,
               ),
-              onChanged: (value) {
-                if (value.isNotEmpty && i < 5) {
-                  _nodes[i + 1].requestFocus();
-                } else if (value.isEmpty && i > 0) {
-                  _nodes[i - 1].requestFocus();
-                }
-                setState(_emit);
-              },
             ),
           ),
         ],
-      ],
+      ),
     );
   }
 }

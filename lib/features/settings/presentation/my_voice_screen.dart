@@ -106,7 +106,7 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -325,7 +325,7 @@ class _MyVoiceSentScreenState extends ConsumerState<MyVoiceSentScreen> {
     final full = memberDisplayName(profile, fallback: 'there');
     final first = full.isEmpty ? 'there' : full.split(RegExp(r'\s+')).first;
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [

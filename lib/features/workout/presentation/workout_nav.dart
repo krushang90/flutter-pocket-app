@@ -127,7 +127,30 @@ Future<void> leaveFinishedExercise(
     if (context.mounted) context.pushReplacement('/app/workout-rest');
     return;
   }
-  if (context.mounted) returnToWorkoutList(context);
+  if (context.mounted) {
+    await openNextPendingOrSummary(context, ref);
+  }
+}
+
+Future<void> openNextPendingOrSummary(
+  BuildContext context,
+  WidgetRef ref,
+) async {
+  final session = ref.read(workoutSessionProvider).session;
+  if (session == null) {
+    if (context.mounted) returnToWorkoutList(context);
+    return;
+  }
+  final next = pendingExerciseIndexToOpen(session);
+  if (next == null) {
+    if (context.mounted) context.pushReplacement('/app/workout-summary');
+    return;
+  }
+  ref.read(workoutSessionProvider.notifier).focusExercise(next);
+  if (!context.mounted) return;
+  final live = ref.read(workoutSessionProvider).session ?? session;
+  final id = live.exerciseIds[next.clamp(0, live.exerciseIds.length - 1)];
+  context.pushReplacement(workoutRouteForExercise(live.exercisesById[id]));
 }
 
 Future<void> showSetRestPopup(BuildContext context, WidgetRef ref) async {
@@ -199,16 +222,24 @@ class _SetRestDialog extends ConsumerStatefulWidget {
 
 class _SetRestDialogState extends ConsumerState<_SetRestDialog> {
   Timer? _tick;
+  var _closed = false;
+
+  void _closeDialog() {
+    if (_closed || !mounted) return;
+    _closed = true;
+    _tick?.cancel();
+    Navigator.of(context).pop();
+  }
 
   @override
   void initState() {
     super.initState();
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted) return;
+      if (!mounted || _closed) return;
       final rest = ref.read(workoutSessionProvider).rest;
       if (rest == null || rest.remainingSec() <= 0) {
         ref.read(workoutSessionProvider.notifier).onRestExpired();
-        Navigator.of(context).pop();
+        _closeDialog();
         return;
       }
       setState(() {});
@@ -225,25 +256,45 @@ class _SetRestDialogState extends ConsumerState<_SetRestDialog> {
   Widget build(BuildContext context) {
     final rest = ref.watch(workoutSessionProvider).rest;
     final left = rest?.remainingSec() ?? 0;
+    final total = rest?.totalSec ?? setRestSecondsDefault;
+    final progress = total <= 0 ? 0.0 : (left / total).clamp(0.0, 1.0);
     return AlertDialog(
-      backgroundColor: AppColors.card,
+      backgroundColor: AppColors.navy,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       title: const Text(
-        'Rest',
+        'REST TIMER',
         textAlign: TextAlign.center,
         style: TextStyle(
-          color: AppColors.navy,
+          color: AppColors.orange,
           fontWeight: FontWeight.w800,
+          letterSpacing: 0.8,
+          fontSize: 13,
         ),
       ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            formatClock(left),
-            style: const TextStyle(
-              color: AppColors.navy,
-              fontSize: 42,
-              fontWeight: FontWeight.w800,
+          SizedBox(
+            width: 160,
+            height: 160,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                CircularProgressIndicator(
+                  value: progress,
+                  strokeWidth: 10,
+                  backgroundColor: AppColors.restFill,
+                  color: AppColors.orange,
+                ),
+                Text(
+                  formatClock(left),
+                  style: const TextStyle(
+                    color: AppColors.onNavy,
+                    fontSize: 36,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),
@@ -257,7 +308,7 @@ class _SetRestDialogState extends ConsumerState<_SetRestDialog> {
                         .read(workoutSessionProvider.notifier)
                         .adjustRest(-restSecondsStep),
                 icon: const Icon(Icons.remove_circle_outline),
-                color: AppColors.navy,
+                color: AppColors.onNavy,
               ),
               IconButton(
                 onPressed: (rest?.totalSec ?? 0) >= setRestSecondsMax
@@ -266,7 +317,7 @@ class _SetRestDialogState extends ConsumerState<_SetRestDialog> {
                         .read(workoutSessionProvider.notifier)
                         .adjustRest(restSecondsStep),
                 icon: const Icon(Icons.add_circle_outline),
-                color: AppColors.navy,
+                color: AppColors.onNavy,
               ),
             ],
           ),
@@ -276,7 +327,7 @@ class _SetRestDialogState extends ConsumerState<_SetRestDialog> {
         TextButton(
           onPressed: () {
             ref.read(workoutSessionProvider.notifier).skipRest();
-            Navigator.of(context).pop();
+            _closeDialog();
           },
           child: const Text(
             'Skip rest',
@@ -309,7 +360,7 @@ class _WorkoutRestScreenState extends ConsumerState<WorkoutRestScreen> {
       final rest = ref.read(workoutSessionProvider).rest;
       if (rest == null || rest.remainingSec() <= 0) {
         ref.read(workoutSessionProvider.notifier).onRestExpired();
-        _leave();
+        unawaited(_leave());
         return;
       }
       setState(() {});
@@ -322,9 +373,9 @@ class _WorkoutRestScreenState extends ConsumerState<WorkoutRestScreen> {
     super.dispose();
   }
 
-  void _leave() {
+  Future<void> _leave() async {
     if (!mounted) return;
-    returnToWorkoutList(context);
+    await openNextPendingOrSummary(context, ref);
   }
 
   @override
@@ -332,63 +383,131 @@ class _WorkoutRestScreenState extends ConsumerState<WorkoutRestScreen> {
     final ui = ref.watch(workoutSessionProvider);
     final rest = ui.rest;
     final left = rest?.remainingSec() ?? 0;
+    final total = rest?.totalSec ?? exerciseRestSecondsDefault;
+    final progress = total <= 0 ? 0.0 : (left / total).clamp(0.0, 1.0);
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              const Text(
-                'Rest',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: AppColors.navy,
-                  fontSize: 28,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+              const PocketNavHeader(title: 'Rest', showBack: false),
               const Spacer(),
-              Text(
-                formatClock(left),
-                textAlign: TextAlign.center,
-                style: const TextStyle(
+              Container(
+                padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+                decoration: BoxDecoration(
                   color: AppColors.navy,
-                  fontSize: 56,
-                  fontWeight: FontWeight.w800,
+                  borderRadius: BorderRadius.circular(28),
                 ),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton(
-                    onPressed: left <= exerciseRestSecondsMin
-                        ? null
-                        : () => ref
-                            .read(workoutSessionProvider.notifier)
-                            .adjustRest(-restSecondsStep),
-                    icon: const Icon(Icons.remove_circle_outline, size: 32),
-                    color: AppColors.navy,
-                  ),
-                  IconButton(
-                    onPressed: (rest?.totalSec ?? 0) >= exerciseRestSecondsMax
-                        ? null
-                        : () => ref
-                            .read(workoutSessionProvider.notifier)
-                            .adjustRest(restSecondsStep),
-                    icon: const Icon(Icons.add_circle_outline, size: 32),
-                    color: AppColors.navy,
-                  ),
-                ],
+                child: Column(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0x33F26522),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                      child: const Text(
+                        'REST TIMER',
+                        style: TextStyle(
+                          color: AppColors.orange,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.8,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    SizedBox(
+                      width: 200,
+                      height: 200,
+                      child: Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          SizedBox(
+                            width: 200,
+                            height: 200,
+                            child: CircularProgressIndicator(
+                              value: progress,
+                              strokeWidth: 12,
+                              backgroundColor: AppColors.restFill,
+                              color: AppColors.orange,
+                            ),
+                          ),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                formatClock(left),
+                                style: const TextStyle(
+                                  color: AppColors.onNavy,
+                                  fontSize: 48,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const Text(
+                                'REMAINING',
+                                style: TextStyle(
+                                  color: AppColors.whiteMuted,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: 0.8,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              Text(
+                                'of ${formatClock(total)} total',
+                                style: const TextStyle(
+                                  color: AppColors.whiteMuted,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    const Text(
+                      'Breathe and get ready for the next exercise.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: AppColors.whiteMuted),
+                    ),
+                    const SizedBox(height: 16),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        IconButton(
+                          onPressed: left <= exerciseRestSecondsMin
+                              ? null
+                              : () => ref
+                                  .read(workoutSessionProvider.notifier)
+                                  .adjustRest(-restSecondsStep),
+                          icon: const Icon(Icons.remove_circle_outline, size: 32),
+                          color: AppColors.onNavy,
+                        ),
+                        const SizedBox(width: 16),
+                        IconButton(
+                          onPressed: (rest?.totalSec ?? 0) >= exerciseRestSecondsMax
+                              ? null
+                              : () => ref
+                                  .read(workoutSessionProvider.notifier)
+                                  .adjustRest(restSecondsStep),
+                          icon: const Icon(Icons.add_circle_outline, size: 32),
+                          color: AppColors.onNavy,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
               const Spacer(),
               PocketPrimaryButton(
                 label: 'Skip rest',
                 onPressed: () {
                   ref.read(workoutSessionProvider.notifier).skipRest();
-                  _leave();
+                  unawaited(_leave());
                 },
               ),
             ],

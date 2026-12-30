@@ -398,7 +398,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         await _confirmDiscardDraft();
       },
       child: Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

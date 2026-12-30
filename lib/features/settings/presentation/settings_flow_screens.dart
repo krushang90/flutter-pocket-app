@@ -78,7 +78,7 @@ class _SettingsScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -516,7 +516,7 @@ class DobEditScreen extends ConsumerStatefulWidget {
 }
 
 class _DobEditScreenState extends ConsumerState<DobEditScreen> {
-  late final TextEditingController _dob;
+  var _iso = '';
   var _busy = false;
 
   @override
@@ -525,13 +525,7 @@ class _DobEditScreenState extends ConsumerState<DobEditScreen> {
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
     final nested = memberProfileMap(profile);
     final raw = '${nested['date_of_birth'] ?? nested['dob'] ?? ''}';
-    _dob = TextEditingController(text: raw.isEmpty ? '' : formatDobDisplay(raw));
-  }
-
-  @override
-  void dispose() {
-    _dob.dispose();
-    super.dispose();
+    _iso = parseDobInput(raw) ?? raw;
   }
 
   @override
@@ -542,9 +536,9 @@ class _DobEditScreenState extends ConsumerState<DobEditScreen> {
         label: 'Save',
         busy: _busy,
         onPressed: () async {
-          final iso = parseDobInput(_dob.text);
+          final iso = parseDobInput(_iso);
           if (iso == null) {
-            showPocketNotice(context, 'Enter a valid date of birth.');
+            showPocketNotice(context, 'Select a valid date of birth.');
             return;
           }
           setState(() => _busy = true);
@@ -579,11 +573,9 @@ class _DobEditScreenState extends ConsumerState<DobEditScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const PocketFieldLabel('Date of birth'),
-          PocketTextField(
-            controller: _dob,
-            hint: '01 / 05 / 1995',
-            keyboardType: TextInputType.datetime,
-            inputFormatters: [DobSlashFormatter()],
+          PocketDobField(
+            iso: _iso,
+            onPicked: (iso) => setState(() => _iso = iso),
           ),
           const SizedBox(height: 8),
           Container(

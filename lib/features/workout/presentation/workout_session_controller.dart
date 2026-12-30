@@ -690,9 +690,14 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     final id = session.currentId;
     if (id == null) return false;
     final remote = session.remoteSessionId;
-    final sexId = session.sessionExerciseIdFor(id);
+    final sexId = await ensureSessionExerciseId(id);
     Map<String, dynamic> skipRes = const {};
-    if (remote != null && sexId != null) {
+    if (remote != null && remote.isNotEmpty) {
+      if (sexId == null) {
+        throw ApiFailure(
+          'Could not find this exercise in today\'s session. Try again.',
+        );
+      }
       skipRes = await ref.read(pocketMemberRepositoryProvider).skipNestExercise(
             remote,
             sexId,
@@ -700,10 +705,17 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
           );
     }
     lastSkipOfferSwap = skipRes['offer_swap'] == true;
-    session.outcomes[id] = ExerciseOutcome.skipped;
-    await _persist(session);
-    state = state.copyWith(session: session, clearRest: true);
-    return session.outcomes.values.every((o) => o != ExerciseOutcome.pending);
+    final live = state.session ?? session;
+    final skipId = live.currentId ?? id;
+    live.outcomes[skipId] = ExerciseOutcome.skipped;
+    if (live.outcomes.containsKey(id)) {
+      live.outcomes[id] = ExerciseOutcome.skipped;
+    }
+    await _persist(live);
+    state = state.copyWith(session: live, clearRest: true);
+    focusNextPending();
+    final after = state.session ?? live;
+    return after.outcomes.values.every((o) => o != ExerciseOutcome.pending);
   }
 
   /// Rule 15: redo a skipped exercise while the session is still open.
@@ -714,7 +726,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       return 'Only a skipped exercise can be redone';
     }
     final remote = session.remoteSessionId;
-    final sexId = session.sessionExerciseIdFor(exerciseId);
+    final sexId = await ensureSessionExerciseId(exerciseId);
     if (remote != null && sexId != null) {
       try {
         await ref
@@ -748,12 +760,14 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     final session = state.session;
     if (session == null) return const [];
     final remote = session.remoteSessionId;
-    final sexId = session.sessionExerciseIdFor(exerciseId);
+    final sexId = await ensureSessionExerciseId(exerciseId);
     if (remote == null || sexId == null) return const [];
     final payload = await ref
         .read(pocketMemberRepositoryProvider)
         .fetchSwapOptions(remote, sexId);
-    final items = payload['items'];
+    final nested = payload['data'];
+    final items = payload['items'] ??
+        (nested is Map ? nested['items'] : null);
     if (items is! List) return const [];
     return [
       for (final row in items)
@@ -769,7 +783,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     final session = state.session;
     if (session == null) return 'No active session';
     final remote = session.remoteSessionId;
-    final sexId = session.sessionExerciseIdFor(exerciseId);
+    final sexId = await ensureSessionExerciseId(exerciseId);
     if (remote == null || sexId == null) return 'Swap needs a live session';
     try {
       await ref.read(pocketMemberRepositoryProvider).swapNestExercise(
@@ -808,7 +822,12 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       return 'Floor Work cannot be swapped.';
     }
     final remote = session.remoteSessionId;
-    final sexId = session.sessionExerciseIdFor(currentId);
+    final sexId = await ensureSessionExerciseId(currentId);
+    final live = state.session ?? session;
+    final liveId = live.currentId ?? currentId;
+    if (remote != null && remote.isNotEmpty && sexId == null) {
+      return 'Could not find this exercise in today\'s session. Try again.';
+    }
     if (remote != null && sexId != null) {
       try {
         await ref.read(pocketMemberRepositoryProvider).swapNestExercise(
@@ -816,16 +835,20 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
               sexId,
               reason: reason,
               exerciseId: replacementId ??
-                  (candidateId != currentId ? candidateId : null),
+                  (candidateId != liveId ? candidateId : null),
             );
         final today = await ref
             .read(pocketMemberRepositoryProvider)
             .fetchTodaySession();
         final nest = _sessionFromNestPayload(
           today,
-          startIndex: session.currentIndex,
+          startIndex: live.currentIndex,
         );
         if (nest != null) {
+          nest.currentIndex = live.currentIndex.clamp(
+            0,
+            nest.exerciseIds.isEmpty ? 0 : nest.exerciseIds.length - 1,
+          );
           await _persist(nest);
           state = state.copyWith(session: nest, clearRest: true);
         }
@@ -1060,7 +1083,59 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   }
 
   void _advanceAfterExerciseRest() {
-    // List-first flow: stay on the finished exercise until the member picks another.
+    focusNextPending();
+  }
+
+  void focusNextPending() {
+    final session = state.session;
+    if (session == null) return;
+    final next = nextPendingExerciseIndex(session);
+    if (next == null) return;
+    session.currentIndex = next;
+    _persist(session);
+    state = state.copyWith(session: session, clearRest: true);
+  }
+
+  Future<String?> ensureSessionExerciseId(String exerciseId) async {
+    final session = state.session;
+    if (session == null) return null;
+    final existing = session.sessionExerciseIdFor(exerciseId);
+    if (existing != null) return existing;
+    final remote = session.remoteSessionId;
+    if (remote == null || remote.isEmpty) return null;
+    try {
+      final today =
+          await ref.read(pocketMemberRepositoryProvider).fetchTodaySession();
+      final nest = _sessionFromNestPayload(today, startIndex: session.currentIndex);
+      if (nest == null) return null;
+      _restoreCurrentIndex(nest, session);
+      await _persist(nest);
+      state = state.copyWith(session: nest);
+      final mapped = nest.sessionExerciseIdFor(exerciseId) ??
+          nest.sessionExerciseIdFor(nest.currentId ?? '');
+      if (mapped != null) return mapped;
+      final current = session.exercisesById[exerciseId];
+      final catalog = '${current?['exercise_id'] ?? current?['id'] ?? ''}'.trim();
+      final name = current == null
+          ? ''
+          : '${current['name'] ?? current['title'] ?? ''}'.trim().toLowerCase();
+      for (final id in nest.exerciseIds) {
+        final row = nest.exercisesById[id];
+        if (row == null) continue;
+        final rowCatalog = '${row['exercise_id'] ?? ''}'.trim();
+        final rowName =
+            '${row['name'] ?? row['title'] ?? ''}'.trim().toLowerCase();
+        if (catalog.isNotEmpty && catalog == rowCatalog) {
+          return nest.sessionExerciseIdFor(id);
+        }
+        if (name.isNotEmpty && name == rowName) {
+          return nest.sessionExerciseIdFor(id);
+        }
+      }
+    } on ApiFailure {
+      rethrow;
+    } catch (_) {}
+    return null;
   }
 
   void _persistDebounced(ActiveSession session) {

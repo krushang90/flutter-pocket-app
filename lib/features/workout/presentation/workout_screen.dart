@@ -195,7 +195,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
         showWorkoutExitSheet(context, ref);
       },
       child: Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: AsyncBody(
           loading: loading,
@@ -204,35 +204,13 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
             children: [
-              Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      "Today's workout",
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: AppColors.navy,
-                        fontSize: 28,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ),
-                  if (!empty)
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-                      decoration: BoxDecoration(
-                        color: AppColors.peach,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Text(
-                        'Day ${planDayNumber(day, fallbackIndex: todayIdx)}',
-                        style: const TextStyle(
-                          color: AppColors.orange,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                ],
+              const Text(
+                "Today's workout",
+                style: TextStyle(
+                  color: AppColors.navy,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               const SizedBox(height: 12),
               _WeekStrip(
@@ -246,7 +224,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                   padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
                   decoration: BoxDecoration(
                     color: AppColors.peach,
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(18),
                   ),
                   child: Text(
                     nextDay == null
@@ -261,32 +239,58 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                 ),
               ] else ...[
                 const SizedBox(height: 12),
-                Text(
-                  empty ? emptyTitle : planDayFocus(day),
-                  style: const TextStyle(
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+                  decoration: BoxDecoration(
                     color: AppColors.navy,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w800,
+                    borderRadius: BorderRadius.circular(22),
                   ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  empty
-                      ? emptySubtitle
-                      : () {
-                          return todayWorkoutSubtitle(
-                            minutes: livePlanMinutes(
-                              dashboard?.activePlan,
-                              prefs.sessionMinutes,
-                            ),
-                            exercises: visible,
-                            cardioEnabled: prefs.cardioEnabled,
-                            proWorkoutEnabled: prefs.proWorkoutEnabled,
-                            plan: dashboard?.activePlan,
-                            profile: dashboard?.profile,
-                          );
-                        }(),
-                  style: const TextStyle(color: AppColors.muted, height: 1.35),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        empty
+                            ? emptyTitle
+                            : 'DAY ${planDayNumber(day, fallbackIndex: todayIdx)}',
+                        style: const TextStyle(
+                          color: AppColors.orange,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.6,
+                          fontSize: 12,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        empty ? emptyTitle : planDayFocus(day),
+                        style: const TextStyle(
+                          color: AppColors.onNavy,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        empty
+                            ? emptySubtitle
+                            : todayWorkoutSubtitle(
+                                minutes: livePlanMinutes(
+                                  dashboard?.activePlan,
+                                  prefs.sessionMinutes,
+                                ),
+                                exercises: visible,
+                                cardioEnabled: prefs.cardioEnabled,
+                                proWorkoutEnabled: prefs.proWorkoutEnabled,
+                                plan: dashboard?.activePlan,
+                                profile: dashboard?.profile,
+                              ),
+                        style: const TextStyle(
+                          color: AppColors.whiteMuted,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
               if (!finishedToday && _gymClasses.isNotEmpty) ...[
@@ -346,8 +350,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                 Container(
                   decoration: BoxDecoration(
                     color: AppColors.card,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.border),
+                    borderRadius: BorderRadius.circular(18),
                   ),
                   child: Column(
                     children: [
@@ -438,8 +441,7 @@ List<Widget> _exerciseGroups(
       Container(
         decoration: BoxDecoration(
           color: AppColors.card,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border),
+          borderRadius: BorderRadius.circular(18),
         ),
         child: Column(
           children: [
@@ -569,15 +571,15 @@ class _WeekStrip extends StatelessWidget {
                     margin: const EdgeInsets.symmetric(horizontal: 2),
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
-                      color: isToday ? AppColors.peach : AppColors.transparent,
-                      borderRadius: BorderRadius.circular(12),
+                      color: isToday ? AppColors.orange : AppColors.card,
+                      borderRadius: BorderRadius.circular(14),
                     ),
                     child: Column(
                       children: [
                         Text(
                           _labels[i],
                           style: TextStyle(
-                            color: isToday ? AppColors.orange : AppColors.muted,
+                            color: isToday ? AppColors.onOrange : AppColors.muted,
                             fontWeight: FontWeight.w700,
                             fontSize: 12,
                           ),
@@ -586,7 +588,7 @@ class _WeekStrip extends StatelessWidget {
                         Text(
                           '${date.day}',
                           style: TextStyle(
-                            color: isToday ? AppColors.orange : AppColors.navy,
+                            color: isToday ? AppColors.onOrange : AppColors.navy,
                             fontWeight: FontWeight.w800,
                           ),
                         ),
@@ -596,8 +598,8 @@ class _WeekStrip extends StatelessWidget {
                           height: 6,
                           decoration: BoxDecoration(
                             color: marked
-                                ? AppColors.orange
-                                : AppColors.border,
+                                ? (isToday ? AppColors.onOrange : AppColors.orange)
+                                : (isToday ? AppColors.peach : AppColors.border),
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -623,8 +625,7 @@ class _SessionExerciseList extends ConsumerWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
         children: [

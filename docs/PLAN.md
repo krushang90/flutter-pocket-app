@@ -12,7 +12,7 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | S00 | `/splash` then `/login` | session restore `GET /members/me` | `members` | footer `Already have an account? Sign in with your mobile or email` |
 | S01 / S19 | `/login` | `POST /auth/otp/request` | mobile | Welcome back · Mobile number \| Email · Can't use either → Help |
 | S19b | `/login-email` | `POST /auth/otp/request` with verified email | `members.email` | verified email + OTP |
-| S02 / S20 | `/otp` | `POST /auth/otp/request\|verify` | mock OTP `9999999999`/`123456` | **Verify and sign in** |
+| S02 / S20 | `/otp` | `POST /auth/otp/request\|verify` | mock OTP `9999999999`/`123456` | **Verify and sign in**. Six boxes share one numeric field so typing, paste, and backspace work. |
 | S03–S18 | `/signup` (steps in `SignupStepId`) | `PATCH /members/me`, catalogs | equipment `image_url` only on equipment step | `legal.consent`; see signup step table below |
 | first plan | `/signup/plan` | `POST /plans/generate`, `GET /plans/active` | `workout_plans` | plan ready days from live plan |
 | H01 | `/app/home` | `GET /sessions/today` + `/plans/active` + `/members/me/stats` | today `day_index` 1=Mon | `home.tip`, `rest.*`, `welcome.*` |
@@ -25,10 +25,10 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | T09–T12 | `/app/help`, `/app/help-answer`, `/app/my-voice` | `GET /catalog/help`, `/catalog/voice-topics`, `POST /members/me/voice` | `help_*`, `my_voice_*` | latest Q&A `_3` |
 | W01 | `/app/workout` | today payload + `POST /sessions/start` | rest disables Start unless Rule 9 shift | Start/resume lands here. Before start, rows tap to How to. During a session, Remaining rows open log/hold/cardio/Pro in any order. Cards show Done / Skipped / Remaining / Not done and a favourite heart except cardio. **Exit workout** or system back asks Pause or End. Finished rows tap to How to. |
 | W02 | `/app/workout-medical` | `GET /members/me/injuries\|medical` | member ticks | **I'm ready** / **Update my health info** |
-| W03 | `/app/workout-log` | session log | `video_url` + `image_url` + how-to fields | Back returns to the list. 60 s set-rest popup. Weighted sets prefill 5 kg or `default_weight_kg`. Editing reps/weight copies to remaining unfinished sets. |
-| W03b | `/app/workout-hold` | hold seconds | figure/video | Back returns to the list. 60 s set-rest popup. How to › |
-| W03c | `/app/workout-rest` | `rest_after_sec` | — | 90 s between exercises; Skip rest; skip the screen when `rest_after_sec` is 0; then return to the list |
-| W04 | `/app/workout-swap` | `GET .../swap-options`, `POST .../swap` | candidate thumbs from Nest `image_url` | Rule 14; algorithm pick first; refuse if not on list |
+| W03 | `/app/workout-log` | session log | `video_url` + `image_url` + how-to fields | Back returns to the list. 60 s set-rest popup. Skip set rest stays on this exercise. Skip exercise opens the next pending exercise, or summary if none remain. Weighted sets prefill 5 kg or `default_weight_kg`. Editing reps/weight copies to remaining unfinished sets. |
+| W03b | `/app/workout-hold` | hold seconds | figure/video | Back returns to the list. 60 s set-rest popup. Skip set rest stays on this exercise. How to › |
+| W03c | `/app/workout-rest` | `rest_after_sec` | — | 90 s between exercises; Skip rest; skip the screen when `rest_after_sec` is 0; then open the next pending exercise, or summary if none remain |
+| W04 | `/app/workout-swap` | `GET .../swap-options`, `POST .../swap` | candidate thumbs from Nest `image_url` | Rule 14; algorithm pick first; refuse if not on list. Client sends the session-exercise UUID. |
 | W05 | `/app/workout-skip` | skip + redo | — | Rule 15 confirm, then half-skip + helper; Redo while session open |
 | W06 | `/app/workout-paused` | pause | — | Rule 16. Resume returns to the list with the same exercise and unfinished sets. |
 | W07 | `/app/workout-cardio` | session cardio row | cardio thumb/video | Back returns to the list. Skip and Log cardio update the session row. How to ›; Beginner tip; change machine before log |
@@ -52,7 +52,7 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | T02 | `/app/address` | `address_line` + `address_country` | — | country India default; reopen parses `city` so the full line is not saved twice |
 | T03 | `/app/change-mobile` | phone OTP | — | — |
 | T04 | `/app/email` | email | — | — |
-| T05 | `/app/dob` | DOB | — | — |
+| T05 | `/app/dob` | DOB | — | Calendar picker; saves ISO `date_of_birth`. Under-18 still needs guardian consent. |
 | T06 | `/app/gender` | gender | — | — |
 | T07 | `/app/my-body` | height/weight | — | — |
 | T08 | `/app/safety-off` | safety toggle | — | — |
@@ -74,7 +74,7 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | Step ID | Screen title | Notes |
 |---------|----------------|-------|
 | `platform` | Before you start | `legal.consent` |
-| `about` | About you | minor → `guardian` |
+| `about` | About you | calendar DOB picker; ISO `date_of_birth`; minor → `guardian` |
 | `address` | Address | country India default, others from catalog list |
 | `experience` | Experience | level bands |
 | `trainPlace` | Training place | Gym / Home / No equipment |
@@ -114,8 +114,21 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
 
+## This run (2026-12-30) — APK 0.1.23
+- [ ] Bump to `0.1.23+24`. Build `dist/pocket-member-beige-0.1.23.apk` (fat, emulator) and `dist/pocket-member-beige-0.1.23-arm64.apk` (phone). Install on `emulator-5554`. Phone install waits on USB `adb devices`.
+
+## This run (2026-12-30) — Bug fixes and UI restyle
+- [x] Living map: DOB uses a calendar picker on signup and Settings. OTP boxes accept typing, paste, and backspace. Skip set rest stays on the same exercise. Skip exercise rest and skip exercise open the next pending exercise, or summary if none remain. Swap uses the session-exercise UUID. Restyle the whole app to the reference visual language. Keep current data and the existing bottom bar.
+- [x] `flutter analyze --no-pub`: 7 infos, 0 errors. `flutter test --no-pub`: 45 passed. Emulator `emulator-5554` debug build: OTP typed `12`, backspace left `1`, then `123456` enabled Verify. Settings DOB opened the January 1995 calendar. Skip set rest stayed on Smith Machine Hip Thrust. Skip exercise rest opened Air Squat - Hand behind the head. Skip exercise opened Split Squat Front Foot Elevated. Bottom bar stayed Home, Workout, Plan Setup, Settings.
+- Live swap: session rows carry session-exercise UUIDs distinct from catalog ids. `GET /api/sessions/:id/exercises/:sessionExerciseId/swap-options` without a token returns 401 `Missing Bearer token`. Home member `4561237891` with only Flat Bench got an empty replacement list. Gym member `4561237892` listed replacements. `POST .../swap` with `reason: busy` replaced Back Leg Swing On the Crossover Machine & Flat Bench with Dumbbell Curtsy Lunge, and emulator Swap replaced Power Squat Machine with Dumbbell Box Step Up. Nest was not changed.
+- Out of this round: bottom-bar redesign, mockup-only stats, Partner gym, Superadmin, FCM.
+
+## This run (2026-12-30) — APK 0.1.22
+- [x] Bumped to `0.1.22+23`. Built `dist/pocket-member-beige-0.1.22.apk` (fat, emulator) and `dist/pocket-member-beige-0.1.22-arm64.apk` (phone). Installed and launched `0.1.22` on `emulator-5554`. Phone was not in `adb devices`, so the arm64 APK was not installed on mobile. Removed `0.1.21` APKs from `dist/`.
+- Out of this round: Pocketgym-app, beige deploy, Partner gym, Superadmin, FCM.
+
 ## This run (2026-12-30) — Plan save errors
-- [ ] Debug signup `Plan was not saved` and Plan Setup `Failed to load plan days: statement timeout` with runtime logs. No speculative fix until logs confirm the failing endpoint.
+- [x] Debug signup `Plan was not saved` and Plan Setup `Failed to load plan days: statement timeout` with runtime logs. No speculative fix until logs confirm the failing endpoint.
 - [x] Logs confirmed `POST /plans/generate` 503 `Failed to load plan days: canceling statement due to statement timeout`. Live DB has 291750 `workout_plan_exercises` rows and no `day_id` index, so plan-day loads seq-scan. Added `day_id` indexes on the live database. Nest `GET /plans/active` now loads days, muscles, and exercises separately. Vercel production deploy was blocked because the commit author is not matched to the Vercel account. Live beige `POST /plans/generate` returned 201 after the indexes.
 - Out of this round: Flutter workout flow, Partner gym, Superadmin, FCM.
 

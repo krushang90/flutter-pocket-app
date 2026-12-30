@@ -17,7 +17,7 @@ class PlanEndedScreen extends ConsumerWidget {
             .trim();
     final date = expires.isEmpty ? 'the expiry date' : expires;
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [

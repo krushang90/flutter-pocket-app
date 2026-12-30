@@ -30,7 +30,7 @@ class ShellScaffold extends StatelessWidget {
     return TabShellScope(
       currentPath: currentPath,
       child: Scaffold(
-        backgroundColor: AppColors.bg,
+        backgroundColor: AppColors.canvasGrey,
         body: navigationShell,
         bottomNavigationBar: PocketShellTabs(
           selectedIndex: index,

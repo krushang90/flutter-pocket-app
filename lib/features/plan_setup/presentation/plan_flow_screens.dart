@@ -597,7 +597,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     final prefs = ref.watch(final9PrefsProvider).prefs;
     if (!EquipmentCatalogRegistry.usesLiveCatalog) {
       return Scaffold(
-        backgroundColor: AppColors.bg,
+        backgroundColor: AppColors.canvasGrey,
         body: SafeArea(
           child: Column(
             children: [
@@ -614,7 +614,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     final catalogAsync = ref.watch(equipmentCatalogProvider);
     if (catalogAsync.isLoading && equipmentCatalogForUi.isEmpty) {
       return const Scaffold(
-        backgroundColor: AppColors.bg,
+        backgroundColor: AppColors.canvasGrey,
         body: SafeArea(child: Center(child: CircularProgressIndicator())),
       );
     }
@@ -623,7 +623,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
           ? memberFacingError(catalogAsync.error)
           : 'No equipment yet. Try again.';
       return Scaffold(
-        backgroundColor: AppColors.bg,
+        backgroundColor: AppColors.canvasGrey,
         body: SafeArea(
           child: Column(
             children: [
@@ -646,7 +646,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
         }
       },
       child: Scaffold(
-        backgroundColor: AppColors.bg,
+        backgroundColor: AppColors.canvasGrey,
         body: SafeArea(
           child: Column(
             children: [
@@ -992,7 +992,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
   Widget build(BuildContext context) {
     if (!EquipmentCatalogRegistry.usesLiveCatalog) {
       return Scaffold(
-        backgroundColor: AppColors.bg,
+        backgroundColor: AppColors.canvasGrey,
         body: SafeArea(
           child: Column(
             children: [
@@ -1009,7 +1009,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
     ref.watch(equipmentCatalogProvider);
     if (equipmentCatalogForUi.isEmpty) {
       return Scaffold(
-        backgroundColor: AppColors.bg,
+        backgroundColor: AppColors.canvasGrey,
         body: SafeArea(
           child: Column(
             children: [
@@ -1090,7 +1090,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
         ),
     ].where((cat) => cat.items.isNotEmpty).toList();
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -1486,7 +1486,7 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
     final usingCustom =
         ref.watch(final9PrefsProvider).prefs.planType == 'custom';
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -2180,7 +2180,7 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
         await _onBackAttempt();
       },
       child: Scaffold(
-        backgroundColor: AppColors.bg,
+        backgroundColor: AppColors.canvasGrey,
         body: SafeArea(
           child: Column(
             children: [
@@ -2485,7 +2485,7 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
     final consentBody = customConsentBody(content);
     final firstSave = widget.firstSave;
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: Stack(
         children: [
           const ColoredBox(color: AppColors.bg, child: SizedBox.expand()),
@@ -2694,7 +2694,7 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
             medicalOptions.isEmpty &&
             !catalogAsync.isLoading);
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -3164,7 +3164,7 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
         ? 'Building your plan…'
         : 'Your new plan is ready';
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -3298,7 +3298,7 @@ class ExercisesChangedScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: Stack(
         children: [
           SafeArea(

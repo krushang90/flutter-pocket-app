@@ -91,7 +91,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
         : formatPhoneLabel(auth.phone);
 
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

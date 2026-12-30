@@ -230,7 +230,7 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
     });
 
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
@@ -747,25 +747,18 @@ class _AboutBody extends ConsumerStatefulWidget {
 
 class _AboutBodyState extends ConsumerState<_AboutBody> {
   late final TextEditingController _name;
-  late final TextEditingController _dob;
   late final TextEditingController _email;
 
   @override
   void initState() {
     super.initState();
     _name = TextEditingController(text: widget.draft.fullName);
-    _dob = TextEditingController(
-      text: widget.draft.dateOfBirth.isEmpty
-          ? ''
-          : formatDobDisplay(widget.draft.dateOfBirth),
-    );
     _email = TextEditingController(text: widget.draft.email);
   }
 
   @override
   void dispose() {
     _name.dispose();
-    _dob.dispose();
     _email.dispose();
     super.dispose();
   }
@@ -794,15 +787,9 @@ class _AboutBodyState extends ConsumerState<_AboutBody> {
         ),
         const SizedBox(height: 12),
         const PocketFieldLabel('Date of birth'),
-        PocketTextField(
-          controller: _dob,
-          hint: '01 / 05 / 1995',
-          keyboardType: TextInputType.datetime,
-          inputFormatters: [DobSlashFormatter()],
-          onChanged: (v) {
-            final iso = parseDobInput(v);
-            if (iso != null) set((d) => d.dateOfBirth = iso);
-          },
+        PocketDobField(
+          iso: draft.dateOfBirth,
+          onPicked: (iso) => set((d) => d.dateOfBirth = iso),
         ),
         const SizedBox(height: 6),
         const Text(

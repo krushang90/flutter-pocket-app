@@ -66,7 +66,7 @@ class _PartnerGymScreenState extends ConsumerState<PartnerGymScreen> {
     final gym = _linked?['gym'];
     final linkedId = gym is Map ? '${gym['id'] ?? ''}' : '';
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
