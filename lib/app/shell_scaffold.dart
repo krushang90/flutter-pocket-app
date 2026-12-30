@@ -57,48 +57,69 @@ class PocketShellTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.card,
-        border: Border(top: BorderSide(color: AppColors.border)),
-      ),
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
+      color: AppColors.canvasGrey,
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
       child: SafeArea(
         top: false,
-        child: Row(
-          children: [
-            for (var i = 0; i < tabs.length; i++)
-              Expanded(
-                child: InkWell(
-                  onTap: () => onSelected(i),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        i < PocketMemberTabs.icons.length
-                            ? PocketMemberTabs.icons[i]
-                            : tabs[i].icon,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
+          decoration: BoxDecoration(
+            color: AppColors.card,
+            borderRadius: BorderRadius.circular(28),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x14000000),
+                blurRadius: 16,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              for (var i = 0; i < tabs.length; i++)
+                Expanded(
+                  child: InkWell(
+                    onTap: () => onSelected(i),
+                    borderRadius: BorderRadius.circular(22),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      decoration: BoxDecoration(
                         color: i == selectedIndex
-                            ? AppColors.orange
-                            : AppColors.navy,
+                            ? AppColors.peach
+                            : AppColors.transparent,
+                        borderRadius: BorderRadius.circular(22),
                       ),
-                      const SizedBox(height: 2),
-                      Text(
-                        tabs[i].label,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: i == selectedIndex
-                              ? FontWeight.w800
-                              : FontWeight.w600,
-                          color: i == selectedIndex
-                              ? AppColors.orange
-                              : AppColors.muted,
-                        ),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            i < PocketMemberTabs.icons.length
+                                ? PocketMemberTabs.icons[i]
+                                : tabs[i].icon,
+                            color: i == selectedIndex
+                                ? AppColors.orange
+                                : AppColors.navy,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            tabs[i].label,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: i == selectedIndex
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                              color: i == selectedIndex
+                                  ? AppColors.orange
+                                  : AppColors.muted,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
       ),
     );

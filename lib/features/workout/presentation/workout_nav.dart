@@ -237,7 +237,7 @@ class _SetRestDialogState extends ConsumerState<_SetRestDialog> {
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || _closed) return;
       final rest = ref.read(workoutSessionProvider).rest;
-      if (rest == null || rest.remainingSec() <= 0) {
+      if (rest == null || (!rest.paused && rest.remainingSec() <= 0)) {
         ref.read(workoutSessionProvider.notifier).onRestExpired();
         _closeDialog();
         return;
@@ -258,86 +258,82 @@ class _SetRestDialogState extends ConsumerState<_SetRestDialog> {
     final left = rest?.remainingSec() ?? 0;
     final total = rest?.totalSec ?? setRestSecondsDefault;
     final progress = total <= 0 ? 0.0 : (left / total).clamp(0.0, 1.0);
-    return AlertDialog(
-      backgroundColor: AppColors.navy,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      title: const Text(
-        'REST TIMER',
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          color: AppColors.orange,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.8,
-          fontSize: 13,
-        ),
-      ),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 160,
-            height: 160,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                CircularProgressIndicator(
-                  value: progress,
-                  strokeWidth: 10,
-                  backgroundColor: AppColors.restFill,
-                  color: AppColors.orange,
-                ),
-                Text(
-                  formatClock(left),
-                  style: const TextStyle(
-                    color: AppColors.onNavy,
-                    fontSize: 36,
-                    fontWeight: FontWeight.w800,
+    return Dialog(
+      backgroundColor: AppColors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            PocketHeroCard(
+              padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const PocketHeroPill(label: 'REST TIMER'),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    width: 180,
+                    height: 180,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        SizedBox(
+                          width: 180,
+                          height: 180,
+                          child: CircularProgressIndicator(
+                            value: progress,
+                            strokeWidth: 12,
+                            strokeCap: StrokeCap.round,
+                            backgroundColor: const Color(0x33FFFFFF),
+                            color: AppColors.orange,
+                          ),
+                        ),
+                        Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              formatClock(left),
+                              style: const TextStyle(
+                                color: AppColors.onNavy,
+                                fontSize: 40,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            Text(
+                              'of ${formatClock(total)} total',
+                              style: const TextStyle(
+                                color: AppColors.orange,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              IconButton(
-                onPressed: left <= setRestSecondsMin
-                    ? null
-                    : () => ref
-                        .read(workoutSessionProvider.notifier)
-                        .adjustRest(-restSecondsStep),
-                icon: const Icon(Icons.remove_circle_outline),
-                color: AppColors.onNavy,
+                  const SizedBox(height: 14),
+                  _RestAdjustRow(
+                    left: left,
+                    paused: rest?.paused == true,
+                    minSec: setRestSecondsMin,
+                    maxReached: (rest?.totalSec ?? 0) >= setRestSecondsMax,
+                  ),
+                ],
               ),
-              IconButton(
-                onPressed: (rest?.totalSec ?? 0) >= setRestSecondsMax
-                    ? null
-                    : () => ref
-                        .read(workoutSessionProvider.notifier)
-                        .adjustRest(restSecondsStep),
-                icon: const Icon(Icons.add_circle_outline),
-                color: AppColors.onNavy,
-              ),
-            ],
-          ),
-        ],
-      ),
-      actions: [
-        TextButton(
-          onPressed: () {
-            ref.read(workoutSessionProvider.notifier).skipRest();
-            _closeDialog();
-          },
-          child: const Text(
-            'Skip rest',
-            style: TextStyle(
-              color: AppColors.orange,
-              fontWeight: FontWeight.w800,
             ),
-          ),
+            const SizedBox(height: 12),
+            PocketGradientButton(
+              onPressed: () {
+                ref.read(workoutSessionProvider.notifier).skipRest();
+                _closeDialog();
+              },
+              child: const Text('Skip rest'),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
@@ -358,7 +354,7 @@ class _WorkoutRestScreenState extends ConsumerState<WorkoutRestScreen> {
     _tick = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted) return;
       final rest = ref.read(workoutSessionProvider).rest;
-      if (rest == null || rest.remainingSec() <= 0) {
+      if (rest == null || (!rest.paused && rest.remainingSec() <= 0)) {
         ref.read(workoutSessionProvider.notifier).onRestExpired();
         unawaited(_leave());
         return;
@@ -385,130 +381,244 @@ class _WorkoutRestScreenState extends ConsumerState<WorkoutRestScreen> {
     final left = rest?.remainingSec() ?? 0;
     final total = rest?.totalSec ?? exerciseRestSecondsDefault;
     final progress = total <= 0 ? 0.0 : (left / total).clamp(0.0, 1.0);
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        returnToWorkoutList(context);
+      },
+      child: Scaffold(
       backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const PocketNavHeader(title: 'Rest', showBack: false),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-                decoration: BoxDecoration(
-                  color: AppColors.navy,
-                  borderRadius: BorderRadius.circular(28),
-                ),
-                child: Column(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: const Color(0x33F26522),
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: const Text(
-                        'REST TIMER',
-                        style: TextStyle(
-                          color: AppColors.orange,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.8,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    SizedBox(
-                      width: 200,
-                      height: 200,
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          SizedBox(
-                            width: 200,
-                            height: 200,
-                            child: CircularProgressIndicator(
-                              value: progress,
-                              strokeWidth: 12,
-                              backgroundColor: AppColors.restFill,
-                              color: AppColors.orange,
+        child: Column(
+          children: [
+            const SizedBox(height: 8),
+            PocketNavHeader(
+              title: 'Rest',
+              onBack: () => returnToWorkoutList(context),
+            ),
+            Expanded(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                child: PocketHeroCard(
+                  padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+                  radius: 28,
+                  child: Column(
+                    children: [
+                      const PocketHeroPill(label: 'REST TIMER'),
+                      const SizedBox(height: 22),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          final size =
+                              constraints.maxWidth.clamp(160.0, 240.0);
+                          return SizedBox(
+                            width: size,
+                            height: size,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                SizedBox(
+                                  width: size,
+                                  height: size,
+                                  child: CircularProgressIndicator(
+                                    value: progress,
+                                    strokeWidth: 16,
+                                    strokeCap: StrokeCap.round,
+                                    backgroundColor: const Color(0x33FFFFFF),
+                                    color: AppColors.orange,
+                                  ),
+                                ),
+                                Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      formatClock(left),
+                                      style: TextStyle(
+                                        color: AppColors.onNavy,
+                                        fontSize: size < 220 ? 44 : 52,
+                                        fontWeight: FontWeight.w800,
+                                        height: 1,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 6),
+                                    const Text(
+                                      'REMAINING',
+                                      style: TextStyle(
+                                        color: AppColors.whiteMuted,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 0.8,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'of ${formatClock(total)} total',
+                                      style: const TextStyle(
+                                        color: AppColors.orange,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
-                          ),
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                formatClock(left),
-                                style: const TextStyle(
-                                  color: AppColors.onNavy,
-                                  fontSize: 48,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                              const Text(
-                                'REMAINING',
-                                style: TextStyle(
-                                  color: AppColors.whiteMuted,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.8,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              Text(
-                                'of ${formatClock(total)} total',
-                                style: const TextStyle(
-                                  color: AppColors.whiteMuted,
-                                  fontSize: 13,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
+                          );
+                        },
                       ),
-                    ),
-                    const SizedBox(height: 18),
-                    const Text(
-                      'Breathe and get ready for the next exercise.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: AppColors.whiteMuted),
-                    ),
-                    const SizedBox(height: 16),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        IconButton(
-                          onPressed: left <= exerciseRestSecondsMin
-                              ? null
-                              : () => ref
-                                  .read(workoutSessionProvider.notifier)
-                                  .adjustRest(-restSecondsStep),
-                          icon: const Icon(Icons.remove_circle_outline, size: 32),
-                          color: AppColors.onNavy,
-                        ),
-                        const SizedBox(width: 16),
-                        IconButton(
-                          onPressed: (rest?.totalSec ?? 0) >= exerciseRestSecondsMax
-                              ? null
-                              : () => ref
-                                  .read(workoutSessionProvider.notifier)
-                                  .adjustRest(restSecondsStep),
-                          icon: const Icon(Icons.add_circle_outline, size: 32),
-                          color: AppColors.onNavy,
-                        ),
-                      ],
-                    ),
-                  ],
+                      const SizedBox(height: 18),
+                      const Text(
+                        'Deep breath in · Relax your shoulders',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: AppColors.whiteMuted),
+                      ),
+                      const SizedBox(height: 16),
+                      _RestAdjustRow(
+                        left: left,
+                        paused: rest?.paused == true,
+                        minSec: exerciseRestSecondsMin,
+                        maxReached:
+                            (rest?.totalSec ?? 0) >= exerciseRestSecondsMax,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              const Spacer(),
-              PocketPrimaryButton(
-                label: 'Skip rest',
+            ),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              decoration: const BoxDecoration(
+                color: AppColors.card,
+                border: Border(top: BorderSide(color: AppColors.cardLine)),
+              ),
+              child: PocketGradientButton(
                 onPressed: () {
                   ref.read(workoutSessionProvider.notifier).skipRest();
                   unawaited(_leave());
                 },
+                child: const Text('Skip rest'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+    );
+  }
+}
+
+class _RestAdjustRow extends ConsumerWidget {
+  const _RestAdjustRow({
+    required this.left,
+    required this.paused,
+    required this.minSec,
+    required this.maxReached,
+  });
+
+  final int left;
+  final bool paused;
+  final int minSec;
+  final bool maxReached;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Row(
+      children: [
+        Expanded(
+          child: _RestChip(
+            label: '-15s',
+            onTap: left <= minSec
+                ? null
+                : () => ref
+                    .read(workoutSessionProvider.notifier)
+                    .adjustRest(-restSecondsStep),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _RestChip(
+            label: paused ? 'Resume' : 'Pause',
+            icon: paused ? Icons.play_arrow : Icons.pause,
+            accent: true,
+            onTap: () {
+              final notifier = ref.read(workoutSessionProvider.notifier);
+              if (paused) {
+                notifier.resumeRest();
+              } else {
+                notifier.pauseRest();
+              }
+            },
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: _RestChip(
+            label: '+15s',
+            onTap: maxReached
+                ? null
+                : () => ref
+                    .read(workoutSessionProvider.notifier)
+                    .adjustRest(restSecondsStep),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RestChip extends StatelessWidget {
+  const _RestChip({
+    required this.label,
+    required this.onTap,
+    this.accent = false,
+    this.icon,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final bool accent;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = onTap == null
+        ? AppColors.whiteMuted
+        : accent
+            ? AppColors.orange
+            : AppColors.onNavy;
+    return Material(
+      color: accent ? const Color(0x33F26522) : const Color(0x22FFFFFF),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: accent ? const Color(0x66F26522) : const Color(0x22FFFFFF),
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 16, color: color),
+                const SizedBox(width: 4),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
               ),
             ],
           ),

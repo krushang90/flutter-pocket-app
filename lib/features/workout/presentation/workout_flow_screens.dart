@@ -279,36 +279,19 @@ String _exerciseHowTo(Map<String, dynamic>? exercise) {
       'Follow the demo for this exercise. Stop if you feel pain.';
 }
 
-String _musclesWorkedLine(Map<String, dynamic>? exercise, String fallback) {
-  final names = <String>[];
-  for (final key in ['primary_muscles', 'secondary_muscles', 'third_muscles']) {
-    final raw = exercise?[key];
-    if (raw is! List) continue;
-    for (final row in raw) {
-      final name = '$row'.trim().replaceAll('_', ' ');
-      if (name.isEmpty) continue;
-      final pretty = name[0].toUpperCase() + name.substring(1);
-      if (!names.contains(pretty)) names.add(pretty);
-    }
-  }
-  if (names.isEmpty) return fallback;
-  return names.join(' · ');
-}
-
-String _alsoWorksLine(Map<String, dynamic>? exercise) {
-  final names = <String>[];
-  for (final key in ['secondary_muscles', 'third_muscles']) {
-    final raw = exercise?[key];
-    if (raw is! List) continue;
-    for (final row in raw) {
-      final name = '$row'.trim().replaceAll('_', ' ');
-      if (name.isEmpty) continue;
-      final pretty = name[0].toUpperCase() + name.substring(1);
-      if (!names.contains(pretty)) names.add(pretty);
-    }
-  }
-  if (names.isEmpty) return '';
-  return 'Also works ${names.join(', ')}';
+List<String> _howToSteps(String howTo) {
+  final lines = howTo
+      .split(RegExp(r'[\n\r]+'))
+      .map((s) => s.replaceFirst(RegExp(r'^\d+[\).\s-]+'), '').trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  if (lines.length > 1) return lines;
+  final sentences = howTo
+      .split(RegExp(r'(?<=[.!?])\s+'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  return sentences.isEmpty ? [howTo] : sentences;
 }
 
 List<int> _holdSeconds(
@@ -576,6 +559,121 @@ String _progressLine(ActiveSession? session) {
   final index = ids.indexOf(session.currentId ?? '');
   final n = index < 0 ? 1 : index + 1;
   return '$label $n of ${ids.isEmpty ? 1 : ids.length}';
+}
+
+String _exerciseOrdinal(ActiveSession? session) {
+  if (session == null || session.exerciseIds.isEmpty) return '1 of 1';
+  final i = session.currentIndex.clamp(0, session.exerciseIds.length - 1);
+  return '${i + 1} of ${session.exerciseIds.length}';
+}
+
+String? _nextExerciseTitle(ActiveSession? session) {
+  if (session == null) return null;
+  final next = nextPendingExerciseIndex(session);
+  if (next == null) return null;
+  final id = session.exerciseIds[next];
+  final raw = session.exercisesById[id];
+  final title = raw == null ? '' : ExerciseView.fromMap(raw).title.trim();
+  return title.isEmpty ? null : title;
+}
+
+class _LogActionButton extends StatelessWidget {
+  const _LogActionButton({
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+    this.busy = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final FutureOr<void> Function()? onPressed;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: busy || onPressed == null
+          ? null
+          : () {
+              final result = onPressed!();
+              if (result is Future) {
+                unawaited(result);
+              }
+            },
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.navy,
+        backgroundColor: AppColors.card,
+        side: const BorderSide(color: AppColors.border),
+        minimumSize: const Size.fromHeight(48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      ),
+      child: busy
+          ? const SizedBox(
+              width: 18,
+              height: 18,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 18),
+                const SizedBox(width: 6),
+                Text(label, style: const TextStyle(fontWeight: FontWeight.w800)),
+              ],
+            ),
+    );
+  }
+}
+
+class _NextExerciseButton extends StatelessWidget {
+  const _NextExerciseButton({
+    required this.title,
+    required this.onPressed,
+    this.busy = false,
+  });
+
+  final String? title;
+  final Future<void> Function() onPressed;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final finish = title == null;
+    return PocketGradientButton(
+      height: 56,
+      busy: busy,
+      onPressed: onPressed,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  finish ? 'Finish workout' : 'Next exercise',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+                if (!finish)
+                  Text(
+                    'Up next: $title',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const Icon(Icons.chevron_right),
+        ],
+      ),
+    );
+  }
 }
 
 double _blockProgress(ActiveSession? session) {
@@ -909,9 +1007,8 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
     final last = exercise['last'] ?? exercise['last_time'];
     final hint = exercise['weight_hint'];
     final muscle = view.muscle ?? view.block ?? 'Muscles';
-    final muscles = _musclesWorkedLine(exercise, muscle);
-    final alsoWorks = _alsoWorksLine(exercise);
     final progress = _blockProgress(ui.session);
+    final currentSet = sets.indexWhere((set) => set.status != SetStatus.done);
 
     return Scaffold(
       backgroundColor: AppColors.canvasGrey,
@@ -922,55 +1019,40 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               padding: const EdgeInsets.fromLTRB(4, 4, 12, 0),
               child: Row(
                 children: [
-                  IconButton(
-                    onPressed: () => returnToWorkoutList(context),
-                    icon: Container(
-                      width: 36,
-                      height: 36,
-                      decoration: BoxDecoration(
-                        color: AppColors.card,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: const Icon(Icons.chevron_left, color: AppColors.navy, size: 24),
-                    ),
+                  PocketSquareButton(
+                    icon: Icons.chevron_left,
+                    onTap: () => returnToWorkoutList(context),
+                    semanticLabel: 'Back',
                   ),
                   Expanded(
-                    child: Text.rich(
-                      TextSpan(
-                        style: const TextStyle(
-                          color: AppColors.muted,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 13,
-                        ),
-                        children: [
-                          TextSpan(text: '${_progressLine(ui.session)}  '),
-                          TextSpan(
-                            text: '≈ ${_sessionKcal(ui.session)} kcal so far',
-                            style: const TextStyle(color: AppColors.orange, fontWeight: FontWeight.w800),
+                    child: Column(
+                      children: [
+                        Text(
+                          'Exercise ${_exerciseOrdinal(ui.session)}',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: AppColors.navy,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 16,
                           ),
-                        ],
-                      ),
-                      textAlign: TextAlign.center,
+                        ),
+                        Text(
+                          '≈ ${_sessionKcal(ui.session)} kcal so far',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: AppColors.orange,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                  Semantics(
-                    button: true,
-                    label: 'Pause',
-                    child: InkWell(
-                      onTap: () => returnToWorkoutList(context),
-                      customBorder: const CircleBorder(),
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          color: AppColors.card,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: const Icon(Icons.pause, color: AppColors.navy, size: 18),
-                      ),
-                    ),
+                  PocketSquareButton(
+                    icon: Icons.pause,
+                    onTap: () => returnToWorkoutList(context),
+                    iconSize: 18,
+                    semanticLabel: 'Pause',
                   ),
                 ],
               ),
@@ -991,197 +1073,210 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
                 children: [
-                  Container(
+                  PocketHeroCard(
                     padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.navy,
-                      borderRadius: BorderRadius.circular(22),
-                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ExerciseDemoPlayer(view: view, height: 160),
+                        Stack(
+                          children: [
+                            InkWell(
+                              onTap: () {
+                                final url = view.imageUrl;
+                                if (url == null || url.isEmpty) return;
+                                showCanvasSheet<void>(
+                                  context: context,
+                                  child: CanvasSheetBody(
+                                    title: view.title,
+                                    children: [
+                                      PocketNetworkImage(url: url, size: 240),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        '$muscle · tap to see the photo',
+                                        style: const TextStyle(color: AppColors.muted),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                              child: ExerciseDemoPlayer(view: view, height: 160),
+                            ),
+                            if ((view.imageUrl ?? '').trim().isNotEmpty)
+                              Positioned(
+                                left: 8,
+                                top: 8,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xCC111827),
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  child: const Text(
+                                    'Tap for photo',
+                                    style: TextStyle(
+                                      color: AppColors.onNavy,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            if ((view.imageUrl ?? '').trim().isNotEmpty)
+                              Positioned(
+                                right: 0,
+                                top: 0,
+                                child: FavouriteHeart(
+                                  exercise: exercise,
+                                  boxed: true,
+                                ),
+                              ),
+                          ],
+                        ),
                         const SizedBox(height: 12),
+                        Text(
+                          view.title,
+                          style: const TextStyle(
+                            color: AppColors.onNavy,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            PocketHeroPill(label: muscle),
+                            PocketHeroPill(
+                              muted: true,
+                              label: view.detailsLine.contains('min')
+                                  ? view.detailsLine
+                                  : '${exercise['sets'] ?? sets.length} × ${exercise['reps'] ?? '10-12'} reps',
+                            ),
+                            const PocketHeroPill(muted: true, label: 'Rest 60s'),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        const Divider(color: Color(0x33FFFFFF), height: 1),
+                        const SizedBox(height: 10),
                         Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Expanded(
                               child: Text(
-                                view.title,
+                                _lastTimeLine(last, hint) ??
+                                    'Pick a weight for 10–12 clean reps.',
                                 style: const TextStyle(
-                                  color: AppColors.onNavy,
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w800,
+                                  color: AppColors.whiteMuted,
+                                  height: 1.3,
                                 ),
                               ),
                             ),
-                            FavouriteHeart(exercise: exercise),
+                            TextButton(
+                              onPressed: () =>
+                                  context.push('/app/workout-body', extra: exercise),
+                              style: TextButton.styleFrom(
+                                foregroundColor: AppColors.navy,
+                                backgroundColor: AppColors.card,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                              ),
+                              child: const Text(
+                                'How to ›',
+                                style: TextStyle(fontWeight: FontWeight.w800),
+                              ),
+                            ),
                           ],
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          view.detailsLine.contains('min')
-                              ? view.detailsLine
-                              : '${exercise['sets'] ?? 3} sets × ${exercise['reps'] ?? '10-12'} reps · 60 s rest',
-                          style: const TextStyle(color: AppColors.whiteMuted),
-                        ),
-                        Text(
-                          '≈ ${_exerciseKcal(exercise)} kcal this exercise',
-                          style: const TextStyle(
-                            color: AppColors.orange,
-                            fontWeight: FontWeight.w700,
-                          ),
                         ),
                       ],
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  InkWell(
-                    onTap: () {
-                      final url = view.imageUrl;
-                      if (url == null || url.isEmpty) return;
-                      showCanvasSheet<void>(
-                        context: context,
-                        child: CanvasSheetBody(
-                          title: view.title,
-                          children: [
-                            PocketNetworkImage(url: url, size: 240),
-                            const SizedBox(height: 8),
-                            Text(
-                              '${_blockLabel(exercise)} · tap to see the photo',
-                              style: const TextStyle(color: AppColors.muted),
-                            ),
-                          ],
-                        ),
-                      );
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Row(
-                        children: [
-                          ExerciseThumb(view: view, size: 44),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  view.title,
-                                  style: const TextStyle(
-                                    color: AppColors.navy,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  '${_blockLabel(exercise)} · tap to see the photo',
-                                  style: const TextStyle(
-                                    color: AppColors.muted,
-                                    fontSize: 12,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: InkWell(
-                      onTap: () => context.push('/app/workout-body', extra: exercise),
-                      borderRadius: BorderRadius.circular(99),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: AppColors.peach,
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                        child: Text(
-                          'Muscles worked: $muscles ›',
-                          style: const TextStyle(
-                            color: AppColors.orange,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 13,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (alsoWorks.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      alsoWorks,
-                      style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                    ),
-                  ],
-                  const SizedBox(height: 10),
-                  Align(
-                    alignment: Alignment.centerLeft,
-                    child: OutlinedButton(
-                      onPressed: () => context.push('/app/workout-body', extra: exercise),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.orange,
-                        side: const BorderSide(color: AppColors.orange),
-                        minimumSize: const Size(0, 36),
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(99)),
-                      ),
-                      child: const Text('How to ›', style: TextStyle(fontWeight: FontWeight.w800)),
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppColors.peach,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      _lastTimeLine(last, hint) ??
-                          'Choose a weight you can lift for 10–12 reps with good form.',
-                      style: const TextStyle(color: AppColors.orangeDeep, height: 1.35),
                     ),
                   ),
                   const SizedBox(height: 14),
                   PocketSurfaceCard(
                     child: Column(
                       children: [
-                        const Align(
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            'Log Sets',
-                            style: TextStyle(
-                              color: AppColors.navy,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 18,
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Log Sets',
+                                style: TextStyle(
+                                  color: AppColors.navy,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 18,
+                                ),
+                              ),
                             ),
-                          ),
+                            Text(
+                              '≈ ${_exerciseKcal(exercise)} kcal this move',
+                              style: const TextStyle(
+                                color: AppColors.muted,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 8),
                         const Row(
                           children: [
-                            SizedBox(width: 52),
+                            SizedBox(
+                              width: 36,
+                              child: Text(
+                                'SET',
+                                style: TextStyle(
+                                  color: AppColors.muted,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
                             Expanded(
                               child: Text(
-                                'Reps',
+                                'REPS',
                                 textAlign: TextAlign.center,
-                                style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700),
+                                style: TextStyle(
+                                  color: AppColors.muted,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 11,
+                                ),
                               ),
                             ),
                             SizedBox(width: 8),
                             Expanded(
                               child: Text(
-                                'kg',
+                                'WEIGHT (KG)',
                                 textAlign: TextAlign.center,
-                                style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700),
+                                style: TextStyle(
+                                  color: AppColors.muted,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 11,
+                                ),
                               ),
                             ),
-                            SizedBox(width: 52),
+                            SizedBox(
+                              width: 52,
+                              child: Text(
+                                'DONE',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: AppColors.muted,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
                           ],
                         ),
-                        for (var i = 0; i < sets.length; i++) _setRow(i, sets[i]),
+                        for (var i = 0; i < sets.length; i++)
+                          _setRow(i, sets[i], current: i == currentSet),
                         const SizedBox(height: 12),
                         if (!_isFloor(exercise) && !_isPro(exercise))
                           Row(
@@ -1217,14 +1312,20 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+              decoration: const BoxDecoration(
+                color: AppColors.card,
+                border: Border(top: BorderSide(color: AppColors.cardLine)),
+              ),
               child: Column(
                 children: [
                   Row(
                     children: [
                       Expanded(
-                        child: PocketGhostButton(
+                        child: _LogActionButton(
+                          icon: Icons.swap_horiz,
                           label: 'Swap',
                           busy: _swapping,
                           onPressed: _isFloorLocked(exercise) ? null : _swap,
@@ -1232,7 +1333,8 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: PocketGhostButton(
+                        child: _LogActionButton(
+                          icon: Icons.skip_next,
                           label: 'Skip',
                           busy: _skipping,
                           onPressed: _skip,
@@ -1241,8 +1343,8 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  PocketPrimaryButton(
-                    label: 'Next exercise',
+                  _NextExerciseButton(
+                    title: _nextExerciseTitle(ui.session),
                     busy: _completing,
                     onPressed: () async {
                       if (_completing) return;
@@ -1262,6 +1364,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                   if (_showSafetyWarning(ref))
                     const Text(
                       'Stop if you feel chest pain, dizziness or severe breathlessness, and seek medical help.',
+                      textAlign: TextAlign.center,
                       style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
                     ),
                 ],
@@ -1273,7 +1376,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
     );
   }
 
-  Widget _setRow(int i, SetLog set) {
+  Widget _setRow(int i, SetLog set, {required bool current}) {
     _reps.putIfAbsent(i, () => TextEditingController(text: set.reps));
     _kg.putIfAbsent(
       i,
@@ -1286,15 +1389,32 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
       ),
     );
     final done = set.status == SetStatus.done;
+    final accent = done
+        ? AppColors.teal
+        : current
+            ? AppColors.orange
+            : AppColors.border;
+    final boxFill = done
+        ? const Color(0xFFE7F6F1)
+        : current
+            ? AppColors.peach
+            : AppColors.chipGrey;
     return Padding(
       padding: const EdgeInsets.only(top: 8),
       child: Row(
         children: [
           SizedBox(
-            width: 52,
+            width: 28,
             child: Text(
-              'Set ${i + 1}',
-              style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w700),
+              '${i + 1}',
+              style: TextStyle(
+                color: done
+                    ? AppColors.teal
+                    : current
+                        ? AppColors.orange
+                        : AppColors.muted,
+                fontWeight: FontWeight.w800,
+              ),
             ),
           ),
           Expanded(
@@ -1302,7 +1422,19 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               controller: _reps[i],
               textAlign: TextAlign.center,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(hintText: ''),
+              decoration: InputDecoration(
+                hintText: '',
+                filled: true,
+                fillColor: boxFill,
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: accent),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: accent, width: 1.5),
+                ),
+              ),
               onChanged: (v) {
                 ref.read(workoutSessionProvider.notifier).updateSetReps(i, v);
                 _syncCopiedSets();
@@ -1315,7 +1447,25 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               controller: _kg[i],
               textAlign: TextAlign.center,
               keyboardType: TextInputType.number,
-              decoration: const InputDecoration(hintText: ''),
+              decoration: InputDecoration(
+                hintText: '',
+                suffixText: 'kg',
+                suffixStyle: const TextStyle(
+                  color: AppColors.muted,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+                filled: true,
+                fillColor: boxFill,
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: accent),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: accent, width: 1.5),
+                ),
+              ),
               onChanged: (v) {
                 ref
                     .read(workoutSessionProvider.notifier)
@@ -1344,22 +1494,33 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                       if (mounted) setState(() => _completing = false);
                     }
                   },
-            customBorder: done
-                ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
-                : const CircleBorder(),
+            customBorder: const CircleBorder(),
             child: Container(
               width: 40,
               height: 40,
               decoration: BoxDecoration(
-                color: done ? AppColors.orange : AppColors.card,
-                shape: done ? BoxShape.rectangle : BoxShape.circle,
-                borderRadius: done ? BorderRadius.circular(10) : null,
-                border: Border.all(color: AppColors.orange),
+                color: done
+                    ? AppColors.teal
+                    : current
+                        ? AppColors.peach
+                        : AppColors.chipGrey,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: done
+                      ? AppColors.teal
+                      : current
+                          ? AppColors.orange
+                          : AppColors.border,
+                ),
               ),
               child: Icon(
                 Icons.check,
                 size: 20,
-                color: done ? AppColors.onOrange : AppColors.orange,
+                color: done
+                    ? AppColors.onOrange
+                    : current
+                        ? AppColors.orange
+                        : AppColors.muted,
               ),
             ),
           ),
@@ -3234,51 +3395,122 @@ class _WorkoutRatingScreenState extends ConsumerState<WorkoutRatingScreen> {
   }
 }
 
-class WorkoutBodyMapScreen extends ConsumerWidget {
+class WorkoutBodyMapScreen extends ConsumerStatefulWidget {
   const WorkoutBodyMapScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<WorkoutBodyMapScreen> createState() =>
+      _WorkoutBodyMapScreenState();
+}
+
+class _WorkoutBodyMapScreenState extends ConsumerState<WorkoutBodyMapScreen> {
+  var _showBack = false;
+
+  @override
+  Widget build(BuildContext context) {
     final extra = GoRouterState.of(context).extra;
     final exercise = extra is Map ? Map<String, dynamic>.from(extra) : null;
     final title = exercise == null ? 'Exercise' : ExerciseView.fromMap(exercise).title;
     final view = exercise == null ? null : ExerciseView.fromMap(exercise);
     final muscle = view?.muscle ?? view?.block;
     final howTo = _exerciseHowTo(exercise);
+    final chips = _guideChips(exercise, view, muscle);
+    final mistakes = _mistakeRows(
+      _exerciseText(exercise, const ['common_mistakes']),
+    );
+    final liveFigure =
+        '${exercise?['figure_url'] ?? ''}'.trim().startsWith('http');
     return Scaffold(
       backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
           children: [
-            PocketNavHeader(
-              title: 'Exercise Guide',
-              onBack: () => pocketBack(
-                context,
-                fallback: ref.read(workoutSessionProvider).session == null
-                    ? '/app/workout'
-                    : '/app/workout-log',
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 12, 0),
+              child: Row(
+                children: [
+                  PocketSquareButton(
+                    icon: Icons.chevron_left,
+                    onTap: () => pocketBack(
+                      context,
+                      fallback: ref.read(workoutSessionProvider).session == null
+                          ? '/app/workout'
+                          : '/app/workout-log',
+                    ),
+                    semanticLabel: 'Back',
+                  ),
+                  const Expanded(
+                    child: Column(
+                      children: [
+                        Text(
+                          'Exercise Guide',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: AppColors.navy,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 18,
+                          ),
+                        ),
+                        Text(
+                          'How to do it & muscles worked',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: AppColors.muted, fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    width: 40,
+                    child: FavouriteHeart(exercise: exercise, boxed: true),
+                  ),
+                ],
               ),
             ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
                 children: [
-                  Container(
+                  PocketHeroCard(
                     padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.navy,
-                      borderRadius: BorderRadius.circular(22),
-                    ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (exercise != null)
-                          ExerciseDemoPlayer(view: ExerciseView.fromMap(exercise), height: 160)
-                        else
-                          const Text(
-                            'Open an exercise to see its muscles and demo.',
-                            style: TextStyle(color: AppColors.whiteMuted),
-                          ),
+                        Stack(
+                          children: [
+                            if (exercise != null)
+                              ExerciseDemoPlayer(
+                                view: ExerciseView.fromMap(exercise),
+                                height: 160,
+                              )
+                            else
+                              const Text(
+                                'Open an exercise to see its muscles and demo.',
+                                style: TextStyle(color: AppColors.whiteMuted),
+                              ),
+                            Positioned(
+                              left: 8,
+                              top: 8,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xCC111827),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: const Text(
+                                  'Demo preview',
+                                  style: TextStyle(
+                                    color: AppColors.onNavy,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 12),
                         Text(
                           title,
@@ -3288,10 +3520,51 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
                             fontWeight: FontWeight.w800,
                           ),
                         ),
-                        const Text(
-                          'How to do it & muscles worked',
-                          style: TextStyle(color: AppColors.whiteMuted),
+                        if (chips.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (var i = 0; i < chips.length; i++)
+                                i == 0
+                                    ? PocketHeroPill(label: chips[i])
+                                    : PocketHeroPill(muted: true, label: chips[i]),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  PocketSurfaceCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'Muscles Worked',
+                                style: TextStyle(
+                                  color: AppColors.navy,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 18,
+                                ),
+                              ),
+                            ),
+                            if (!liveFigure)
+                              _GuideSideToggle(
+                                showBack: _showBack,
+                                onChanged: (back) =>
+                                    setState(() => _showBack = back),
+                              ),
+                          ],
                         ),
+                        const SizedBox(height: 10),
+                        ..._muscleWorkedBars(exercise, muscle),
+                        const SizedBox(height: 8),
+                        _guideFigure(exercise),
                       ],
                     ),
                   ),
@@ -3308,218 +3581,303 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
                             fontSize: 18,
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        Text(
-                          howTo,
-                          style: const TextStyle(color: AppColors.navy, height: 1.4),
-                        ),
+                        const SizedBox(height: 10),
+                        for (var i = 0; i < _howToSteps(howTo).length; i++)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Container(
+                                  width: 22,
+                                  height: 22,
+                                  alignment: Alignment.center,
+                                  decoration: const BoxDecoration(
+                                    color: AppColors.peach,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Text(
+                                    '${i + 1}',
+                                    style: const TextStyle(
+                                      color: AppColors.orange,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    _howToSteps(howTo)[i],
+                                    style: const TextStyle(
+                                      color: AppColors.navy,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                       ],
                     ),
                   ),
-                  if (_exerciseText(exercise, const ['breathing']) != null) ...[
+                  if (_exerciseText(exercise, const ['breathing']) != null ||
+                      _exerciseText(exercise, const ['safety']) != null) ...[
                     const SizedBox(height: 14),
-                    PocketSurfaceCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Breathing',
-                            style: TextStyle(
-                              color: AppColors.navy,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 18,
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (_exerciseText(exercise, const ['breathing']) != null)
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFEAF3FF),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: const Color(0xFFB7D4F8)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Breathing',
+                                    style: TextStyle(
+                                      color: Color(0xFF3B82F6),
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    _exerciseText(exercise, const ['breathing'])!,
+                                    style: const TextStyle(
+                                      color: Color(0xFF3B82F6),
+                                      height: 1.35,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _exerciseText(exercise, const ['breathing'])!,
-                            style: const TextStyle(color: AppColors.navy, height: 1.4),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (_exerciseText(exercise, const ['common_mistakes']) != null) ...[
-                    const SizedBox(height: 14),
-                    PocketSurfaceCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Common mistakes',
-                            style: TextStyle(
-                              color: AppColors.navy,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 18,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _exerciseText(exercise, const ['common_mistakes'])!,
-                            style: const TextStyle(color: AppColors.navy, height: 1.4),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  if (_exerciseText(exercise, const ['safety']) != null) ...[
-                    const SizedBox(height: 14),
-                    PocketSurfaceCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text(
-                            'Safety',
-                            style: TextStyle(
-                              color: AppColors.navy,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 18,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _exerciseText(exercise, const ['safety'])!,
-                            style: const TextStyle(color: AppColors.navy, height: 1.4),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 14),
-                  Builder(
-                    builder: (context) {
-                      final figure =
-                          '${exercise?['figure_url'] ?? ''}'.trim();
-                      if (figure.startsWith('http')) {
-                        return ClipRRect(
-                          borderRadius: BorderRadius.circular(16),
-                          child: PocketNetworkImage(
-                            url: figure,
-                            size: 220,
-                          ),
-                        );
-                      }
-                      return Row(
-                        children: [
-                          Expanded(child: _figure('Front', back: false)),
+                        if (_exerciseText(exercise, const ['breathing']) != null &&
+                            _exerciseText(exercise, const ['safety']) != null)
                           const SizedBox(width: 8),
-                          Expanded(child: _figure('Back', back: true)),
+                        if (_exerciseText(exercise, const ['safety']) != null)
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF6D8),
+                                borderRadius: BorderRadius.circular(16),
+                                border: Border.all(color: const Color(0xFFF0D48A)),
+                              ),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Safety',
+                                    style: TextStyle(
+                                      color: AppColors.orange,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    _exerciseText(exercise, const ['safety'])!,
+                                    style: const TextStyle(
+                                      color: AppColors.orange,
+                                      height: 1.35,
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                  if (mistakes.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFEEEE),
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: const Color(0xFFF5C2C0)),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Avoid Common Mistakes',
+                            style: TextStyle(
+                              color: Color(0xFFB42318),
+                              fontWeight: FontWeight.w800,
+                              fontSize: 16,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          for (final row in mistakes)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 6),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    '×',
+                                    style: TextStyle(
+                                      color: Color(0xFFB42318),
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      row,
+                                      style: const TextStyle(
+                                        color: AppColors.navy,
+                                        height: 1.4,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
                         ],
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 10),
-                  Builder(
-                    builder: (context) {
-                      final regions =
-                          ref.watch(bodyMapCatalogProvider).value ?? const [];
-                      if (regions.isEmpty) return const SizedBox.shrink();
-                      final front = [
-                        for (final row in regions)
-                          if ('${row['view_side']}' != 'back')
-                            '${row['name'] ?? row['code'] ?? ''}',
-                      ].where((s) => s.trim().isNotEmpty).join(', ');
-                      final back = [
-                        for (final row in regions)
-                          if ('${row['view_side']}' == 'back')
-                            '${row['name'] ?? row['code'] ?? ''}',
-                      ].where((s) => s.trim().isNotEmpty).join(', ');
-                      return Text(
-                        [
-                          if (front.isNotEmpty) 'Front: $front',
-                          if (back.isNotEmpty) 'Back: $back',
-                        ].join('\n'),
-                        style: const TextStyle(
-                          color: AppColors.muted,
-                          fontSize: 12,
-                          height: 1.35,
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  ..._muscleRoleLegends(exercise, muscle),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Tap an area to see its name and share. On the workout summary and Muscle focus page, darker means a bigger share of your sets. Display only; it never changes your plan.',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'The figure and demo clip follow your profile. If a clip is missing, that part stays hidden.',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
-                  ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+              decoration: const BoxDecoration(
+                color: AppColors.card,
+                border: Border(top: BorderSide(color: AppColors.cardLine)),
+              ),
               child: PocketPrimaryButton(
                 label: 'Back to exercise',
-                onPressed: () => pocketBack(context, fallback: '/app/workout-log'),
+                onPressed: () =>
+                    pocketBack(context, fallback: '/app/workout-log'),
               ),
             ),
-            const PocketMemberTabs(selected: 1),
           ],
         ),
       ),
     );
   }
 
+  Widget _guideFigure(Map<String, dynamic>? exercise) {
+    final figure = '${exercise?['figure_url'] ?? ''}'.trim();
+    if (figure.startsWith('http')) {
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: PocketNetworkImage(
+          url: figure,
+          size: 220,
+        ),
+      );
+    }
+    return _figure(_showBack ? 'Back' : 'Front', back: _showBack);
+  }
+
   List<String> _muscleNames(Map<String, dynamic>? exercise, String key) {
     final raw = exercise?[key];
     if (raw is! List) return const [];
     return [
-      for (final row in raw)
-        '$row'.trim().replaceAll('_', ' '),
+      for (final row in raw) '$row'.trim().replaceAll('_', ' '),
     ].where((s) => s.isNotEmpty).toList();
   }
 
-  List<Widget> _muscleRoleLegends(
+  List<Widget> _muscleWorkedBars(
     Map<String, dynamic>? exercise,
     String? fallback,
   ) {
-    final primary = _muscleNames(exercise, 'primary_muscles');
-    final secondary = _muscleNames(exercise, 'secondary_muscles');
-    final third = _muscleNames(exercise, 'third_muscles');
-    if (primary.isEmpty && secondary.isEmpty && third.isEmpty) {
-      if (fallback == null || fallback.trim().isEmpty) return const [];
-      return [
-        _legend(
-          AppColors.legendPrimary,
-          fallback,
-          'Primary muscle for this exercise',
+    final rows = <(String, String, double, Color)>[
+      for (final name in _muscleNames(exercise, 'primary_muscles'))
+        (name, 'Primary', 0.60, const Color(0xFFF07167)),
+      for (final name in _muscleNames(exercise, 'secondary_muscles'))
+        (name, 'Secondary', 0.30, const Color(0xFF8B7CF6)),
+      for (final name in _muscleNames(exercise, 'third_muscles'))
+        (name, 'Support', 0.10, const Color(0xFF4BA3E3)),
+    ];
+    if (rows.isEmpty && fallback != null && fallback.trim().isNotEmpty) {
+      rows.add((fallback.trim(), 'Primary', 0.60, const Color(0xFFF07167)));
+    }
+    if (rows.isEmpty) {
+      return const [
+        Text(
+          'Muscle details appear when this exercise has them.',
+          style: TextStyle(color: AppColors.muted, height: 1.35),
         ),
       ];
     }
     return [
-      for (final name in primary)
-        _legend(AppColors.legendPrimary, name, 'Primary · Light Coral · 60%'),
-      for (final name in secondary)
-        _legend(AppColors.legendSecondary, name, 'Secondary 1 · Light Purple · 30%'),
-      for (final name in third)
-        _legend(AppColors.legendTertiary, name, 'Secondary 2 · Sky Blue · 10%'),
+      for (final row in rows)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration:
+                        BoxDecoration(color: row.$4, shape: BoxShape.circle),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: row.$1,
+                            style: const TextStyle(
+                              color: AppColors.navy,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          TextSpan(
+                            text: ' ${row.$2}',
+                            style: const TextStyle(
+                              color: AppColors.muted,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${(row.$3 * 100).round()}%',
+                    style: const TextStyle(
+                      color: AppColors.navy,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(99),
+                child: LinearProgressIndicator(
+                  value: row.$3,
+                  minHeight: 8,
+                  color: row.$4,
+                  backgroundColor: AppColors.border,
+                ),
+              ),
+            ],
+          ),
+        ),
     ];
-  }
-
-  Widget _legend(Color color, String name, String share) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 6),
-      child: Row(
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(name, style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w700)),
-          ),
-          Text(share, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
-        ],
-      ),
-    );
   }
 
   Widget _figure(String side, {required bool back}) {
@@ -3541,6 +3899,120 @@ class WorkoutBodyMapScreen extends ConsumerWidget {
           ),
           Text(side, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
         ],
+      ),
+    );
+  }
+}
+
+List<String> _guideChips(
+  Map<String, dynamic>? exercise,
+  ExerciseView? view,
+  String? muscle,
+) {
+  final chips = <String>[];
+  void add(String? raw) {
+    final label = (raw ?? '').trim().replaceAll('_', ' ');
+    if (label.isEmpty) return;
+    final pretty = label[0].toUpperCase() + label.substring(1);
+    if (chips.any((chip) => chip.toLowerCase() == pretty.toLowerCase())) {
+      return;
+    }
+    chips.add(pretty);
+  }
+
+  add(muscle);
+  add(view?.block);
+  add(_exerciseText(exercise, const [
+    'equipment',
+    'equipment_name',
+    'equipment_needed',
+  ]));
+  add(_exerciseText(exercise, const ['difficulty', 'level', 'experience']));
+  return chips;
+}
+
+List<String> _mistakeRows(String? raw) {
+  final text = (raw ?? '').trim();
+  if (text.isEmpty) return const [];
+  final lines = text
+      .split(RegExp(r'[\n\r•;]+'))
+      .map((s) => s.replaceFirst(RegExp(r'^[\d\.\)\-\×xX]+\s*'), '').trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  if (lines.length > 1) return lines;
+  final sentences = text
+      .split(RegExp(r'(?<=[.!?])\s+'))
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList();
+  return sentences.isEmpty ? [text] : sentences;
+}
+
+class _GuideSideToggle extends StatelessWidget {
+  const _GuideSideToggle({
+    required this.showBack,
+    required this.onChanged,
+  });
+
+  final bool showBack;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: AppColors.canvasGrey,
+        borderRadius: BorderRadius.circular(99),
+      ),
+      child: Row(
+        children: [
+          _GuideSideChip(
+            label: 'Front',
+            selected: !showBack,
+            onTap: () => onChanged(false),
+          ),
+          _GuideSideChip(
+            label: 'Back',
+            selected: showBack,
+            onTap: () => onChanged(true),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _GuideSideChip extends StatelessWidget {
+  const _GuideSideChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(99),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.card : AppColors.transparent,
+          borderRadius: BorderRadius.circular(99),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: selected ? AppColors.orange : AppColors.muted,
+            fontWeight: FontWeight.w800,
+            fontSize: 12,
+          ),
+        ),
       ),
     );
   }

@@ -23,11 +23,11 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | H06 | `/app/notifications` | `GET /notifications`, `POST /notifications/:id/read` | `member_notifications` kept 30 days | unread bold; Renew / View offer → Membership or Plan Setup |
 | H07 | Home banner | OS notification permission | — | shown only when phone blocks notifications; **Turn on** asks permission, then `Settings → Apps → Pocket → Notifications`; dismiss hides 7 days |
 | T09–T12 | `/app/help`, `/app/help-answer`, `/app/my-voice` | `GET /catalog/help`, `/catalog/voice-topics`, `POST /members/me/voice` | `help_*`, `my_voice_*` | latest Q&A `_3` |
-| W01 | `/app/workout` | today payload + `POST /sessions/start` | rest disables Start unless Rule 9 shift | Start/resume lands here. Before start, rows tap to How to. During a session, Remaining rows open log/hold/cardio/Pro in any order. Cards show Done / Skipped / Remaining / Not done and a favourite heart except cardio. **Exit workout** or system back asks Pause or End. Finished rows tap to How to. |
+| W01 | `/app/workout` | today payload + `POST /sessions/start` | rest disables Start unless Rule 9 shift | Header shows live date, week strip, day, level, focus, muscles, minutes, sets, and kcal when present. Filter chips filter the live groups. Start workout sits at the bottom with live minutes. Start/resume lands here. Before start, rows tap to How to. During a session, Remaining rows open log/hold/cardio/Pro in any order. Cards show Done / Skipped / Remaining / Not done and a favourite heart except cardio. **Exit workout** or system back asks Pause or End. Finished rows tap to How to. Swap stays on the log screen. |
 | W02 | `/app/workout-medical` | `GET /members/me/injuries\|medical` | member ticks | **I'm ready** / **Update my health info** |
-| W03 | `/app/workout-log` | session log | `video_url` + `image_url` + how-to fields | Back returns to the list. 60 s set-rest popup. Skip set rest stays on this exercise. Skip exercise opens the next pending exercise, or summary if none remain. Weighted sets prefill 5 kg or `default_weight_kg`. Editing reps/weight copies to remaining unfinished sets. |
+| W03 | `/app/workout-log` | session log | `video_url` + `image_url` + how-to fields | Header shows live Exercise X of Y and kcal so far. Navy hero has demo, Tap for photo, favourite, live title, muscle, sets × reps, Rest 60s, last-time hint, How to. Log Sets rows are done teal, current orange, later grey. Back returns to the list. 60 s set-rest popup. Skip set rest stays on this exercise. Skip exercise opens the next pending exercise, or summary if none remain. Weighted sets prefill 5 kg or `default_weight_kg`. Editing reps/weight copies to remaining unfinished sets. |
 | W03b | `/app/workout-hold` | hold seconds | figure/video | Back returns to the list. 60 s set-rest popup. Skip set rest stays on this exercise. How to › |
-| W03c | `/app/workout-rest` | `rest_after_sec` | — | 90 s between exercises; Skip rest; skip the screen when `rest_after_sec` is 0; then open the next pending exercise, or summary if none remain |
+| W03c | `/app/workout-rest` | `rest_after_sec` | — | Rest header Back returns to the Workout list and keeps the session open. Navy card shows live remaining / total, `-15s`, Pause / Resume, `+15s`. 90 s between exercises; Skip rest; skip the screen when `rest_after_sec` is 0; then open the next pending exercise, or summary if none remain |
 | W04 | `/app/workout-swap` | `GET .../swap-options`, `POST .../swap` | candidate thumbs from Nest `image_url` | Rule 14; algorithm pick first; refuse if not on list. Client sends the session-exercise UUID. |
 | W05 | `/app/workout-skip` | skip + redo | — | Rule 15 confirm, then half-skip + helper; Redo while session open |
 | W06 | `/app/workout-paused` | pause | — | Rule 16. Resume returns to the list with the same exercise and unfinished sets. |
@@ -37,7 +37,7 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | W10 | `/app/workout-weight` | runtime counters | — | — |
 | W11 | `/app/workout-welcome` | `welcome_back` on today | — | return / continue starts the real return flow |
 | W12 | `/app/workout-rating` | runtime | — | Rule 28 |
-| W13 | `/app/workout-body` | catalog body-map + how-to | `figure_url` | How to do it, Breathing, Common mistakes, Safety; legend Primary 60% / Secondary 30% / 10% |
+| W13 | `/app/workout-body` | catalog body-map + how-to | `figure_url` | Exercise Guide shows live demo, title, chips, favourite heart, Muscles Worked with Front / Back, How to do it, Breathing, Safety, Common mistakes. Back to exercise stays. Bottom tabs are hidden on this screen. |
 | W15 | `/app/plan-ended` | `GET /sessions/today` membership flags | — | kept plan/history line; Settings, Help and My Voice still work; Renew opens T21 |
 | P01 | `/app/plan-setup` | `GET /plans/active` | — | simple YOUR PLAN rows + chips; Fat Loss helper; cardio/Pro off messages; **Save changes**; saved place comes from the latest profile; one confirm before any write |
 | P02 | `/app/custom-plans` | `GET/PUT /members/me/custom-plans` | saved designs | — |
@@ -113,6 +113,34 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-30) — Five screen UI match
+- [x] Match Home, Workout, Active workout, Rest and Exercise Guide to the mockups: gradients, shadows, square header buttons, chips, calendar cells, set rows and bottom panels. Live data, actions and rest rules stay. No Swap on the list, no Rest timer Start card, bottom bar keeps Plan Setup.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 47 passed. Emulator walk skipped; user will check the five screens manually.
+
+## This run (2026-12-30) — Exercise Guide mockup UI
+- [x] Restyle Exercise Guide to the attached mockup using live how-to and muscle data. Add the favourite heart. Hide bottom tabs. Keep Back and Back to exercise. Do not copy mockup sample names, muscles, Bodyweight, or Beginner.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 45 passed. Emulator walk skipped; user will check Exercise Guide manually.
+
+## This run (2026-12-30) — Rest mockup UI
+- [x] Restyle the Rest screen to the attached mockup using live remaining and total seconds. Back returns to the Workout list. Keep -15s, Pause / Resume, +15s, Skip rest, 90 s exercise rest, and the 60 s set-rest popup. Do not copy mockup 1:25 or 2:00. Do not add a speaker icon.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 45 passed. Emulator walk skipped; user will check the Rest screen manually.
+
+## This run (2026-12-30) — Workout mockup UI
+- [x] Restyle the Workout tab to the attached mockup using live Workout data only. Filter chips filter the list. Keep Start, How to, session open, favourite, Exit, Renew, and Generate plan. Swap stays on the log screen. Bottom bar stays Home, Workout, Plan Setup, Settings. Do not copy mockup sample names, minutes, kcal, or equipment.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 45 passed. Emulator walk skipped; user will check the Workout tab manually.
+
+## This run (2026-12-30) — Active workout mockup UI
+- [x] Restyle the active log screen to the attached mockup using live exercise and session data only. Keep Done, Swap, Skip, Next exercise, How to, add/remove set, 60 s set-rest popup, and 90 s exercise rest. Do not copy mockup sample names, kcal, or the 08:15 clock.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 45 passed. Emulator walk skipped; user will check the log screen manually.
+
+## This run (2026-12-30) — Home mockup UI
+- [x] Restyle Home to the attached mockup using live Home data only. Keep Start workout, View full week, Renew, notifications, Help, Muscle focus, Calendar, and day detail. Bottom bar stays Home, Workout, Plan Setup, Settings. Do not copy mockup sample names, minutes, or kcal.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 45 passed. Emulator walk skipped; user will check Home manually.
+
+## This run (2026-12-30) — Reference UI layout
+- [x] Match Home, Workout list, log, rest, how-to, and bottom bar to the five reference screens. Keep live data, current actions, 60 s set rest, 90 s exercise rest, and bottom-bar labels Home, Workout, Plan Setup, Settings. Do not add mockup-only kcal extras, 2:00 rest, or extra filters.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 45 passed. Debug run on `emulator-5554` showed Home hero with minutes ring, Workout cards, log sets, rest `-15s` / Pause / `+15s`, how-to muscle bars, and the floating bottom bar.
 
 ## This run (2026-12-30) — APK 0.1.23
 - [x] Bumped to `0.1.23+24`. Built `dist/pocket-member-beige-0.1.23.apk` (fat, emulator) and `dist/pocket-member-beige-0.1.23-arm64.apk` (phone). Installed and launched `0.1.23` (`versionCode` 24) on `emulator-5554`. Phone was not in `adb devices`, so the arm64 APK was not installed on mobile.

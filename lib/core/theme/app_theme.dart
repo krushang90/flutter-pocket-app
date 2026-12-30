@@ -58,7 +58,7 @@ abstract final class AppTheme {
           foregroundColor: AppColors.onOrange,
           minimumSize: const Size.fromHeight(52),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PocketSpacing.radius),
+            borderRadius: BorderRadius.circular(16),
           ),
         ),
       ),
@@ -68,7 +68,7 @@ abstract final class AppTheme {
           side: const BorderSide(color: AppColors.border),
           minimumSize: const Size.fromHeight(52),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(PocketSpacing.radius),
+            borderRadius: BorderRadius.circular(16),
           ),
         ),
       ),

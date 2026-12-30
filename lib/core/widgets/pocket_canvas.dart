@@ -406,18 +406,9 @@ class PocketNavHeader extends StatelessWidget {
             if (showBack)
               Align(
                 alignment: Alignment.centerLeft,
-                child: IconButton(
-                  onPressed: onBack ?? () => Navigator.maybePop(context),
-                  icon: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: AppColors.card,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: const Icon(Icons.chevron_left, color: AppColors.navy, size: 24),
-                  ),
+                child: PocketSquareButton(
+                  icon: Icons.chevron_left,
+                  onTap: onBack ?? () => Navigator.maybePop(context),
                 ),
               ),
             Text(
@@ -429,6 +420,211 @@ class PocketNavHeader extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Rounded-square header button used for back, pause, bell and help.
+class PocketSquareButton extends StatelessWidget {
+  const PocketSquareButton({
+    super.key,
+    required this.icon,
+    required this.onTap,
+    this.fill = AppColors.card,
+    this.iconColor = AppColors.navy,
+    this.bordered = true,
+    this.size = 40,
+    this.iconSize = 22,
+    this.semanticLabel,
+  });
+
+  final IconData icon;
+  final VoidCallback? onTap;
+  final Color fill;
+  final Color iconColor;
+  final bool bordered;
+  final double size;
+  final double iconSize;
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      child: Material(
+        color: fill,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: bordered
+              ? const BorderSide(color: AppColors.cardLine)
+              : BorderSide.none,
+        ),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: SizedBox(
+            width: size,
+            height: size,
+            child: Icon(icon, color: iconColor, size: iconSize),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Navy gradient hero card with a soft shadow.
+class PocketHeroCard extends StatelessWidget {
+  const PocketHeroCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(18),
+    this.radius = 24,
+  });
+
+  final Widget child;
+  final EdgeInsets padding;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: padding,
+      decoration: BoxDecoration(
+        gradient: PocketDecor.heroGradient,
+        borderRadius: BorderRadius.circular(radius),
+        boxShadow: PocketDecor.heroShadow,
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Small pill on navy heroes: orange outline, or muted grey.
+class PocketHeroPill extends StatelessWidget {
+  const PocketHeroPill({
+    super.key,
+    required this.label,
+    this.muted = false,
+  });
+
+  final String label;
+  final bool muted;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: muted ? const Color(0x1FFFFFFF) : const Color(0x29F26522),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(
+          color: muted ? const Color(0x1FFFFFFF) : const Color(0x66F26522),
+        ),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: muted ? AppColors.onNavy : AppColors.orange,
+          fontWeight: FontWeight.w800,
+          fontSize: 12,
+        ),
+      ),
+    );
+  }
+}
+
+/// Orange gradient button with a soft shadow. Keeps the busy lock.
+class PocketGradientButton extends StatefulWidget {
+  const PocketGradientButton({
+    super.key,
+    required this.onPressed,
+    required this.child,
+    this.busy = false,
+    this.height = 56,
+    this.radius = 16,
+    this.padding = const EdgeInsets.symmetric(horizontal: 18),
+  });
+
+  final FutureOr<void> Function()? onPressed;
+  final Widget child;
+  final bool busy;
+  final double height;
+  final double radius;
+  final EdgeInsets padding;
+
+  @override
+  State<PocketGradientButton> createState() => _PocketGradientButtonState();
+}
+
+class _PocketGradientButtonState extends State<PocketGradientButton> {
+  var _locked = false;
+
+  Future<void> _handleTap() async {
+    final action = widget.onPressed;
+    if (action == null || widget.busy || _locked) return;
+    setState(() => _locked = true);
+    HapticFeedback.selectionClick();
+    try {
+      final result = action();
+      if (result is Future) {
+        await result;
+      } else {
+        await Future<void>.delayed(const Duration(milliseconds: 180));
+      }
+    } finally {
+      if (mounted) setState(() => _locked = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = widget.busy || _locked;
+    final enabled = widget.onPressed != null;
+    return Opacity(
+      opacity: enabled ? 1 : 0.5,
+      child: Container(
+        height: widget.height,
+        decoration: BoxDecoration(
+          gradient: PocketDecor.orangeGradient,
+          borderRadius: BorderRadius.circular(widget.radius),
+          boxShadow: enabled ? PocketDecor.orangeShadow : null,
+        ),
+        child: Material(
+          color: AppColors.transparent,
+          child: InkWell(
+            onTap: busy || !enabled ? null : _handleTap,
+            borderRadius: BorderRadius.circular(widget.radius),
+            child: Padding(
+              padding: widget.padding,
+              child: Center(
+                child: busy
+                    ? const SizedBox(
+                        height: 22,
+                        width: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.onOrange,
+                        ),
+                      )
+                    : DefaultTextStyle.merge(
+                        style: const TextStyle(
+                          color: AppColors.onOrange,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 16,
+                        ),
+                        child: IconTheme.merge(
+                          data: const IconThemeData(color: AppColors.onOrange),
+                          child: widget.child,
+                        ),
+                      ),
+              ),
+            ),
+          ),
         ),
       ),
     );
@@ -477,54 +673,43 @@ class PocketStepBar extends StatelessWidget {
   }
 }
 
-class PocketPrimaryButton extends StatefulWidget {
+class PocketPrimaryButton extends StatelessWidget {
   const PocketPrimaryButton({
     super.key,
     required this.label,
     required this.onPressed,
     this.busy = false,
+    this.trailing,
   });
 
   final String label;
   final FutureOr<void> Function()? onPressed;
   final bool busy;
-
-  @override
-  State<PocketPrimaryButton> createState() => _PocketPrimaryButtonState();
-}
-
-class _PocketPrimaryButtonState extends State<PocketPrimaryButton> {
-  var _locked = false;
-
-  Future<void> _handleTap() async {
-    final action = widget.onPressed;
-    if (action == null || widget.busy || _locked) return;
-    setState(() => _locked = true);
-    HapticFeedback.selectionClick();
-    try {
-      final result = action();
-      if (result is Future) {
-        await result;
-      } else {
-        await Future<void>.delayed(const Duration(milliseconds: 180));
-      }
-    } finally {
-      if (mounted) setState(() => _locked = false);
-    }
-  }
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
-    final busy = widget.busy || _locked;
-    return FilledButton(
-      onPressed: busy || widget.onPressed == null ? null : _handleTap,
-      child: busy
-          ? const SizedBox(
-              height: 22,
-              width: 22,
-              child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.onOrange),
-            )
-          : Text(widget.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+    return PocketGradientButton(
+      onPressed: onPressed,
+      busy: busy,
+      height: 52,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16),
+            ),
+          ),
+          if (trailing != null) ...[
+            const SizedBox(width: 8),
+            trailing!,
+          ],
+        ],
+      ),
     );
   }
 }
@@ -581,6 +766,60 @@ class _PocketGhostButtonState extends State<PocketGhostButton> {
   }
 }
 
+class PocketMinutesRing extends StatelessWidget {
+  const PocketMinutesRing({super.key, required this.minutes, this.size = 64});
+
+  final int minutes;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          SizedBox(
+            width: size,
+            height: size,
+            child: CircularProgressIndicator(
+              value: 0.78,
+              strokeWidth: 5,
+              strokeCap: StrokeCap.round,
+              backgroundColor: const Color(0x33FFFFFF),
+              color: AppColors.orange,
+            ),
+          ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '$minutes',
+                style: const TextStyle(
+                  color: AppColors.onNavy,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 16,
+                  height: 1,
+                ),
+              ),
+              const Text(
+                'MIN',
+                style: TextStyle(
+                  color: AppColors.whiteMuted,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 9,
+                  letterSpacing: 0.4,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class PocketSurfaceCard extends StatelessWidget {
   const PocketSurfaceCard({
     super.key,
@@ -601,13 +840,8 @@ class PocketSurfaceCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: color,
         borderRadius: BorderRadius.circular(PocketSpacing.radius),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x14000000),
-            blurRadius: 16,
-            offset: Offset(0, 6),
-          ),
-        ],
+        border: Border.all(color: AppColors.cardLine),
+        boxShadow: PocketDecor.cardShadow,
       ),
       child: child,
     );
@@ -1359,38 +1593,57 @@ class PocketMemberTabs extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.card,
-        border: Border(top: BorderSide(color: AppColors.border)),
-      ),
-      padding: const EdgeInsets.fromLTRB(8, 8, 8, 10),
-      child: Row(
-        children: [
-          for (var i = 0; i < labels.length; i++)
-            Expanded(
-              child: InkWell(
-                onTap: () => context.go(paths[i]),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      icons[i],
-                      color: i == selected ? AppColors.orange : AppColors.navy,
+      color: AppColors.canvasGrey,
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 10),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(6, 8, 6, 8),
+        decoration: BoxDecoration(
+          color: AppColors.card,
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x14000000),
+              blurRadius: 16,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            for (var i = 0; i < labels.length; i++)
+              Expanded(
+                child: InkWell(
+                  onTap: () => context.go(paths[i]),
+                  borderRadius: BorderRadius.circular(22),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    decoration: BoxDecoration(
+                      color: i == selected ? AppColors.peach : AppColors.transparent,
+                      borderRadius: BorderRadius.circular(22),
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      labels[i],
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: i == selected ? FontWeight.w800 : FontWeight.w600,
-                        color: i == selected ? AppColors.orange : AppColors.muted,
-                      ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          icons[i],
+                          color: i == selected ? AppColors.orange : AppColors.navy,
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          labels[i],
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: i == selected ? FontWeight.w800 : FontWeight.w600,
+                            color: i == selected ? AppColors.orange : AppColors.muted,
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1450,26 +1703,23 @@ CanvasDayStatus canvasDayStatus(DateTime date, {DateTime? today}) {
 
 Color canvasDayFill(CanvasDayStatus status) {
   return switch (status) {
-    CanvasDayStatus.workout => AppColors.orange,
-    CanvasDayStatus.partly => AppColors.calendarPartly,
-    CanvasDayStatus.rest => AppColors.calendarRest,
-    CanvasDayStatus.absent => AppColors.danger,
-    CanvasDayStatus.returnDay => AppColors.calendarReturn,
+    CanvasDayStatus.workout => const Color(0xFFFFE4D6),
+    CanvasDayStatus.partly => const Color(0xFFFFF3C4),
+    CanvasDayStatus.rest => AppColors.restFill,
+    CanvasDayStatus.absent => const Color(0xFFFFD6D6),
+    CanvasDayStatus.returnDay => const Color(0xFFE8E4FF),
     CanvasDayStatus.today || CanvasDayStatus.upcoming => AppColors.card,
   };
 }
 
 Color canvasDayInk(CanvasDayStatus status) {
   return switch (status) {
-    CanvasDayStatus.workout ||
-    CanvasDayStatus.partly ||
-    CanvasDayStatus.absent ||
-    CanvasDayStatus.returnDay =>
-      AppColors.onOrange,
-    CanvasDayStatus.rest ||
-    CanvasDayStatus.today ||
-    CanvasDayStatus.upcoming =>
-      AppColors.navy,
+    CanvasDayStatus.workout => AppColors.orange,
+    CanvasDayStatus.partly => const Color(0xFFB8860B),
+    CanvasDayStatus.returnDay => AppColors.calendarReturn,
+    CanvasDayStatus.absent => AppColors.danger,
+    CanvasDayStatus.rest => AppColors.muted,
+    CanvasDayStatus.today || CanvasDayStatus.upcoming => AppColors.navy,
   };
 }
 
@@ -1489,26 +1739,27 @@ class CanvasDayCircle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final fill = today && !selected ? AppColors.card : canvasDayFill(status);
-    final ink = today && !selected ? AppColors.navy : canvasDayInk(status);
-    return Container(
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: fill,
-        shape: BoxShape.circle,
-        border: today || selected
-            ? Border.all(
-                color: selected ? AppColors.navy : AppColors.navy,
-                width: selected ? 2.4 : 1.6,
-              )
-            : null,
-      ),
-      child: Text(
-        '$day',
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: ink,
+    final fill = today && !selected ? AppColors.navy : canvasDayFill(status);
+    final ink = today && !selected ? AppColors.onNavy : canvasDayInk(status);
+    final faded = status == CanvasDayStatus.upcoming && !today;
+    return Opacity(
+      opacity: faded ? 0.45 : 1,
+      child: Container(
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: fill,
+          borderRadius: BorderRadius.circular(10),
+          border: selected
+              ? Border.all(color: AppColors.navy, width: 2.4)
+              : Border.all(color: AppColors.cardLine),
+        ),
+        child: Text(
+          '$day',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w800,
+            color: ink,
+          ),
         ),
       ),
     );
@@ -1520,7 +1771,7 @@ class CanvasWeekdayRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const labels = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+    const labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
     return Row(
       children: [
         for (final label in labels)
@@ -1546,13 +1797,14 @@ class CanvasCalendarLegend extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const items = [
-      (AppColors.orange, 'Workout'),
-      (AppColors.calendarPartly, 'Partly done'),
+      (AppColors.orange, 'Done'),
+      (AppColors.calendarPartly, 'Partial'),
       (AppColors.calendarRest, 'Rest'),
-      (AppColors.danger, 'Absent'),
+      (AppColors.danger, 'Missed'),
       (AppColors.calendarReturn, 'Return'),
     ];
     return Wrap(
+      alignment: WrapAlignment.center,
       spacing: 10,
       runSpacing: 6,
       children: [

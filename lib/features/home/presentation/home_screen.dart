@@ -19,7 +19,6 @@ import '../../auth/presentation/auth_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../plan_setup/data/home_profile_options.dart';
 import '../../workout/domain/exercise_view.dart';
-import '../../workout/presentation/exercise_thumb.dart';
 import '../../workout/presentation/start_workout_flow.dart';
 import '../../workout/presentation/workout_session_controller.dart';
 import 'member_data_controller.dart';
@@ -472,15 +471,43 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
               children: [
-                Row(children: [const PocketLogo(height: 28), const Spacer()]),
-                const SizedBox(height: 4),
-                Text(
-                  greetingForNow(),
-                  style: const TextStyle(
-                    color: AppColors.muted,
-                    fontWeight: FontWeight.w600,
-                  ),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const PocketLogo(height: 28),
+                          const SizedBox(height: 4),
+                          Text(
+                            greetingForNow().toUpperCase(),
+                            style: const TextStyle(
+                              color: AppColors.muted,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.6,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    _HomeBell(
+                      unread: ref.watch(notificationUnreadProvider).value ?? 0,
+                      onTap: () => context.push('/app/notifications'),
+                    ),
+                    const SizedBox(width: 8),
+                    PocketSquareButton(
+                      icon: Icons.help_outline,
+                      onTap: () => context.push('/app/help'),
+                      fill: AppColors.orange,
+                      iconColor: AppColors.onOrange,
+                      bordered: false,
+                      semanticLabel: 'Help',
+                    ),
+                  ],
                 ),
+                const SizedBox(height: 2),
                 Row(
                   children: [
                     Expanded(
@@ -501,6 +528,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       decoration: BoxDecoration(
                         color: AppColors.peach,
                         borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: const Color(0x66F26522)),
                       ),
                       child: Text(
                         '$level · $planLabel',
@@ -511,98 +539,81 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    _HomeBell(
-                      unread: ref.watch(notificationUnreadProvider).value ?? 0,
-                      onTap: () => context.push('/app/notifications'),
-                    ),
-                    const SizedBox(width: 8),
-                    InkWell(
-                      onTap: () => context.push('/app/help'),
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        alignment: Alignment.center,
-                        decoration: const BoxDecoration(
-                          color: AppColors.orange,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Text(
-                          '?',
-                          style: TextStyle(
-                            color: AppColors.onOrange,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 18,
-                          ),
-                        ),
-                      ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
-                ..._h07Banner(),
-                ..._customPlanTip(data, prefs.planType),
                 ..._membershipBanner(context, data),
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppColors.navy,
-                    borderRadius: BorderRadius.circular(22),
-                  ),
+                PocketHeroCard(
+                  padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        'TODAY',
-                        style: TextStyle(
-                          color: AppColors.whiteMuted,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
-                          fontSize: 12,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        !hasPlan
-                            ? 'No active plan yet'
-                            : isRest
-                            ? 'Day $dayNo · Rest day'
-                            : 'Day $dayNo · $dayName',
-                        style: const TextStyle(
-                          color: AppColors.onNavy,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        !hasPlan
-                            ? contentCopy(
-                                data?.content ?? const {},
-                                'no_plan.body',
-                                'Generate a plan to see today’s workout.',
-                              )
-                            : isRest
-                            ? contentCopy(
-                                data?.content ?? const {},
-                                'rest.body',
-                                'Today is a rest day in your plan. Come back on a workout day.',
-                              )
-                            : todayWorkoutSubtitle(
-                                minutes: livePlanMinutes(
-                                  data?.activePlan,
-                                  prefs.sessionMinutes,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                PocketHeroPill(
+                                  label: !hasPlan
+                                      ? 'TODAY'
+                                      : 'TODAY · DAY $dayNo OF ${_planWorkoutDays(data)}',
                                 ),
-                                exercises: exercises,
-                                cardioEnabled: prefs.cardioEnabled,
-                                proWorkoutEnabled: prefs.proWorkoutEnabled,
-                                plan: data?.activePlan,
-                                profile: data?.profile,
+                                const SizedBox(height: 6),
+                                Text(
+                                  !hasPlan
+                                      ? 'No active plan yet'
+                                      : isRest
+                                      ? 'Rest day'
+                                      : dayName,
+                                  style: const TextStyle(
+                                    color: AppColors.onNavy,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  !hasPlan
+                                      ? contentCopy(
+                                          data?.content ?? const {},
+                                          'no_plan.body',
+                                          'Generate a plan to see today’s workout.',
+                                        )
+                                      : isRest
+                                      ? contentCopy(
+                                          data?.content ?? const {},
+                                          'rest.body',
+                                          'Today is a rest day in your plan. Come back on a workout day.',
+                                        )
+                                      : todayWorkoutSubtitle(
+                                          minutes: livePlanMinutes(
+                                            data?.activePlan,
+                                            prefs.sessionMinutes,
+                                          ),
+                                          exercises: exercises,
+                                          cardioEnabled: prefs.cardioEnabled,
+                                          proWorkoutEnabled: prefs.proWorkoutEnabled,
+                                          plan: data?.activePlan,
+                                          profile: data?.profile,
+                                        ),
+                                  style: const TextStyle(
+                                    color: AppColors.whiteMuted,
+                                    height: 1.3,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (hasPlan && !isRest)
+                            PocketMinutesRing(
+                              minutes: livePlanMinutes(
+                                data?.activePlan,
+                                prefs.sessionMinutes,
                               ),
-                        style: const TextStyle(
-                          color: AppColors.whiteMuted,
-                          height: 1.3,
-                        ),
+                            ),
+                        ],
                       ),
                       if ('${data?.activePlan['message'] ?? ''}'
                           .trim()
@@ -616,30 +627,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           ),
                         ),
                       ],
-                      if (strength.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            for (final raw in strength.take(4)) ...[
-                              ExerciseThumb(
-                                view: ExerciseView.fromMap(raw),
-                                size: 40,
-                              ),
-                              const SizedBox(width: 6),
-                            ],
-                          ],
-                        ),
-                      ],
                       const SizedBox(height: 14),
-                      PocketPrimaryButton(
-                        label: data?.today['membership_ended'] == true ||
-                                data?.profile['membership_ended'] == true
-                            ? 'Renew'
-                            : data?.today['medical_hold'] == true
-                            ? 'Check with your doctor first'
-                            : (strength.isEmpty
-                                  ? 'Open workout'
-                                  : 'Start workout'),
+                      PocketGradientButton(
+                        height: 52,
                         busy: _starting,
                         onPressed: data?.today['membership_ended'] == true ||
                                 data?.profile['membership_ended'] == true
@@ -650,6 +640,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                         data?.today['medical_hold'] != true)
                                     ? _goWorkoutTab
                                     : null,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                data?.today['membership_ended'] == true ||
+                                        data?.profile['membership_ended'] == true
+                                    ? 'Renew'
+                                    : data?.today['medical_hold'] == true
+                                    ? 'Check with your doctor first'
+                                    : (strength.isEmpty
+                                          ? 'Open workout'
+                                          : 'Start workout'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ),
+                            const Icon(Icons.play_arrow),
+                          ],
+                        ),
                       ),
                       if (hasPlan) ...[
                         const SizedBox(height: 10),
@@ -692,6 +703,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     showCalories: ui.showCalories,
                     showGroups: ui.showMuscleGroups,
                     stats: data?.stats ?? const {},
+                    dayNo: dayNo,
                     onRange: (range) async {
                       await ref
                           .read(pocketUiProvider.notifier)
@@ -719,6 +731,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     onOpen: () => context.push('/app/calendar-focus'),
                     onDay: (day) => context.push('/app/day-detail', extra: day),
                   ),
+                const SizedBox(height: 10),
+                ..._h07Banner(),
+                ..._customPlanTip(data, prefs.planType),
               ],
             ),
           ),
@@ -831,50 +846,39 @@ class _HomeBell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: SizedBox(
-        width: 36,
-        height: 36,
-        child: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Container(
-              width: 36,
-              height: 36,
-              alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                color: AppColors.peach,
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                Icons.notifications_none,
-                color: AppColors.orange,
-                size: 20,
-              ),
-            ),
-            if (unread > 0)
-              Positioned(
-                right: -2,
-                top: -2,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                  decoration: const BoxDecoration(
-                    color: AppColors.danger,
-                    borderRadius: BorderRadius.all(Radius.circular(99)),
-                  ),
-                  child: Text(
-                    unread > 9 ? '9+' : '$unread',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w800,
-                    ),
+    return SizedBox(
+      width: 40,
+      height: 40,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          PocketSquareButton(
+            icon: Icons.notifications_none,
+            onTap: onTap,
+            iconColor: AppColors.navy,
+            semanticLabel: 'Notifications',
+          ),
+          if (unread > 0)
+            Positioned(
+              right: -2,
+              top: -2,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                decoration: const BoxDecoration(
+                  color: AppColors.danger,
+                  borderRadius: BorderRadius.all(Radius.circular(99)),
+                ),
+                child: Text(
+                  unread > 9 ? '9+' : '$unread',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
     );
   }
@@ -894,35 +898,64 @@ List<Widget> _membershipBanner(BuildContext context, MemberDashboard? data) {
       data?.profile['membership_auto_renew'] == true;
   final date = expires.isEmpty ? 'the expiry date' : expires;
   final text = ended
-      ? 'Your plan ended on $date. Renew to start today\'s workout.'
+      ? 'Your plan ended on $date.'
       : autoRenew
           ? 'Your plan renews on $date.'
-          : 'Your plan ends on $date. Renew to keep training.';
+          : days == null
+              ? 'Your plan ends on $date.'
+              : 'Plan ends $date · $days days left';
   return [
     Material(
       color: AppColors.peach,
-      borderRadius: BorderRadius.circular(14),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: const BorderSide(color: Color(0x66F26522)),
+      ),
       child: InkWell(
         onTap: () => context.push(ended ? '/app/plan-ended' : '/app/membership'),
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(16),
         child: Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
           child: Row(
             children: [
+              Container(
+                width: 22,
+                height: 22,
+                alignment: Alignment.center,
+                decoration: const BoxDecoration(
+                  color: AppColors.orange,
+                  shape: BoxShape.circle,
+                ),
+                child: const Text(
+                  '!',
+                  style: TextStyle(
+                    color: AppColors.onOrange,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 13,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
               Expanded(
                 child: Text(
                   text,
                   style: const TextStyle(
                     color: AppColors.navy,
                     fontWeight: FontWeight.w700,
-                    height: 1.35,
+                    height: 1.3,
+                    fontSize: 13,
                   ),
                 ),
               ),
               if (!ended && !autoRenew)
-                TextButton(
+                FilledButton(
                   onPressed: () =>
                       context.push('/app/membership-change?intent=renew'),
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
                   child: const Text('Renew'),
                 ),
             ],
@@ -932,6 +965,15 @@ List<Widget> _membershipBanner(BuildContext context, MemberDashboard? data) {
     ),
     const SizedBox(height: 10),
   ];
+}
+
+int _planWorkoutDays(MemberDashboard? data) {
+  final days = data?.planDays ?? const <Map<String, dynamic>>[];
+  var n = 0;
+  for (final day in days) {
+    if (!planDayIsRest(day)) n++;
+  }
+  return n == 0 ? (days.isEmpty ? 1 : days.length) : n;
 }
 
 bool _extraBlock(Map<String, dynamic> raw) {
@@ -1047,12 +1089,51 @@ int statsWorkouts(Map<String, dynamic> stats) {
   return int.tryParse('$v') ?? 0;
 }
 
+class _RangeTab extends StatelessWidget {
+  const _RangeTab({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.card : AppColors.transparent,
+      borderRadius: BorderRadius.circular(10),
+      elevation: selected ? 1 : 0,
+      shadowColor: const Color(0x14000000),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: selected ? AppColors.orange : AppColors.muted,
+              fontWeight: FontWeight.w800,
+              fontSize: 13,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _MuscleCard extends StatelessWidget {
   const _MuscleCard({
     required this.range,
     required this.showCalories,
     required this.showGroups,
     required this.stats,
+    required this.dayNo,
     required this.onRange,
     required this.onOpen,
   });
@@ -1061,6 +1142,7 @@ class _MuscleCard extends StatelessWidget {
   final bool showCalories;
   final bool showGroups;
   final Map<String, dynamic> stats;
+  final int dayNo;
   final ValueChanged<String> onRange;
   final VoidCallback onOpen;
 
@@ -1070,6 +1152,7 @@ class _MuscleCard extends StatelessWidget {
       color: AppColors.card,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: AppColors.cardLine),
       ),
       child: InkWell(
         onTap: onOpen,
@@ -1095,30 +1178,33 @@ class _MuscleCard extends StatelessWidget {
                 ],
               ),
               const Text(
-                'Share of your strength work by main muscle',
+                'Strength split by main muscle',
                 style: TextStyle(color: AppColors.muted, fontSize: 13),
               ),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  for (final item in const [
-                    ('last', 'Last workout'),
-                    ('week', 'Week'),
-                    ('month', 'Month'),
-                    ('all', 'All time'),
-                  ])
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: PocketPill(
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  color: AppColors.track,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Row(
+                  children: [
+                    for (final item in const [
+                      ('last', 'Last'),
+                      ('week', 'Week'),
+                      ('month', 'Month'),
+                      ('all', 'All'),
+                    ])
+                      Expanded(
+                        child: _RangeTab(
                           label: item.$2,
                           selected: range == item.$1,
-                          maxLines: 2,
                           onTap: () => onRange(item.$1),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
               const SizedBox(height: 8),
               Row(
@@ -1134,7 +1220,7 @@ class _MuscleCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: _StatBox(
-                      label: 'Workouts',
+                      label: 'Workouts done',
                       value: '${statsWorkouts(stats)}',
                     ),
                   ),
@@ -1143,9 +1229,36 @@ class _MuscleCard extends StatelessWidget {
               if (showGroups) ...[
                 const SizedBox(height: 8),
                 if (muscleRowsFromStats(stats).isEmpty)
-                  const Text(
-                    'Log a workout to see muscle focus.',
-                    style: TextStyle(color: AppColors.muted, fontSize: 13),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.peachSoft,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text.rich(
+                      TextSpan(
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 13,
+                        ),
+                        children: [
+                          const TextSpan(text: 'Complete Day '),
+                          TextSpan(
+                            text: '$dayNo',
+                            style: const TextStyle(
+                              color: AppColors.navy,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          const TextSpan(text: ' to unlock your first chart'),
+                        ],
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
                   )
                 else
                   for (final row in muscleRowsFromStats(stats))
@@ -1257,11 +1370,15 @@ class _StatBox extends StatelessWidget {
     required this.label,
     required this.value,
     this.valueFirst = false,
+    this.fill,
+    this.valueColor,
   });
 
   final String label;
   final String value;
   final bool valueFirst;
+  final Color? fill;
+  final Color? valueColor;
 
   @override
   Widget build(BuildContext context) {
@@ -1273,8 +1390,8 @@ class _StatBox extends StatelessWidget {
     final valueText = Text(
       value,
       textAlign: valueFirst ? TextAlign.center : TextAlign.start,
-      style: const TextStyle(
-        color: AppColors.navy,
+      style: TextStyle(
+        color: valueColor ?? AppColors.navy,
         fontWeight: FontWeight.w800,
         fontSize: 18,
       ),
@@ -1282,8 +1399,9 @@ class _StatBox extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.peachSoft,
+        color: fill ?? AppColors.peachSoft,
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.cardLine),
       ),
       child: Column(
         crossAxisAlignment: valueFirst
@@ -1333,6 +1451,7 @@ class _CalendarCard extends StatelessWidget {
       color: AppColors.card,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: AppColors.cardLine),
       ),
       child: InkWell(
         onTap: onOpen,
@@ -1366,17 +1485,21 @@ class _CalendarCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: _StatBox(
-                      label: 'Workouts',
+                      label: 'Done',
                       value: '$workouts',
                       valueFirst: true,
+                      fill: AppColors.peach,
+                      valueColor: AppColors.orange,
                     ),
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: _StatBox(
-                      label: 'Partly done',
+                      label: 'Partial',
                       value: '$partly',
                       valueFirst: true,
+                      fill: const Color(0xFFFFF6D8),
+                      valueColor: AppColors.calendarPartly,
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -1385,14 +1508,18 @@ class _CalendarCard extends StatelessWidget {
                       label: 'Rest',
                       value: '$rest',
                       valueFirst: true,
+                      fill: const Color(0xFFEAF3FF),
+                      valueColor: AppColors.navy,
                     ),
                   ),
                   const SizedBox(width: 6),
                   Expanded(
                     child: _StatBox(
-                      label: 'Absent',
+                      label: 'Missed',
                       value: '$absent',
                       valueFirst: true,
+                      fill: const Color(0xFFFFEEEE),
+                      valueColor: AppColors.danger,
                     ),
                   ),
                 ],
@@ -1439,7 +1566,7 @@ class _CalendarCard extends StatelessWidget {
                 },
               ),
               const SizedBox(height: 8),
-              const CanvasCalendarLegend(),
+              const Center(child: CanvasCalendarLegend()),
             ],
           ),
         ),

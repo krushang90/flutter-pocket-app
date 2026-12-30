@@ -29,6 +29,55 @@ abstract final class AppColors {
   static const whiteMuted = Color(0xB3FFFFFF);
   static const overlay = Color(0x8A000000);
   static const transparent = Color(0x00000000);
+
+  /// Hero cards: deep navy into a warm dark corner.
+  static const heroTop = Color(0xFF1B2236);
+  static const heroWarm = Color(0xFF3A2419);
+  /// Orange buttons: lighter top into brand orange.
+  static const orangeLight = Color(0xFFFF8A4A);
+  static const cardLine = Color(0xFFEDEFF3);
+  static const track = Color(0xFFF1F2F5);
+  static const chipGrey = Color(0xFFF3F4F6);
+}
+
+/// Shared gradients and soft shadows for the mockup look.
+abstract final class PocketDecor {
+  static const heroGradient = LinearGradient(
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: [AppColors.heroTop, AppColors.navy, AppColors.heroWarm],
+    stops: [0, 0.55, 1],
+  );
+
+  static const orangeGradient = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [AppColors.orangeLight, AppColors.orange],
+  );
+
+  static const cardShadow = [
+    BoxShadow(
+      color: Color(0x0F111827),
+      blurRadius: 18,
+      offset: Offset(0, 6),
+    ),
+  ];
+
+  static const heroShadow = [
+    BoxShadow(
+      color: Color(0x33111929),
+      blurRadius: 24,
+      offset: Offset(0, 10),
+    ),
+  ];
+
+  static const orangeShadow = [
+    BoxShadow(
+      color: Color(0x40F26522),
+      blurRadius: 16,
+      offset: Offset(0, 6),
+    ),
+  ];
 }
 
 /// Shared layout constants for brand-consistent screens.

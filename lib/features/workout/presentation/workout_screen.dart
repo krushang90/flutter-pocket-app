@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/network/member_api.dart';
+import '../../../core/profile/member_profile.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/async_body.dart';
 import '../../../core/widgets/pocket_canvas.dart';
@@ -13,6 +14,7 @@ import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../domain/active_session.dart';
+import '../domain/exercise_timer.dart';
 import '../domain/exercise_view.dart';
 import 'exercise_thumb.dart';
 import 'favourite_actions.dart';
@@ -29,6 +31,7 @@ class WorkoutScreen extends ConsumerStatefulWidget {
 
 class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
   var _starting = false;
+  String? _filterKey;
   List<Map<String, dynamic>> _gymClasses = const [];
 
   @override
@@ -128,7 +131,6 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
         planArea == 'without_equipment' ||
         prefs.planType == 'without_equipment' ||
         place == 'none';
-    final groups = _groups(visible, section4: section4);
     final session = dashboard?.todaySession;
     final sessionStatus = '${session?['status'] ?? ''}'.toLowerCase();
     final finishedToday = session != null &&
@@ -136,6 +138,22 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
         dashboard?.canStartWorkout != true;
     final active = ref.watch(workoutSessionProvider).session;
     final inSession = active != null && !finishedToday;
+    final sessionExercises = inSession
+        ? [
+            for (final id in active.exerciseIds)
+              active.exercisesById[id] ?? const <String, dynamic>{},
+          ]
+        : const <Map<String, dynamic>>[];
+    final listSource = finishedToday
+        ? visible
+        : inSession
+            ? sessionExercises
+            : visible;
+    final listGroups = _groups(listSource, section4: section4);
+    final filterKey = listGroups.any((group) => group.$1 == _filterKey)
+        ? _filterKey
+        : null;
+    final shown = _filteredExercises(listGroups, filterKey);
     final doneCount = visible
         .where((raw) => '${raw['outcome'] ?? ''}'.toLowerCase() == 'done')
         .length;
@@ -144,6 +162,17 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
         ) ??
         planDayNumber(day, fallbackIndex: todayIdx);
     final nextDay = int.tryParse('${dashboard?.today['next_workout_day_index'] ?? ''}');
+    final minutes = livePlanMinutes(
+      dashboard?.activePlan,
+      prefs.sessionMinutes,
+    );
+    final kcalTotal = _listedKcal(visible);
+    final muscleLine = _muscleSubtitle(day, visible);
+    final equipmentNames = _liveEquipmentNames(
+      dashboard?.profile,
+      dashboard?.today,
+      dashboard?.activePlan,
+    );
 
     final contentMap = dashboard?.content ?? const {};
     final emptyTitle = membershipEnded
@@ -201,9 +230,22 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
           loading: loading,
           error: error,
           onRetry: () => ref.read(memberDashboardProvider.notifier).refresh(),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+          child: Column(
             children: [
+              Expanded(
+                child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
+            children: [
+              Text(
+                _workoutDateLine(),
+                style: const TextStyle(
+                  color: AppColors.muted,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.4,
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 4),
               const Text(
                 "Today's workout",
                 style: TextStyle(
@@ -239,56 +281,106 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                 ),
               ] else ...[
                 const SizedBox(height: 12),
-                Container(
-                  width: double.infinity,
+                PocketHeroCard(
                   padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
-                  decoration: BoxDecoration(
-                    color: AppColors.navy,
-                    borderRadius: BorderRadius.circular(22),
-                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        empty
-                            ? emptyTitle
-                            : 'DAY ${planDayNumber(day, fallbackIndex: todayIdx)}',
-                        style: const TextStyle(
-                          color: AppColors.orange,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.6,
-                          fontSize: 12,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        empty ? emptyTitle : planDayFocus(day),
-                        style: const TextStyle(
-                          color: AppColors.onNavy,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        empty
-                            ? emptySubtitle
-                            : todayWorkoutSubtitle(
-                                minutes: livePlanMinutes(
-                                  dashboard?.activePlan,
-                                  prefs.sessionMinutes,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                PocketHeroPill(
+                                  label: empty
+                                      ? emptyTitle.toUpperCase()
+                                      : 'DAY ${planDayNumber(day, fallbackIndex: todayIdx)} OF ${_workoutDayTotal(dashboard?.planDays ?? const [])} · ${memberLevelLabel(dashboard?.profile).toUpperCase()}',
                                 ),
-                                exercises: visible,
-                                cardioEnabled: prefs.cardioEnabled,
-                                proWorkoutEnabled: prefs.proWorkoutEnabled,
-                                plan: dashboard?.activePlan,
-                                profile: dashboard?.profile,
-                              ),
-                        style: const TextStyle(
-                          color: AppColors.whiteMuted,
-                          height: 1.35,
-                        ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  empty ? emptyTitle : planDayFocus(day),
+                                  style: const TextStyle(
+                                    color: AppColors.onNavy,
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  empty
+                                      ? emptySubtitle
+                                      : (muscleLine.isNotEmpty
+                                          ? muscleLine
+                                          : todayWorkoutSubtitle(
+                                              minutes: minutes,
+                                              exercises: visible,
+                                              cardioEnabled: prefs.cardioEnabled,
+                                              proWorkoutEnabled: prefs.proWorkoutEnabled,
+                                              plan: dashboard?.activePlan,
+                                              profile: dashboard?.profile,
+                                            )),
+                                  style: const TextStyle(
+                                    color: AppColors.whiteMuted,
+                                    height: 1.35,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (!empty)
+                            PocketMinutesRing(minutes: minutes),
+                        ],
                       ),
+                      if (!empty) ...[
+                        const SizedBox(height: 14),
+                        const Divider(color: Color(0x33FFFFFF), height: 1),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            _HeroStat(label: 'Exercises', value: '${visible.length}'),
+                            _HeroStat(label: 'Total Sets', value: '${_totalSets(visible)}'),
+                            _HeroStat(
+                              label: kcalTotal == null ? 'Minutes' : 'Est. kcal',
+                              value: kcalTotal == null
+                                  ? '$minutes'
+                                  : '~$kcalTotal',
+                              valueColor: kcalTotal == null
+                                  ? AppColors.onNavy
+                                  : AppColors.orange,
+                            ),
+                          ],
+                        ),
+                        if (equipmentNames.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final name in equipmentNames)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0x22FFFFFF),
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                  child: Text(
+                                    name,
+                                    style: const TextStyle(
+                                      color: AppColors.onNavy,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
                     ],
                   ),
                 ),
@@ -312,71 +404,77 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                   style: const TextStyle(color: AppColors.muted, height: 1.35),
                 ),
               ],
-              if (!finishedToday) ...[
+              if (!empty && listGroups.isNotEmpty) ...[
                 const SizedBox(height: 14),
-                if (membershipEnded)
-                  PocketPrimaryButton(
-                    label: 'Renew',
-                    onPressed: () => context.push('/app/plan-ended'),
-                  )
-                else if (empty && !hasPlan)
-                  PocketPrimaryButton(
-                    label: 'Generate plan',
-                    onPressed: () => context.go('/app/plan-setup'),
-                  )
-                else if (inSession)
-                  PocketPrimaryButton(
-                    label: 'Exit workout',
-                    onPressed: () => showWorkoutExitSheet(context, ref),
-                  )
-                else
-                  PocketPrimaryButton(
-                    label: 'Start workout',
-                    busy: _starting,
-                    onPressed: empty || _starting ? null : () => _start(visible),
-                  ),
-                if (!empty) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    inSession
-                        ? 'Tap a remaining exercise to log it.'
-                        : 'Tap an exercise to see how to do it.',
-                    style: const TextStyle(color: AppColors.muted, height: 1.35),
-                  ),
-                ],
-              ],
-              const SizedBox(height: 18),
-              if (finishedToday)
-                Container(
-                  decoration: BoxDecoration(
-                    color: AppColors.card,
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: Column(
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
                     children: [
-                      for (var i = 0; i < visible.length; i++) ...[
-                        if (i > 0) const Divider(height: 1, color: AppColors.border),
-                        InkWell(
-                          onTap: () => context.push(
-                            '/app/workout-body',
-                            extra: visible[i],
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            child: _FinishedExerciseRow(raw: visible[i]),
-                          ),
+                      for (var i = 0; i < listGroups.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 8),
+                        _FilterChip(
+                          label: _chipLabel(listGroups[i].$1, listGroups[i].$2),
+                          selected: filterKey == listGroups[i].$1,
+                          onTap: () {
+                            setState(() {
+                              _filterKey = filterKey == listGroups[i].$1
+                                  ? null
+                                  : listGroups[i].$1;
+                            });
+                          },
                         ),
                       ],
                     ],
                   ),
+                ),
+              ],
+              const SizedBox(height: 14),
+              if (finishedToday)
+                Column(
+                  children: [
+                    for (final raw in shown)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: Material(
+                          color: AppColors.card,
+                          borderRadius: BorderRadius.circular(18),
+                          child: InkWell(
+                            onTap: () => context.push(
+                              '/app/workout-body',
+                              extra: raw,
+                            ),
+                            borderRadius: BorderRadius.circular(18),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 12,
+                              ),
+                              child: _FinishedExerciseRow(raw: raw),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 )
               else if (inSession)
-                _SessionExerciseList(session: active)
+                _SessionExerciseList(
+                  session: active,
+                  exercises: shown,
+                )
               else
-                ..._exerciseGroups(context, groups),
+                Column(
+                  children: [
+                    for (final raw in shown)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: _WorkoutExerciseCard(
+                          raw: raw,
+                          onTap: () =>
+                              context.push('/app/workout-body', extra: raw),
+                        ),
+                      ),
+                  ],
+                ),
               if (finishedToday) ...[
                 const SizedBox(height: 12),
                 const Text(
@@ -405,6 +503,52 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                   ),
                 ),
             ],
+                ),
+              ),
+              if (!finishedToday)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Column(
+                    children: [
+                      if (membershipEnded)
+                        PocketPrimaryButton(
+                          label: 'Renew',
+                          onPressed: () => context.push('/app/plan-ended'),
+                        )
+                      else if (empty && !hasPlan)
+                        PocketPrimaryButton(
+                          label: 'Generate plan',
+                          onPressed: () => context.go('/app/plan-setup'),
+                        )
+                      else if (inSession)
+                        PocketPrimaryButton(
+                          label: 'Exit workout',
+                          onPressed: () => showWorkoutExitSheet(context, ref),
+                        )
+                      else
+                        _StartWorkoutBar(
+                          minutes: minutes,
+                          busy: _starting,
+                          onPressed: empty || _starting
+                              ? null
+                              : () => _start(visible),
+                        ),
+                      if (!empty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          inSession
+                              ? 'Tap a remaining exercise to log it.'
+                              : 'Tap an exercise to see how to do it.',
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -413,105 +557,422 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
   }
 }
 
-List<Widget> _exerciseGroups(
-  BuildContext context,
-  List<(String, List<Map<String, dynamic>>)> groups,
-) {
-  var number = 0;
-  final numbered = <(String, List<(int, Map<String, dynamic>)>)>[
-    for (final group in groups)
-      (
-        group.$1,
-        [
-          for (final raw in group.$2) (++number, raw),
-        ],
+class _WorkoutExerciseCard extends StatelessWidget {
+  const _WorkoutExerciseCard({
+    required this.raw,
+    required this.onTap,
+    this.trailing,
+  });
+
+  final Map<String, dynamic> raw;
+  final VoidCallback onTap;
+  final Widget? trailing;
+
+  @override
+  Widget build(BuildContext context) {
+    final view = ExerciseView.fromMap(raw);
+    final muscle = _prettyMuscle((view.muscle ?? view.block ?? '').trim());
+    final rest = restSecondsForExercise(raw);
+    final details = view.detailsLine.contains('min')
+        ? view.detailsLine
+        : '${view.detailsLine.replaceAll(' x ', ' × ')} · ${rest}s';
+    final tint = _muscleTint(muscle);
+    return Material(
+      color: AppColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: AppColors.cardLine),
       ),
-  ];
-  return [
-    for (final group in numbered) ...[
-      Text(
-        group.$1,
-        style: const TextStyle(
-          color: AppColors.muted,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.4,
-        ),
-      ),
-      const SizedBox(height: 8),
-      Container(
-        decoration: BoxDecoration(
-          color: AppColors.card,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        child: Column(
-          children: [
-            for (var i = 0; i < group.$2.length; i++) ...[
-              if (i > 0) const Divider(height: 1, color: AppColors.border),
-              Builder(
-                builder: (context) {
-                  final rowNumber = group.$2[i].$1;
-                  final raw = group.$2[i].$2;
-                  final view = ExerciseView.fromMap(raw);
-                  return InkWell(
-                    onTap: () => context.push('/app/workout-body', extra: raw),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
-                      ),
-                      child: Row(
-                        children: [
-                          SizedBox(
-                            width: 22,
-                            child: Text(
-                              '$rowNumber',
-                              style: const TextStyle(
-                                color: AppColors.muted,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                          ),
-                          ExerciseThumb(view: view, size: 52),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              view.title,
-                              style: const TextStyle(
-                                color: AppColors.navy,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                          FavouriteHeart(exercise: raw),
-                          const SizedBox(width: 8),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 88),
-                            child: Text(
-                              view.detailsLine,
-                              textAlign: TextAlign.right,
-                              style: const TextStyle(
-                                color: AppColors.muted,
-                                fontSize: 12,
-                              ),
-                            ),
-                          ),
-                          const Icon(
-                            Icons.chevron_right,
-                            color: AppColors.muted,
-                            size: 20,
-                          ),
-                        ],
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(18),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+          child: Row(
+            children: [
+              ExerciseThumb(view: view, size: 52, tint: tint.$2),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      view.title,
+                      style: const TextStyle(
+                        color: AppColors.navy,
+                        fontWeight: FontWeight.w800,
                       ),
                     ),
-                  );
-                },
+                    const SizedBox(height: 4),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        if (muscle.isNotEmpty)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: tint.$2,
+                              borderRadius: BorderRadius.circular(99),
+                            ),
+                            child: Text(
+                              muscle,
+                              style: TextStyle(
+                                color: tint.$1,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 11,
+                              ),
+                            ),
+                          ),
+                        Text(
+                          details,
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
+              FavouriteHeart(exercise: raw, boxed: true),
+              if (trailing != null) ...[
+                const SizedBox(width: 6),
+                trailing!,
+              ],
             ],
-          ],
+          ),
         ),
       ),
-      const SizedBox(height: 12),
-    ],
+    );
+  }
+}
+
+class _HeroStat extends StatelessWidget {
+  const _HeroStat({
+    required this.label,
+    required this.value,
+    this.valueColor = AppColors.onNavy,
+  });
+
+  final String label;
+  final String value;
+  final Color valueColor;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              color: valueColor,
+              fontWeight: FontWeight.w800,
+              fontSize: 18,
+            ),
+          ),
+          Text(
+            label,
+            style: const TextStyle(
+              color: AppColors.whiteMuted,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.navy : AppColors.card,
+      borderRadius: BorderRadius.circular(99),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(99),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: selected ? AppColors.onNavy : AppColors.navy,
+              fontWeight: FontWeight.w800,
+              fontSize: 13,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _StartWorkoutBar extends StatelessWidget {
+  const _StartWorkoutBar({
+    required this.minutes,
+    required this.busy,
+    required this.onPressed,
+  });
+
+  final int minutes;
+  final bool busy;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return PocketGradientButton(
+      height: 64,
+      radius: 18,
+      busy: busy,
+      onPressed: onPressed,
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Start workout',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+                Text(
+                  '~$minutes min',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            width: 36,
+            height: 36,
+            decoration: BoxDecoration(
+              color: const Color(0x33FFFFFF),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: const Icon(Icons.play_arrow, color: AppColors.onOrange),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+String _workoutDateLine() {
+  const days = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+  const months = [
+    'JAN',
+    'FEB',
+    'MAR',
+    'APR',
+    'MAY',
+    'JUN',
+    'JUL',
+    'AUG',
+    'SEP',
+    'OCT',
+    'NOV',
+    'DEC',
+  ];
+  final now = DateTime.now();
+  return '${days[now.weekday - 1]}, ${months[now.month - 1]} ${now.day}';
+}
+
+int _workoutDayTotal(List<Map<String, dynamic>> planDays) {
+  var n = 0;
+  for (final day in planDays) {
+    if (!planDayIsRest(day)) n++;
+  }
+  return n == 0 ? (planDays.isEmpty ? 1 : planDays.length) : n;
+}
+
+int _totalSets(List<Map<String, dynamic>> exercises) {
+  var n = 0;
+  for (final raw in exercises) {
+    final sets = raw['sets'] ?? raw['plan_sets'] ?? 3;
+    n += sets is num ? sets.toInt() : int.tryParse('$sets') ?? 3;
+  }
+  return n;
+}
+
+int? _listedKcal(List<Map<String, dynamic>> exercises) {
+  var total = 0;
+  var found = false;
+  for (final raw in exercises) {
+    final n = raw['kcal'] ?? raw['calories'] ?? raw['cal'];
+    final parsed = n is num ? n.round() : int.tryParse('$n');
+    if (parsed == null || parsed <= 0) continue;
+    found = true;
+    total += parsed;
+  }
+  return found ? total : null;
+}
+
+String _muscleSubtitle(
+  Map<String, dynamic>? day,
+  List<Map<String, dynamic>> exercises,
+) {
+  final names = <String>[];
+  void add(String raw) {
+    final pretty = _prettyMuscle(raw);
+    if (pretty.isEmpty || names.contains(pretty)) return;
+    names.add(pretty);
+  }
+
+  final rawMuscles = day?['workout_plan_day_muscles'] ?? day?['muscles'];
+  if (rawMuscles is List) {
+    for (final row in rawMuscles) {
+      if (row is Map) {
+        add('${row['muscle_code'] ?? row['code'] ?? row['name'] ?? ''}');
+      } else {
+        add('$row');
+      }
+    }
+  }
+  if (names.isEmpty && day?['muscle_codes'] is List) {
+    for (final row in day!['muscle_codes'] as List) {
+      add('$row');
+    }
+  }
+  if (names.isEmpty) {
+    for (final raw in exercises) {
+      add(ExerciseView.fromMap(raw).muscle ?? '');
+    }
+  }
+  return names.join(' · ');
+}
+
+List<String> _liveEquipmentNames(
+  Map<String, dynamic>? profile,
+  Map<String, dynamic>? today,
+  Map<String, dynamic>? plan,
+) {
+  final names = <String>[];
+  void take(Object? raw) {
+    if (raw is! List) return;
+    for (final row in raw) {
+      final name = row is Map
+          ? '${row['name'] ?? row['label'] ?? row['title'] ?? ''}'.trim()
+          : '$row'.trim();
+      if (name.isEmpty || names.contains(name)) continue;
+      names.add(name);
+    }
+  }
+
+  final nested = profile?['member'] ?? profile?['profile'] ?? profile;
+  if (nested is Map) {
+    take(nested['equipment']);
+    take(nested['equipment_items']);
+  }
+  take(profile?['equipment']);
+  take(today?['equipment']);
+  take(plan?['equipment']);
+  return names;
+}
+
+(Color, Color) _muscleTint(String muscle) {
+  final key = muscle.toLowerCase();
+  if (key.contains('trap') ||
+      key.contains('back') ||
+      key.contains('lat') ||
+      key.contains('glute')) {
+    return (AppColors.teal, const Color(0xFFD8F3F1));
+  }
+  if (key.contains('chest') ||
+      key.contains('bicep') ||
+      key.contains('arm') ||
+      key.contains('shoulder')) {
+    return (const Color(0xFF3B82F6), const Color(0xFFE4EEFF));
+  }
+  if (key.contains('core') || key.contains('abs')) {
+    return (const Color(0xFF7C6CF0), const Color(0xFFEDE9FE));
+  }
+  return (AppColors.orange, AppColors.peach);
+}
+
+String _prettyMuscle(String raw) {
+  final cleaned = raw.trim().replaceAll('_', ' ');
+  if (cleaned.isEmpty) return '';
+  return cleaned
+      .split(RegExp(r'\s+'))
+      .map((part) => part.isEmpty
+          ? part
+          : '${part[0].toUpperCase()}${part.substring(1).toLowerCase()}')
+      .join(' ');
+}
+
+String _chipLabel(String key, List<Map<String, dynamic>> rows) {
+  switch (key) {
+    case 'EQUIPMENT':
+      return 'Strength · ${rows.length}';
+    case 'CORE':
+      return 'Core · ${rows.length}';
+    case 'FLOOR WORK':
+      return 'Floor · ${rows.length}';
+    case 'CARDIO':
+      return 'Cardio · ${_cardioMinutes(rows)}m';
+    case 'PRO WORKOUT':
+      return 'Stretch · ${rows.length}';
+    default:
+      return '$key · ${rows.length}';
+  }
+}
+
+int _cardioMinutes(List<Map<String, dynamic>> rows) {
+  var seconds = 0;
+  for (final raw in rows) {
+    final planned = raw['planned_seconds'] ?? raw['plan_planned_seconds'];
+    final n = planned is num ? planned.round() : int.tryParse('$planned');
+    if (n != null && n > 0) {
+      seconds += n;
+      continue;
+    }
+    seconds += 15 * 60;
+  }
+  if (seconds <= 0) return 0;
+  return (seconds / 60).round().clamp(1, 999);
+}
+
+List<Map<String, dynamic>> _filteredExercises(
+  List<(String, List<Map<String, dynamic>>)> groups,
+  String? filterKey,
+) {
+  if (filterKey == null) {
+    return [
+      for (final group in groups) ...group.$2,
+    ];
+  }
+  for (final group in groups) {
+    if (group.$1 == filterKey) return group.$2;
+  }
+  return [
+    for (final group in groups) ...group.$2,
   ];
 }
 
@@ -521,7 +982,7 @@ class _WeekStrip extends StatelessWidget {
   final List<Map<String, dynamic>> weekDays;
   final List<Map<String, dynamic>> planDays;
 
-  static const _labels = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+  static const _labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
   @override
   Widget build(BuildContext context) {
@@ -555,55 +1016,104 @@ class _WeekStrip extends StatelessWidget {
                   final n = idx is num ? idx.toInt() : int.tryParse('$idx');
                   return n == weekday;
                 });
-                return InkWell(
-                  onTap: () {
-                    if (planIdx >= 0) {
-                      context.push(
-                        '/app/day-detail',
-                        extra: <String, dynamic>{'planListIndex': planIdx},
-                      );
-                      return;
-                    }
-                    context.push('/app/day-detail', extra: date.day);
-                  },
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
-                    padding: const EdgeInsets.symmetric(vertical: 8),
-                    decoration: BoxDecoration(
-                      color: isToday ? AppColors.orange : AppColors.card,
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Column(
-                      children: [
-                        Text(
-                          _labels[i],
-                          style: TextStyle(
-                            color: isToday ? AppColors.onOrange : AppColors.muted,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 12,
+                final restDay = planIdx >= 0 && planDayIsRest(planDays[planIdx]);
+                final faded = restDay && !isToday;
+                return Opacity(
+                  opacity: faded ? 0.55 : 1,
+                  child: InkWell(
+                    onTap: () {
+                      if (planIdx >= 0) {
+                        context.push(
+                          '/app/day-detail',
+                          extra: <String, dynamic>{'planListIndex': planIdx},
+                        );
+                        return;
+                      }
+                      context.push('/app/day-detail', extra: date.day);
+                    },
+                    borderRadius: BorderRadius.circular(12),
+                    child: Container(
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        gradient: isToday ? PocketDecor.orangeGradient : null,
+                        color: isToday
+                            ? null
+                            : restDay
+                                ? AppColors.restFill
+                                : AppColors.card,
+                        borderRadius: BorderRadius.circular(14),
+                        border: isToday
+                            ? null
+                            : Border.all(color: AppColors.cardLine),
+                        boxShadow: isToday ? PocketDecor.orangeShadow : null,
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            _labels[i],
+                            style: TextStyle(
+                              color: isToday
+                                  ? AppColors.onOrange
+                                  : AppColors.muted,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 11,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          '${date.day}',
-                          style: TextStyle(
-                            color: isToday ? AppColors.onOrange : AppColors.navy,
-                            fontWeight: FontWeight.w800,
+                          const SizedBox(height: 2),
+                          Text(
+                            '${date.day}',
+                            style: TextStyle(
+                              color: isToday
+                                  ? AppColors.onOrange
+                                  : AppColors.navy,
+                              fontWeight: FontWeight.w800,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: marked
-                                ? (isToday ? AppColors.onOrange : AppColors.orange)
-                                : (isToday ? AppColors.peach : AppColors.border),
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ],
+                          const SizedBox(height: 4),
+                          if (marked)
+                            Container(
+                              width: 14,
+                              height: 14,
+                              decoration: BoxDecoration(
+                                color: isToday
+                                    ? AppColors.onOrange
+                                    : AppColors.teal,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Icon(
+                                Icons.check,
+                                size: 10,
+                                color: isToday
+                                    ? AppColors.orange
+                                    : AppColors.onOrange,
+                              ),
+                            )
+                          else if (restDay)
+                            Text(
+                              'REST',
+                              style: TextStyle(
+                                color: isToday
+                                    ? AppColors.onOrange
+                                    : AppColors.muted,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 8,
+                                letterSpacing: 0.3,
+                              ),
+                            )
+                          else
+                            Container(
+                              width: 6,
+                              height: 6,
+                              decoration: BoxDecoration(
+                                color: isToday
+                                    ? AppColors.peach
+                                    : AppColors.border,
+                                shape: BoxShape.circle,
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                 );
@@ -616,85 +1126,47 @@ class _WeekStrip extends StatelessWidget {
 }
 
 class _SessionExerciseList extends ConsumerWidget {
-  const _SessionExerciseList({required this.session});
+  const _SessionExerciseList({
+    required this.session,
+    required this.exercises,
+  });
 
   final ActiveSession session;
+  final List<Map<String, dynamic>> exercises;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Container(
-      decoration: BoxDecoration(
-        color: AppColors.card,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        children: [
-          for (var i = 0; i < session.exerciseIds.length; i++) ...[
-            if (i > 0) const Divider(height: 1, color: AppColors.border),
-            Builder(
-              builder: (context) {
-                final id = session.exerciseIds[i];
-                final raw = session.exercisesById[id] ?? const <String, dynamic>{};
-                final view = ExerciseView.fromMap(raw);
-                final outcome =
-                    session.outcomes[id] ?? ExerciseOutcome.pending;
-                return InkWell(
+    return Column(
+      children: [
+        for (var i = 0; i < session.exerciseIds.length; i++)
+          Builder(
+            builder: (context) {
+              final id = session.exerciseIds[i];
+              final raw = session.exercisesById[id] ?? const <String, dynamic>{};
+              final visible = exercises.any((row) => identical(row, raw));
+              if (!visible) return const SizedBox.shrink();
+              final outcome = session.outcomes[id] ?? ExerciseOutcome.pending;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: _WorkoutExerciseCard(
+                  raw: raw,
                   onTap: () => openRemainingSessionExercise(
                     ref: ref,
                     context: context,
                     index: i,
                   ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 12,
-                    ),
-                    child: Row(
-                      children: [
-                        SizedBox(
-                          width: 22,
-                          child: Text(
-                            '${i + 1}',
-                            style: const TextStyle(
-                              color: AppColors.muted,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        ExerciseThumb(view: view, size: 52),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            view.title,
-                            style: const TextStyle(
-                              color: AppColors.navy,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                        ),
-                        FavouriteHeart(exercise: raw),
-                        const SizedBox(width: 8),
-                        Text(
-                          exerciseOutcomeLabel(outcome),
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 12,
-                          ),
-                        ),
-                        const Icon(
-                          Icons.chevron_right,
-                          color: AppColors.muted,
-                          size: 20,
-                        ),
-                      ],
+                  trailing: Text(
+                    exerciseOutcomeLabel(outcome),
+                    style: const TextStyle(
+                      color: AppColors.muted,
+                      fontSize: 12,
                     ),
                   ),
-                );
-              },
-            ),
-          ],
-        ],
-      ),
+                ),
+              );
+            },
+          ),
+      ],
     );
   }
 }

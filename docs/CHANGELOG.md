@@ -1,5 +1,40 @@
 # CHANGELOG
 
+## 2026-12-30 — Five screen UI match
+- **What:** Home, Workout, Active workout, Rest and Exercise Guide now follow the attached mockups more closely. Shared navy hero gradient, orange button gradient, square header buttons, outlined pills, bordered cards and rounded minute rings. Home has the joined range bar, pale calendar cells and centred legend. Workout has bordered week boxes, muscle tags, boxed hearts and a gradient Start bar. Active workout has tinted set boxes with a `kg` suffix and a white footer. Rest and the 60 s popup use the gradient card, larger ring and white Skip rest panel. Exercise Guide keeps the body figure, shows Front / Back only for the built-in figure, and uses a white bottom panel. Live data, actions, 60 s set rest and 90 s exercise rest stay. Mockup sample names, WEEK 1, the 08:15 clock, speaker, list Swap, Rest timer Start card and Plan label are not used.
+- **Why:** The five screens still did not match the mockup look after the earlier restyles.
+- **Risk:** low — Flutter UI only. Nest and Pocketgym-app are unchanged.
+
+## 2026-12-30 — Exercise Guide mockup UI
+- **What:** Exercise Guide now follows the attached mockup. Header has Back, Exercise Guide, the live subtitle, and the favourite heart. The navy hero shows Demo preview, the live demo, live title, and live chips. Muscles Worked has Front / Back, live bars, and the live figure. How to do it, Breathing, Safety, and Avoid Common Mistakes use live text. Back to exercise stays. Bottom tabs are hidden on this screen. Mockup sample names, muscles, Bodyweight, and Beginner are not used.
+- **Why:** Exercise Guide still did not match the new reference.
+- **Risk:** low — Flutter how-to UI only. Live exercise data and actions stay the same. Nest and Pocketgym-app are unchanged.
+
+## 2026-12-30 — Rest mockup UI
+- **What:** The Rest screen now follows the attached mockup. Header Back returns to the Workout list and keeps the session open. The navy card shows the live remaining clock, live total, `-15s`, Pause / Resume with icon, and `+15s`. Skip rest stays the orange bottom button. Exercise rest stays 90 s. Set rest stays the 60 s popup. Mockup `1:25`, `2:00`, and the speaker icon are not used.
+- **Why:** The Rest screen still did not match the new reference.
+- **Risk:** low — Flutter Rest UI only. Live timer data and rest rules stay the same. Nest and Pocketgym-app are unchanged.
+
+## 2026-12-30 — Workout mockup UI
+- **What:** The Workout tab now follows the attached mockup. Header shows the live date, week strip with today, REST, and checks, and a navy hero with live day, level, focus, muscles, minutes ring, exercise count, total sets, and Est. kcal when Nest sent kcal. Filter chips use live group counts and filter the list. Cards show live title, muscle, sets × reps, and rest, plus the favourite heart. Start workout sits at the bottom with live minutes. Swap stays on the log screen. Bottom bar labels stay Home, Workout, Plan Setup, Settings. Mockup sample names, minutes, kcal, equipment, WEEK 1, and Warm-up optional are not used.
+- **Why:** The Workout tab still did not match the new reference screen.
+- **Risk:** low — Flutter Workout UI only. Live data and actions stay the same. Nest and Pocketgym-app are unchanged.
+
+## 2026-12-30 — Active workout mockup UI
+- **What:** The active log screen now follows the attached mockup. Header shows live `Exercise X of Y` and live kcal so far, with the orange progress bar. The navy hero has the live demo, Tap for photo, favourite heart, live title, muscle chip, live sets × reps, Rest 60s, last-time hint, and How to. Log Sets rows use teal for done, orange for the current set, and grey for later sets. Swap/Skip are the mockup pair. Next exercise shows live `Up next` or Finish workout. Set rest stays the 60 s popup. Exercise rest stays 90 s. Mockup sample names, kcal, and the 08:15 clock are not used.
+- **Why:** The earlier log restyle still did not match the active workout reference.
+- **Risk:** low — Flutter log UI only. Live data and actions stay the same. Nest and Pocketgym-app are unchanged.
+
+## 2026-12-30 — Home mockup UI
+- **What:** Home now follows the attached mockup layout. Header shows the logo, live greeting, name, level badge, bell, and Help. The renew banner, today hero with live minutes ring, Muscle focus pills Last/Week/Month/All, and Calendar boxes Done/Partial/Rest/Missed use live Home data. Notification and Custom Plan banners sit below Calendar. Bottom bar labels stay Home, Workout, Plan Setup, Settings.
+- **Why:** Home still did not match the reference screen after the earlier restyle.
+- **Risk:** low — Flutter Home UI only. Live data and actions stay the same. Nest and Pocketgym-app are unchanged.
+
+## 2026-12-30 — Reference UI layout
+- **What:** Home, Workout list, active log, rest, Exercise Guide, and the bottom bar now follow the five reference layouts. Home and Workout heroes show the live minutes ring. Workout rows are separate cards. Log uses the navy hero, set table, and next-exercise button. Rest uses `-15s`, Pause, and `+15s`. How-to shows muscle bars, numbered steps, and Breathing/Safety cards. Bottom bar is a floating rounded bar with a peach selected tab. Labels stay Home, Workout, Plan Setup, Settings. Set rest stays 60 s and exercise rest stays 90 s.
+- **Why:** The earlier restyle only changed canvas colour, brand colours, and corner radius, so the reference screens were not visible.
+- **Risk:** low — Flutter member UI only. Live data and actions stay the same. Nest and Pocketgym-app are unchanged.
+
 ## 2026-12-30 — APK 0.1.23
 - **What:** Release APK `0.1.23+24` with the DOB calendar, OTP boxes, rest/skip navigation, session-exercise swap IDs, and UI restyle, pointed at beige `https://pocketgym-app-beige.vercel.app/api`.
 - **Why:** Ship the bug-fix and restyle build for emulator and phone.

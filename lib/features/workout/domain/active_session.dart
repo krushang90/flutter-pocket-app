@@ -258,13 +258,18 @@ class RestUi {
     required this.kind,
     required this.endsAt,
     required this.totalSec,
+    this.pausedLeft,
   });
 
   final RestKind kind;
   DateTime endsAt;
   int totalSec;
+  int? pausedLeft;
+
+  bool get paused => pausedLeft != null;
 
   int remainingSec([DateTime? now]) {
+    if (pausedLeft != null) return pausedLeft! < 0 ? 0 : pausedLeft!;
     final n = now ?? DateTime.now();
     final left = endsAt.difference(n).inSeconds;
     return left < 0 ? 0 : left;

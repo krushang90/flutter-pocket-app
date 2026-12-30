@@ -10,10 +10,12 @@ class ExerciseThumb extends StatelessWidget {
     super.key,
     required this.view,
     this.size = 52,
+    this.tint,
   });
 
   final ExerciseView view;
   final double size;
+  final Color? tint;
 
   @override
   Widget build(BuildContext context) {
@@ -24,7 +26,7 @@ class ExerciseThumb extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.hardEdge,
         child: ColoredBox(
-          color: AppColors.canvasGrey,
+          color: tint ?? AppColors.canvasGrey,
           child: _image() ?? _blockIcon(),
         ),
       ),
@@ -56,7 +58,11 @@ class ExerciseThumb extends StatelessWidget {
       icon = Icons.sports_gymnastics;
     }
     return Center(
-      child: Icon(icon, color: AppColors.muted, size: size * 0.42),
+      child: Icon(
+        icon,
+        color: tint == null ? AppColors.muted : AppColors.navy,
+        size: size * 0.42,
+      ),
     );
   }
 }

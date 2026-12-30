@@ -116,9 +116,14 @@ Future<String?> showFavouriteCapSheet(
 }
 
 class FavouriteHeart extends ConsumerWidget {
-  const FavouriteHeart({super.key, required this.exercise});
+  const FavouriteHeart({
+    super.key,
+    required this.exercise,
+    this.boxed = false,
+  });
 
   final Map<String, dynamic>? exercise;
+  final bool boxed;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -128,13 +133,29 @@ class FavouriteHeart extends ConsumerWidget {
     }
     final name = favouriteTitle(current);
     final on = ref.watch(pocketUiProvider).favourites.contains(name);
-    return IconButton(
-      onPressed: () => toggleExerciseFavourite(ref, context, current),
-      padding: EdgeInsets.zero,
-      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-      icon: Icon(
-        on ? Icons.favorite : Icons.favorite_border,
-        color: AppColors.orange,
+    final icon = Icon(
+      on ? Icons.favorite : Icons.favorite_border,
+      color: AppColors.orange,
+      size: boxed ? 18 : 24,
+    );
+    if (!boxed) {
+      return IconButton(
+        onPressed: () => toggleExerciseFavourite(ref, context, current),
+        padding: EdgeInsets.zero,
+        constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+        icon: icon,
+      );
+    }
+    return Material(
+      color: on ? AppColors.peach : AppColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: on ? AppColors.peach : AppColors.cardLine),
+      ),
+      child: InkWell(
+        onTap: () => toggleExerciseFavourite(ref, context, current),
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox(width: 36, height: 36, child: Center(child: icon)),
       ),
     );
   }

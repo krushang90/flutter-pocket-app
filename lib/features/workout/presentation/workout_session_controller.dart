@@ -533,7 +533,27 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     final remaining = rest.remainingSec();
     final delta = nextTotal - rest.totalSec;
     rest.totalSec = nextTotal;
-    rest.endsAt = DateTime.now().add(Duration(seconds: remaining + delta));
+    final nextLeft = remaining + delta;
+    if (rest.paused) {
+      rest.pausedLeft = nextLeft < 0 ? 0 : nextLeft;
+    } else {
+      rest.endsAt = DateTime.now().add(Duration(seconds: nextLeft));
+    }
+    state = state.copyWith(rest: rest);
+  }
+
+  void pauseRest() {
+    final rest = state.rest;
+    if (rest == null || rest.paused) return;
+    rest.pausedLeft = rest.remainingSec();
+    state = state.copyWith(rest: rest);
+  }
+
+  void resumeRest() {
+    final rest = state.rest;
+    if (rest == null || rest.pausedLeft == null) return;
+    rest.endsAt = DateTime.now().add(Duration(seconds: rest.pausedLeft!));
+    rest.pausedLeft = null;
     state = state.copyWith(rest: rest);
   }
 
