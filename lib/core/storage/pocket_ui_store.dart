@@ -30,7 +30,6 @@ class PocketUiState {
     this.weekShiftsUsed = 0,
     this.pendingRepeatDay,
     this.medicalHold = false,
-    this.customPlanTipShown = false,
     this.heightUnit = 'cm',
   });
 
@@ -56,7 +55,6 @@ class PocketUiState {
   final int weekShiftsUsed;
   final int? pendingRepeatDay;
   final bool medicalHold;
-  final bool customPlanTipShown;
   final String heightUnit;
 
   PocketUiState copyWith({
@@ -83,7 +81,6 @@ class PocketUiState {
     int? pendingRepeatDay,
     bool clearPendingRepeat = false,
     bool? medicalHold,
-    bool? customPlanTipShown,
     String? heightUnit,
   }) {
     return PocketUiState(
@@ -110,7 +107,6 @@ class PocketUiState {
       pendingRepeatDay:
           clearPendingRepeat ? null : (pendingRepeatDay ?? this.pendingRepeatDay),
       medicalHold: medicalHold ?? this.medicalHold,
-      customPlanTipShown: customPlanTipShown ?? this.customPlanTipShown,
       heightUnit: heightUnit ?? this.heightUnit,
     );
   }
@@ -140,7 +136,6 @@ class PocketUiState {
         'weekShiftsUsed': weekShiftsUsed,
         'pendingRepeatDay': pendingRepeatDay,
         'medicalHold': medicalHold,
-        'customPlanTipShown': customPlanTipShown,
         'heightUnit': heightUnit,
       };
 
@@ -193,7 +188,6 @@ class PocketUiState {
       weekShiftsUsed: (json['weekShiftsUsed'] as num?)?.toInt() ?? 0,
       pendingRepeatDay: (json['pendingRepeatDay'] as num?)?.toInt(),
       medicalHold: json['medicalHold'] == true,
-      customPlanTipShown: json['customPlanTipShown'] == true,
       heightUnit: '${json['heightUnit'] ?? 'cm'}',
     );
   }

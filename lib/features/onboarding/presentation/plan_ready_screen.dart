@@ -2,14 +2,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../../core/profile/member_profile.dart';
+import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
+import '../../../core/widgets/pocket_notice.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
-import '../../plan_setup/data/home_profile_options.dart';
+import '../../plan_setup/presentation/plan_ready_view.dart';
 
 class PlanReadyScreen extends ConsumerStatefulWidget {
   const PlanReadyScreen({super.key});
@@ -19,8 +20,11 @@ class PlanReadyScreen extends ConsumerStatefulWidget {
 }
 
 class _PlanReadyScreenState extends ConsumerState<PlanReadyScreen> {
-  var _started = false;
-  var _asked = false;
+  var _status = PlanReadyStatus.building;
+  var _generated = false;
+  var _leaving = false;
+  String? _error;
+  MemberDashboard? _dashboard;
 
   @override
   void initState() {
@@ -28,19 +32,57 @@ class _PlanReadyScreenState extends ConsumerState<PlanReadyScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _build());
   }
 
-  Future<void> _build() async {
-    if (_started) return;
-    _started = true;
-    final ok =
-        await ref.read(authControllerProvider.notifier).completePlanGeneration();
-    if (!mounted || !ok) return;
-    setState(() {});
-    await _reminderSheet();
+  void _fail(String? message) {
+    if (!mounted) return;
+    setState(() {
+      _status = PlanReadyStatus.failed;
+      _error = message;
+    });
   }
 
-  Future<void> _reminderSheet() async {
-    if (_asked || !mounted) return;
-    _asked = true;
+  Future<void> _build() async {
+    setState(() => _status = PlanReadyStatus.building);
+    try {
+      // A plan that is saved but did not load is only loaded again.
+      if (!_generated) {
+        final ok = await ref
+            .read(authControllerProvider.notifier)
+            .completePlanGeneration();
+        if (!mounted) return;
+        if (!ok) return _fail(ref.read(authControllerProvider).error);
+        _generated = true;
+      }
+      await ref.read(memberDashboardProvider.notifier).refresh();
+      if (!mounted) return;
+      final loaded = ref.read(memberDashboardProvider);
+      if (loaded.hasError) return _fail(memberFacingError(loaded.error));
+      final data = loaded.value;
+      if (data == null || !data.hasActivePlan) {
+        return _fail('Your plan is saved but did not load. Try again.');
+      }
+      setState(() {
+        _dashboard = data;
+        _status = PlanReadyStatus.ready;
+      });
+    } catch (e) {
+      _fail(memberFacingError(e));
+    }
+  }
+
+  Future<void> _leave(String route) async {
+    if (_leaving) return;
+    _leaving = true;
+    try {
+      await _askReminder(route);
+    } catch (e) {
+      if (mounted) showPocketNotice(context, memberFacingError(e), error: true);
+    } finally {
+      _leaving = false;
+    }
+  }
+
+  Future<void> _askReminder(String route) async {
+    final router = GoRouter.of(context);
     final prefs = await ref.read(final9PrefsStoreProvider).load();
     var hour = prefs.reminderHour;
     var minute = prefs.reminderMinute;
@@ -105,95 +147,43 @@ class _PlanReadyScreenState extends ConsumerState<PlanReadyScreen> {
         },
       ),
     );
-    if (!mounted) return;
-    final enable = choice == true;
+    // Closed without an answer: stay here.
+    if (choice == null || !mounted) return;
     await ref.read(final9PrefsProvider.notifier).patch(
           prefs.copyWith(
-            reminderEnabled: enable,
+            reminderEnabled: choice,
             reminderHour: hour,
             reminderMinute: minute,
           ),
           markDirty: false,
         );
     await ref.read(authControllerProvider.notifier).finishFirstPlanReminder();
-    if (!mounted) return;
-    context.go(authStatusRoute(AuthStatus.authenticated));
-  }
-
-  String _summary(Final9Prefs prefs) {
-    final nested = memberProfileMap(
-      ref.read(memberDashboardProvider).value?.profile ?? {},
-    );
-    final goal = goalLabelFromApi(
-      '${nested['goal'] ?? prefs.goal}',
-    );
-    final area = switch (prefs.planType) {
-      'upper_body' => 'Upper Body',
-      'lower_body' => 'Lower Body',
-      'custom' => 'Custom',
-      _ => 'Full Body',
-    };
-    final experience =
-        '${nested['experience_level'] ?? nested['experience'] ?? ''}'.toLowerCase();
-    final level = experience.contains('begin')
-        ? 'Beginner'
-        : experience.contains('adv')
-            ? 'Advanced'
-            : 'Intermediate';
-    final liveDays = ref.read(memberDashboardProvider).value?.planDays
-            .where((d) => d['is_rest'] != true)
-            .length ??
-        0;
-    final days = prefs.planType == 'custom'
-        ? (liveDays > 0 ? '$liveDays days' : 'Custom days')
-        : (liveDays > 0 ? '$liveDays days' : '5 days');
-    return '$goal · $level · $area · $days · ${prefs.sessionMinutes} min';
+    router.go(route);
   }
 
   @override
   Widget build(BuildContext context) {
-    final auth = ref.watch(authControllerProvider);
-
-    return Scaffold(
-      backgroundColor: AppColors.canvasGrey,
-      body: SafeArea(
-        child: Column(
-          children: [
-            const PocketStepBar(step: 15),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 28, 20, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Your plan is ready!',
-                      style: TextStyle(
-                        color: AppColors.navy,
-                        fontSize: 28,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _summary(ref.watch(final9PrefsProvider).prefs),
-                      style: const TextStyle(color: AppColors.muted, height: 1.35),
-                    ),
-                    if (auth.error != null) ...[
-                      const SizedBox(height: 12),
-                      Text(auth.error!, style: const TextStyle(color: AppColors.danger)),
-                    ],
-                    const Spacer(),
-                    if (auth.busy)
-                      const Center(
-                        child: CircularProgressIndicator(color: AppColors.orange),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
+    final ready = _status == PlanReadyStatus.ready;
+    void edit() => _leave('/app/plan-setup');
+    return PopScope(
+      canPop: !ready,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) edit();
+      },
+      child: PlanReadyView(
+        status: _status,
+        dashboard: _dashboard,
+        fallbackMinutes: ref.watch(final9PrefsProvider).prefs.sessionMinutes,
+        title: 'Your plan is ready!',
+        error: _error,
+        signupStep: true,
+        primaryLabel: 'Start my plan',
+        // Not awaited: the button would spin behind the reminder sheet.
+        onPrimary: () {
+          _leave(authStatusRoute(AuthStatus.authenticated));
+        },
+        onEdit: edit,
+        onRetry: _build,
       ),
     );
   }

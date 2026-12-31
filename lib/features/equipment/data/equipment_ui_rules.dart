@@ -6,32 +6,24 @@ class EquipmentUiRules {
     this.catalogIdAliases = const {},
     this.alsoTick = const [],
     this.canvasHomeEquipmentIds = const [],
-    this.canvasHomeAccessoryIds = const [],
     this.canvasGymBenchIds = const [],
     this.canvasGymCableIds = const [],
-    this.canvasGymAccessoryIds = const [],
     this.gymUsualCardioIds = const [],
     this.canvasGymCardioVisibleIds = const [],
-    this.canvasMachineTotals = const {},
     this.canvasMachineUsualCounts = const {},
     this.canvasMachineCategoryIds = const [],
-    this.equipmentLabels = const {},
     this.groupTitles = const {},
   });
 
   final Map<String, String> catalogIdAliases;
   final List<List<String>> alsoTick;
   final List<String> canvasHomeEquipmentIds;
-  final List<String> canvasHomeAccessoryIds;
   final List<String> canvasGymBenchIds;
   final List<String> canvasGymCableIds;
-  final List<String> canvasGymAccessoryIds;
   final List<String> gymUsualCardioIds;
   final List<String> canvasGymCardioVisibleIds;
-  final Map<String, int> canvasMachineTotals;
   final Map<String, int> canvasMachineUsualCounts;
   final List<String> canvasMachineCategoryIds;
-  final Map<String, String> equipmentLabels;
   final Map<String, String> groupTitles;
 
   static const empty = EquipmentUiRules();
@@ -42,16 +34,12 @@ class EquipmentUiRules {
       catalogIdAliases: _strMap(json['catalog_id_aliases']),
       alsoTick: _pairList(json['also_tick']),
       canvasHomeEquipmentIds: _strList(json['canvas_home_equipment_ids']),
-      canvasHomeAccessoryIds: _strList(json['canvas_home_accessory_ids']),
       canvasGymBenchIds: _strList(json['canvas_gym_bench_ids']),
       canvasGymCableIds: _strList(json['canvas_gym_cable_ids']),
-      canvasGymAccessoryIds: _strList(json['canvas_gym_accessory_ids']),
       gymUsualCardioIds: _strList(json['gym_usual_cardio_ids']),
       canvasGymCardioVisibleIds: _strList(json['canvas_gym_cardio_visible_ids']),
-      canvasMachineTotals: _intMap(json['canvas_machine_totals']),
       canvasMachineUsualCounts: _intMap(json['canvas_machine_usual_counts']),
       canvasMachineCategoryIds: _strList(json['canvas_machine_category_ids']),
-      equipmentLabels: _strMap(json['equipment_labels']),
       groupTitles: _strMap(json['group_titles']),
     );
   }

@@ -1,5 +1,39 @@
 # CHANGELOG
 
+## 2026-12-31 — View offer button
+- **What:** View offer in Notifications opens Upgrade or change plan with Custom selected. Members with an active Custom membership see Open Custom plans instead. Notices show a press effect.
+- **Why:** The app waited for the read call before opening a page, so a failed call opened nothing and a slow one looked dead. When it worked, it opened Plan Setup, which shows no offer. Renew had the same wait and is fixed too.
+- **Risk:** low. When the read call fails, the notice stays unread and the next tap tries again. Flutter only.
+
+## 2026-12-31 — Plan Setup redesign
+- **What:** Plan Setup has a level card, icon rows and session add-ons. Equipment is one sheet: edit the list or pick a place, then Apply selection. Injuries and medical problems use tick sheets with Clear and Done (N). My Equipment shares its group cards with signup and shows the picked count in the header and on Save. Every signup step has the same header; training place, goal, muscle area, session time and health use the same cards and ticks. Every bottom sheet has a grab handle and scrolls when it is taller than the screen. The tab is now called Plan. Health & Safety and My Equipment no longer show the bottom tabs.
+- **Fixed:** the equipment count on Plan Setup leaves out hidden accessories, so it matches My Equipment. Choosing another number of days no longer moves the page or adds blank space. The hard-coded exercise bike is gone; the live catalog has it.
+- **Why:** match the attached mockups and keep the UI the same wherever the same data shows. Saved values and the rules for building a new plan did not change. Flutter only.
+- **Risk:** low to medium. Sheets, option cards and tick rows are shared, so Workout, Home and Settings popups look slightly different too.
+
+## 2026-12-31 - Plan Ready redesign
+- **What:** Signup Plan Ready and the new plan screen from Plan Setup share one design from the attached mockup. Goal, level, split, minutes, each day's muscles, rest days and the first workout day come from the saved plan. Building and failed states have their own screens, so "ready" shows only after the plan is loaded. In signup, Try again after a failed load does not generate a second plan. The reminder question opens from Start my plan or Edit preferences instead of on its own, and closing it stays on the screen.
+- **Why:** Client design. The old signup screen said "Your plan is ready!" while the plan was still building or had failed.
+- **Differences from the mockup:** Rows show the real muscle names. The first tile says "Set & rest timers", because the app has no guided warm-up. FIRST sits beside the weekday so long names fit.
+- **Risk:** Medium. Changes the last signup step. Plan generation, Nest and Pocketgym-app are unchanged.
+
+## 2026-12-31 - Home notices only in the bell
+- **What:** The membership, phone notifications off and Custom Plan tip cards are gone from Home and show only in the bell's Notifications screen. The app adds the plan ending notice from 15 days left (unread again at 7 and 3), the plan ended notice when the backend row is missing, and the phone notifications notice with **Turn on**. The bell number counts the same list, so it goes down after reading. Auto-renew members see "Your plan renews on" without Renew.
+- **Why:** Client wants notifications only inside the bell.
+- **Data:** Read status of app-made notices is kept on the phone, so it resets after a reinstall or on another phone.
+- **Risk:** Low to medium. Members see plan ending notices only as a bell number; the Home button still says Renew after the plan ends. Nest and Pocketgym-app are unchanged.
+
+## 2026-12-31 - My Equipment redesign
+- **What:** Signup My Equipment follows the attached mockup: "N added" pill, progress label, navy card with a picked ring, group cards with counts, photo tiles, Clear all and a fixed Next bar. Home shows the catalog `home_list` items. Gym uses the same design, with machine groups closed until tapped. Accessories are gone from signup, Plan Setup > My Equipment and the Accessories tab on Exercises changed. The Add more equipment screen and route are removed.
+- **Why:** Client design, and accessories are no longer wanted.
+- **Data:** Accessories a member already saved are hidden but saved again unchanged. New signups save no accessories, except gym-fixed ones (Olympic Plate) at a gym.
+- **Risk:** Medium. Changes which equipment a new signup saves. Nest and Pocketgym-app are unchanged. The backend rule id `cardio__bicycle` does not match the catalog, so the bicycle is not pre-ticked at a gym.
+
+## 2026-12-31 - APK 0.1.25
+- **What:** Release APK `0.1.25+26` with all 2026-12-31 changes below, pointed at beige `https://pocketgym-app-beige.vercel.app/api`.
+- **Why:** The 0.1.24 APKs were built before these changes.
+- **Risk:** Low. Signed with the debug key, so for direct sharing only. The arm64 file has no 32-bit app code; 32-bit phones need the all-ABI file.
+
 ## 2026-12-31 - Exercise rest back to 120 s
 - **What:** Exercise rest default and maximum are 120 s, so `rest_after_sec: 120` is no longer cut to 90. A saved `exercise_rest_seconds` of 90 is read as 120; shorter saved values stay. `0` still skips the Rest screen. Set rest stays 60 s.
 - **Why:** The API returns 120 s between main exercises again and the app capped it at 90.

@@ -14,14 +14,14 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | S19b | `/login-email` | `POST /auth/otp/request` with verified email | `members.email` | verified email + OTP |
 | S02 / S20 | `/otp` | `POST /auth/otp/request\|verify` | mock OTP `9999999999`/`123456` | **Verify and sign in**. Six boxes share one numeric field so typing, paste, and backspace work. |
 | S03–S18 | `/signup` (steps in `SignupStepId`) | `PATCH /members/me`, catalogs | equipment `image_url` only on equipment step | `legal.consent`; see signup step table below |
-| first plan | `/signup/plan` | `POST /plans/generate`, `GET /plans/active` | `workout_plans` | plan ready days from live plan |
+| first plan | `/signup/plan` | `POST /plans/generate`, `GET /plans/active` | `workout_plans` | Plan Ready shows goal, level, split, minutes and the week from the saved plan. **Start my plan** and **Edit preferences** ask the reminder question first. A failed load is retried without a second generate |
 | H01 | `/app/home` | `GET /sessions/today` + `/plans/active` + `/members/me/stats` | today `day_index` 1=Mon | `home.tip`, `rest.*`, `welcome.*` |
 | H01b | `/app/week-plan` | `GET /plans/active` (via dashboard) | all `planDays` | CTA **View full week ›** on H01 |
 | H02 | `/app/muscle-focus` | `GET /members/me/progress` | `muscle_focus_daily` | — |
 | H03 | `/app/calendar-focus` | `GET /sessions/week` | week dots | — |
 | H04 | `/app/day-detail` | plan day + session history | exercise `figure_url` / `image_url` (not equipment stills) | `rest.body` on rest days |
-| H06 | `/app/notifications` | `GET /notifications`, `POST /notifications/:id/read` | `member_notifications` kept 30 days | unread bold; Renew / View offer → Membership or Plan Setup |
-| H07 | Home banner | OS notification permission | — | shown only when phone blocks notifications; **Turn on** asks permission, then `Settings → Apps → Pocket → Notifications`; dismiss hides 7 days |
+| H06 | `/app/notifications` | `GET /notifications`, `POST /notifications/:id/read` | `member_notifications` kept 30 days | unread bold; Renew → Membership; View offer → `/app/membership-change?custom=1`; active Custom members get Open Custom plans; the page opens before the read call |
+| H05 / H07 | `/app/notifications` | dashboard `membership_*`, OS notification permission | read keys on the phone | no Home cards. Plan ending in 15 days or less, plan ended, and phone notifications off are added by the app and count on the bell. **Turn on** asks permission, then opens phone settings; refused = read for 7 days |
 | T09–T12 | `/app/help`, `/app/help-answer`, `/app/my-voice` | `GET /catalog/help`, `/catalog/voice-topics`, `POST /members/me/voice` | `help_*`, `my_voice_*` | latest Q&A `_3` |
 | W01 | `/app/workout` | today payload + `POST /sessions/start` | rest disables Start unless Rule 9 shift | Header shows live date, week strip, day, level, focus, muscles, minutes, sets, and kcal when present. Filter chips filter the live groups. Start workout sits at the bottom with live minutes. Start/resume lands here. Before start, rows tap to How to. During a session, Remaining rows open log/hold/cardio/Pro in any order. Cards show Done / Skipped / Remaining / Not done and a favourite heart except cardio. **Exit workout** or system back asks Pause or End. Finished rows tap to How to. Swap stays on the log screen. |
 | W02 | `/app/workout-medical` | `GET /members/me/injuries\|medical` | member ticks | **I'm ready** / **Update my health info** |
@@ -39,15 +39,15 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | W12 | `/app/workout-rating` | runtime | — | Rule 28 |
 | W13 | `/app/workout-body` | catalog body-map + how-to | `figure_url` | Exercise Guide shows live demo, title, chips, favourite heart, Muscles Worked with Front / Back, How to do it, Breathing, Safety, Common mistakes. Back to exercise stays. Bottom tabs are hidden on this screen. |
 | W15 | `/app/plan-ended` | `GET /sessions/today` membership flags | — | kept plan/history line; Settings, Help and My Voice still work; Renew opens T21 |
-| P01 | `/app/plan-setup` | `GET /plans/active` | — | simple YOUR PLAN rows + chips; Fat Loss helper; cardio/Pro off messages; **Save changes**; saved place comes from the latest profile; one confirm before any write |
+| P01 | `/app/plan-setup` | `GET /plans/active` | — | level card and YOUR PLAN icon rows; Equipment is one sheet with places and **Apply selection**; the item count leaves out hidden accessories; Fat Loss helper; cardio/Pro off messages; **Save changes**; saved place comes from the latest profile; one confirm before any write |
 | P02 | `/app/custom-plans` | `GET/PUT /members/me/custom-plans` | saved designs | — |
 | P03 | `/app/custom-setup` | custom days payload | muscle picks | — |
-| P04 | `/app/health-safety` | injuries + medical | — | `medical.consent` |
+| P04 | `/app/health-safety` | injuries + medical | — | `medical.consent`; tick sheets with Clear and Done (N); no bottom tabs |
 | P05 | `/app/days-week` | guided day count | — | — |
 | P06 | `/app/replace-consent` | custom generate | — | `custom.consent` |
-| P07 | `/app/plan-ready-new` | `POST /plans/generate` | — | Nest message via `memberFacingError`; generate reads fresh profile and equipment and does not write place or equipment back |
+| P07 | `/app/plan-ready-new` | `POST /plans/generate` | — | Nest message via `memberFacingError`; generate reads fresh profile and equipment and does not write place or equipment back. Same Plan Ready design as `/signup/plan` |
 | P08 | `/app/exercises-changed` | equipment removed | — | — |
-| P09–P15 | `/app/equipment`, `/app/add-equipment` | `GET/PUT /members/me/equipment` | equipment `image_url` only | `equipment.save.keep` / `equipment.save.new`; keep-plan save confirms and returns to Plan Setup; outdoor walk / run saves as `outdoor_cardio_on` |
+| P09–P15 | `/app/equipment` | `GET/PUT /members/me/equipment` | equipment `image_url` only | `equipment.save.keep` / `equipment.save.new`; keep-plan save confirms and returns to Plan Setup; outdoor walk / run saves as `outdoor_cardio_on`; group cards shared with signup; no bottom tabs |
 | T01 | `/app/name` | `PATCH /members/me` | display name | — |
 | T02 | `/app/address` | `address_line` + `address_country` | — | country India default; reopen parses `city` so the full line is not saved twice |
 | T03 | `/app/change-mobile` | phone OTP | — | — |
@@ -113,6 +113,27 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-31) — View offer button
+- [x] View offer in Notifications opens the Custom offer page at once, even when the read call is slow or fails. Active Custom members go to Custom plans. Flutter only.
+
+## This run (2026-12-31) — Plan Setup redesign
+- [x] Plan Setup, its popups, Health & Safety and My Equipment follow the attached mockups with live data. Signup steps with the same data use the same cards, ticks and header. What is saved and when a new plan is built stay the same. Flutter only.
+
+## This run (2026-12-31) — Plan Ready redesign
+- [x] Signup Plan Ready and the new plan screen follow the attached mockup with live plan data. Building and failed states never say ready. The reminder sheet opens from Start my plan. Flutter only.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 126 passed, 3 skipped (image renders). x64 release build (still `0.1.25+26`) installed and launched on `emulator-5554`. The screen was compared with the mockup in a test render with sample plan data, not walked on the emulator; user checks manually.
+
+## This run (2026-12-31) — Home notices only in the bell
+- [x] Membership, phone notifications off and Custom Plan tip cards leave Home and show only in the bell's Notifications screen. The bell number and the list use the same data. Popups that need an answer stay. Flutter only.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 108 passed, 2 skipped (image renders). x64 release build (still `0.1.25+26`) installed and launched on `emulator-5554`. Home and the bell were checked in widget tests, not walked on the emulator; user checks manually.
+
+## This run (2026-12-31) — My Equipment redesign
+- [x] Signup My Equipment follows the attached mockup with live data. Home list comes from the catalog `home_list` flag. Accessories leave signup and Plan Setup; accessories a member already saved are kept. The Add more equipment screen and route are removed. Flutter only.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 96 passed, 2 skipped (image renders, run only with `--update-goldens`). x64 release build (still `0.1.25+26`) installed on `emulator-5554`. The home screen was compared with the mockup in a test render without live photos, not walked on the emulator; user checks manually.
+
+## This run (2026-12-31) — APK 0.1.25
+- [x] Bumped to `0.1.25+26`. Built `dist/pocket-member-beige-0.1.25.apk` (all ABIs, emulator and 32-bit phones) and `dist/pocket-member-beige-0.1.25-arm64.apk` (64-bit phones only). Same signing certificate as 0.1.24. Installed and launched `0.1.25` (`versionCode` 26) on `emulator-5554`. No phone was in `adb devices`, so the arm64 APK was not run on a device. Screens were not walked; user checks manually.
 
 ## This run (2026-12-31) — Exercise rest 120 s
 - [x] Exercise rest default and maximum go from 90 s to 120 s to match the API. A saved 90 is read as 120; shorter saved values stay. Set rest stays 60 s. Flutter only.

@@ -13,6 +13,7 @@ import '../../../core/widgets/pocket_notice.dart';
 import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
 import '../../equipment/presentation/equipment_category_list.dart';
+import '../../equipment/presentation/equipment_group_card.dart';
 import '../../home/data/plan_generate_payload.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
@@ -20,16 +21,9 @@ import '../../workout/data/session_store.dart';
 import '../data/custom_plan_draft_store.dart';
 import '../data/equipment_draft_store.dart';
 import '../data/final9_prefs_store.dart';
-import '../data/home_profile_options.dart';
 import '../data/medical_copy.dart';
+import 'plan_ready_view.dart';
 import 'plan_setup_screen.dart';
-
-CatalogCategory _equipmentCategoryOrEmpty(String id) {
-  for (final cat in equipmentCatalogForUi) {
-    if (cat.id == id) return cat;
-  }
-  return CatalogCategory(id: id, label: canvasGroupTitle(id), items: const []);
-}
 
 Widget _catalogUnavailableBody({String? detail}) {
   return Padding(
@@ -65,15 +59,11 @@ class MyEquipmentScreen extends ConsumerStatefulWidget {
 }
 
 class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
-  static const _openCardHeight = 380.0;
-
   var _place = 'gym';
   var _originalPlace = 'gym';
   final _selected = <String>{};
   final _original = <String>{};
   final _opened = <String>{};
-  final _scroll = ScrollController();
-  final _expandedGroups = <String>{};
   var _asked = false;
   var _saving = false;
   var _loading = true;
@@ -95,142 +85,15 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     }
   }
 
-  @override
-  void dispose() {
-    _scroll.dispose();
-    super.dispose();
+  void _toggle(String id) {
+    setState(() {
+      if (!_selected.remove(id)) _selected.add(id);
+    });
+    _syncDraft();
   }
 
-  Widget _groupCard(String title, List<CatalogItem> items) {
-    final selectedCount =
-        items.where((item) => _selected.contains(item.id)).length;
-    final open = _expandedGroups.contains(title);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Container(
-        height: open ? _openCardHeight : null,
-        clipBehavior: Clip.antiAlias,
-        decoration: BoxDecoration(
-          color: AppColors.card,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            InkWell(
-              borderRadius: BorderRadius.circular(16),
-              onTap: () => setState(() {
-                if (open) {
-                  _expandedGroups.remove(title);
-                } else {
-                  _expandedGroups.add(title);
-                }
-              }),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: const TextStyle(
-                          color: AppColors.navy,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: selectedCount > 0
-                            ? AppColors.peach
-                            : AppColors.canvasGrey,
-                        borderRadius: BorderRadius.circular(99),
-                      ),
-                      child: Text(
-                        '$selectedCount of ${items.length}',
-                        style: TextStyle(
-                          color: selectedCount > 0
-                              ? AppColors.orangeDeep
-                              : AppColors.muted,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Icon(
-                      open ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
-                      color: AppColors.navy,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            if (open) ...[
-              const Divider(height: 1, color: AppColors.border),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: PocketGhostButton(
-                        label: 'Select all',
-                        onPressed: () => _selectGroup(items),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: PocketGhostButton(
-                        label: 'Unselect all',
-                        onPressed: () => _unselectGroup(items),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: ListView.separated(
-                  primary: false,
-                  padding: EdgeInsets.zero,
-                  itemCount: items.length,
-                  separatorBuilder: (_, _) =>
-                      const Divider(height: 1, color: AppColors.border),
-                  itemBuilder: (context, i) {
-                    final item = items[i];
-                    final locked =
-                        _place == 'gym' && isGymFixedItemId(item.id);
-                    return EquipmentListTile(
-                      item: item,
-                      selected: locked || _selected.contains(item.id),
-                      locked: locked,
-                      lockedLabel: locked ? 'Gym fixed' : null,
-                      onTap: locked
-                          ? () {}
-                          : () => setState(() {
-                                if (_selected.contains(item.id)) {
-                                  _selected.remove(item.id);
-                                } else {
-                                  _selected.add(item.id);
-                                }
-                                _syncDraft();
-                              }),
-                      onImageTap: () =>
-                          showEquipmentImagePopup(context, item),
-                    );
-                  },
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+  bool _isLocked(CatalogItem item) =>
+      _place == 'gym' && isGymFixedItemId(item.id);
 
   Future<void> _askSaved() async {
     if (_asked) return;
@@ -315,7 +178,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   void _unselectGroup(List<CatalogItem> items) {
     setState(() {
       for (final item in items) {
-        if (_place == 'gym' && isGymFixedItemId(item.id)) continue;
+        if (_isLocked(item)) continue;
         _selected.remove(item.id);
       }
     });
@@ -332,11 +195,7 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
 
   bool _isCardioId(String id) => isCardioEquipmentId(id);
 
-  bool _isAccessoryId(String id) =>
-      id.startsWith('accessories__') || id.contains('accessories');
-
-  bool _strengthNone(Set<String> ids) =>
-      ids.where((id) => !_isCardioId(id) && !_isAccessoryId(id)).isEmpty;
+  bool _strengthNone(Set<String> ids) => !equipmentListHasStrength(ids);
 
   bool get _dirty =>
       _place != _originalPlace ||
@@ -637,6 +496,10 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
         ),
       );
     }
+    final groups = planEquipmentGroups();
+    final total = groups.fold<int>(0, (sum, group) => sum + group.items.length);
+    final picked = visibleEquipmentCount(_selected);
+    final showList = !_loading && _loadError == null && _place != 'none';
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) async {
@@ -652,30 +515,36 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
             children: [
               PocketNavHeader(
                 title: 'My Equipment',
+                subtitle: trainingPlaceLabel(_place),
+                trailing: showList ? PocketCountPill('$picked / $total') : null,
                 onBack: () async {
                   if (await _confirmLeave() && context.mounted) {
                     pocketBack(context, fallback: '/app/plan-setup');
                   }
                 },
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      trainingPlaceLabel(_place),
-                      style: const TextStyle(
-                        color: AppColors.navy,
-                        fontWeight: FontWeight.w800,
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(24, 4, 20, 10),
+                child: const Text.rich(
+                  TextSpan(
+                    text: 'Nothing changes until you tap ',
+                    children: [
+                      TextSpan(
+                        text: 'Save changes',
+                        style: TextStyle(
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 4),
-                    const Text(
-                      'Tick the equipment you have. Nothing changes until you tap Save changes.',
-                      style: TextStyle(color: AppColors.muted, height: 1.35),
-                    ),
-                  ],
+                      TextSpan(text: '.'),
+                    ],
+                  ),
+                  style: TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 13,
+                    height: 1.35,
+                  ),
                 ),
               ),
               if (_loading)
@@ -721,104 +590,42 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
                           ),
                         ),
                       )
-                    : ListView(
-                        controller: _scroll,
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                        children: [
-                          for (final group in _canvasGroups())
-                            if (group.$2.isNotEmpty)
-                              _groupCard(group.$1, group.$2),
-                          if (_place == 'gym' || _place == 'home')
-                            Builder(
-                              builder: (context) {
-                                final hasCardio = _selected.any(isCardioEquipmentId);
-                                final lockedOn = !hasCardio;
-                                final on = lockedOn || prefs.outdoorCardioEnabled;
-                                return InkWell(
-                                  onTap: lockedOn
-                                      ? null
-                                      : () => ref
-                                          .read(final9PrefsProvider.notifier)
-                                          .patch(
-                                            prefs.copyWith(
-                                              outdoorCardioEnabled:
-                                                  !prefs.outdoorCardioEnabled,
-                                            ),
-                                            markDirty: false,
-                                          ),
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 10,
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Expanded(
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: [
-                                              const Text(
-                                                'Include outdoor walk / run',
-                                                style: TextStyle(
-                                                  color: AppColors.navy,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                              Text(
-                                                lockedOn
-                                                    ? 'Kept on because you have no cardio machine'
-                                                    : 'Walk and interval run outside, in your cardio',
-                                                style: const TextStyle(
-                                                  color: AppColors.muted,
-                                                  fontSize: 12,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                        Container(
-                                          width: 24,
-                                          height: 24,
-                                          decoration: BoxDecoration(
-                                            color: on
-                                                ? AppColors.orange
-                                                : AppColors.transparent,
-                                            borderRadius:
-                                                BorderRadius.circular(6),
-                                            border: Border.all(
-                                              color: on
-                                                  ? AppColors.orange
-                                                  : AppColors.border,
-                                            ),
-                                          ),
-                                          child: on
-                                              ? const Icon(
-                                                  Icons.check,
-                                                  size: 16,
-                                                  color: AppColors.onOrange,
-                                                )
-                                              : null,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                        ],
+                    : SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                        child: Column(
+                          children: [
+                            for (final (i, group) in groups.indexed)
+                              EquipmentGroupCard(
+                                key: ValueKey('equipment-${group.id}'),
+                                group: group,
+                                initiallyOpen: i == 0,
+                                isPicked: (item) =>
+                                    _isLocked(item) ||
+                                    _selected.contains(item.id),
+                                isLocked: _isLocked,
+                                onToggle: _toggle,
+                                onSelectAll: () => _selectGroup(group.items),
+                                onUnselectAll: () =>
+                                    _unselectGroup(group.items),
+                                onImageTap: (item) =>
+                                    showEquipmentImagePopup(context, item),
+                              ),
+                            _outdoorCard(prefs),
+                          ],
+                        ),
                       ),
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              PocketBottomBar(
                 child: PocketPrimaryButton(
-                  label: 'Save changes',
+                  label: showList
+                      ? 'Save changes ($picked ${picked == 1 ? 'item' : 'items'})'
+                      : 'Save changes',
                   busy: _saving,
                   onPressed: (_saving || _loading || _loadError != null)
                       ? null
                       : _save,
                 ),
               ),
-              const PocketMemberTabs(selected: 2),
             ],
           ),
         ),
@@ -826,370 +633,59 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     );
   }
 
-  List<CatalogItem> _cardioItems() {
-    final items = [
-      for (final cat in equipmentCatalogForUi)
-        if (cat.id == 'cardio') ...cat.items,
-    ];
-    final hasBike = items.any(
-      (item) =>
-          item.id == 'cardio__exercise_bike' ||
-          item.name.toLowerCase() == 'exercise bike training',
-    );
-    if (!hasBike) {
-      items.add(
-        const CatalogItem(
-          id: 'cardio__exercise_bike',
-          name: 'Exercise Bike Training',
-          categoryId: 'cardio',
-        ),
-      );
-    }
-    return items;
-  }
-
-  List<CatalogItem> _categoryItems(String categoryId) {
-    return _equipmentCategoryOrEmpty(categoryId).items;
-  }
-
-  List<(String, List<CatalogItem>)> _canvasGroups() {
-    const order = [
-      'benches_bars_rack',
-      'cables',
-      'barbells_dumbbells',
-      'chest',
-      'shoulders',
-      'back',
-      'arms',
-      'abs',
-      'glutes',
-      'legs',
-      'accessories',
-      'cardio',
-    ];
-    final seen = <String>{};
-    final groups = <(String, List<CatalogItem>)>[];
-    for (final id in order) {
-      seen.add(id);
-      final items = id == 'cardio' ? _cardioItems() : _categoryItems(id);
-      if (items.isEmpty) continue;
-      groups.add((canvasGroupTitle(id), items));
-    }
-    for (final cat in equipmentCatalogForUi) {
-      if (seen.contains(cat.id) || cat.items.isEmpty) continue;
-      groups.add((canvasGroupTitle(cat.id), cat.items));
-    }
-    return groups;
-  }
-}
-
-/// Extra for `/app/add-equipment`: `List<String>` or
-/// `{ids, expandMachineCategories, accessories}`.
-Map<String, dynamic> addEquipmentRouteExtra(
-  List<String> ids, {
-  bool expandMachineCategories = false,
-  bool accessories = false,
-}) {
-  return {
-    'ids': ids,
-    if (expandMachineCategories) 'expandMachineCategories': true,
-    if (accessories) 'accessories': true,
-  };
-}
-
-class AddEquipmentScreen extends ConsumerStatefulWidget {
-  const AddEquipmentScreen({
-    super.key,
-    this.initialIds = const [],
-    this.expandMachineCategories = false,
-    this.startOnAccessories = false,
-  });
-
-  final List<String> initialIds;
-  final bool expandMachineCategories;
-  final bool startOnAccessories;
-
-  @override
-  ConsumerState<AddEquipmentScreen> createState() => _AddEquipmentScreenState();
-}
-
-class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
-  late final Set<String> _selected;
-  final _query = TextEditingController();
-  final _scroll = ScrollController();
-  late var _accessories = widget.startOnAccessories;
-
-  @override
-  void initState() {
-    super.initState();
-    _selected = {...widget.initialIds};
-  }
-
-  @override
-  void dispose() {
-    _query.dispose();
-    _scroll.dispose();
-    super.dispose();
-  }
-
-  void _showGroup({required bool accessories}) {
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _accessories = accessories;
-      _query.clear();
-    });
-    if (_scroll.hasClients) _scroll.jumpTo(0);
-  }
-
-  Widget _tabRow({required bool searching}) {
-    // Search looks across both groups, so neither tab is marked then.
-    return Row(
-      children: [
-        Expanded(
-          child: PocketPill(
-            label: 'Equipment',
-            selected: !searching && !_accessories,
-            onTap: () => _showGroup(accessories: false),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: PocketPill(
-            label: 'Accessories',
-            selected: !searching && _accessories,
-            onTap: () => _showGroup(accessories: true),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _itemRow(CatalogItem item) {
-    final selected = _selected.contains(item.id);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
+  Widget _outdoorCard(Final9Prefs prefs) {
+    final lockedOn = !_selected.any(isCardioEquipmentId);
+    final on = lockedOn || prefs.outdoorCardioEnabled;
+    return Semantics(
+      checked: on,
       child: Material(
-        color: selected ? AppColors.peach : AppColors.card,
+        color: AppColors.card,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(12),
-          side: BorderSide(
-            color: selected ? AppColors.orange : AppColors.border,
-          ),
+          borderRadius: BorderRadius.circular(16),
+          side: const BorderSide(color: AppColors.border),
         ),
-        child: EquipmentListTile(
-          item: item,
-          selected: selected,
-          onTap: () => setState(() {
-            if (selected) {
-              _selected.remove(item.id);
-            } else {
-              _selected.add(item.id);
-            }
-          }),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (!EquipmentCatalogRegistry.usesLiveCatalog) {
-      return Scaffold(
-        backgroundColor: AppColors.canvasGrey,
-        body: SafeArea(
-          child: Column(
-            children: [
-              PocketNavHeader(
-                title: 'Add more equipment',
-                onBack: () => pocketBack(context, fallback: '/app/equipment'),
-              ),
-              Expanded(child: _catalogUnavailableBody()),
-            ],
-          ),
-        ),
-      );
-    }
-    ref.watch(equipmentCatalogProvider);
-    if (equipmentCatalogForUi.isEmpty) {
-      return Scaffold(
-        backgroundColor: AppColors.canvasGrey,
-        body: SafeArea(
-          child: Column(
-            children: [
-              PocketNavHeader(
-                title: 'Add more equipment',
-                onBack: () => pocketBack(context, fallback: '/app/equipment'),
-              ),
-              const Expanded(child: Center(child: CircularProgressIndicator())),
-            ],
-          ),
-        ),
-      );
-    }
-    final q = _query.text.trim().toLowerCase();
-    final shortIds = {
-      ...canvasHomeEquipmentIds,
-      ...canvasHomeAccessoryIds,
-      for (final cat in equipmentCatalogForUi)
-        if (cat.id == 'cardio')
-          for (final machine in cat.items) machine.id,
-      'cardio__exercise_bike',
-    };
-    const order = [
-      'benches_bars_rack',
-      'barbells_dumbbells',
-      'cables',
-      'chest',
-      'shoulders',
-      'back',
-      'arms',
-      'abs',
-      'glutes',
-      'legs',
-      'accessories',
-    ];
-    const summarized = {
-      'cables',
-      'chest',
-      'shoulders',
-      'back',
-      'arms',
-      'abs',
-      'glutes',
-      'legs',
-    };
-    final categories = [
-      for (final id in order)
-        CatalogCategory(
-          id: id,
-          label: switch (id) {
-            'benches_bars_rack' => 'Benches, Bars, Rack',
-            'barbells_dumbbells' => 'Barbells and Dumbbells',
-            _ => _equipmentCategoryOrEmpty(id).label,
-          },
-          items: [
-            for (final item in _equipmentCategoryOrEmpty(id).items)
-              if (!shortIds.contains(item.id) &&
-                  (q.isNotEmpty ||
-                      widget.expandMachineCategories ||
-                      !summarized.contains(id)))
-                item,
-          ],
-        ),
-    ].where((cat) => cat.items.isNotEmpty).toList();
-    final visible = [
-      for (final cat in categories)
-        if (q.isNotEmpty || (cat.id == 'accessories') == _accessories)
-          CatalogCategory(
-          id: cat.id,
-          label: cat.label,
-          items: [
-            for (final item in cat.items)
-              if (q.isEmpty ||
-                  canvasEquipmentLabel(item).toLowerCase().contains(q) ||
-                  item.name.toLowerCase().contains(q))
-                item,
-          ],
-        ),
-    ].where((cat) => cat.items.isNotEmpty).toList();
-    return Scaffold(
-      backgroundColor: AppColors.canvasGrey,
-      body: SafeArea(
-        child: Column(
-          children: [
-            PocketNavHeader(
-              title: 'Add more equipment',
-              onBack: () => pocketBack(context, fallback: '/app/equipment'),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Search equipment and accessories',
-                    style: TextStyle(color: AppColors.muted, fontSize: 13),
-                  ),
-                  const SizedBox(height: 6),
-                  PocketTextField(
-                    controller: _query,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const SizedBox(height: 10),
-                  _tabRow(searching: q.isNotEmpty),
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView(
-                controller: _scroll,
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-                children: [
-                  if (visible.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Text(
-                        'No items found.',
-                        style: TextStyle(color: AppColors.muted),
-                      ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: lockedOn
+              ? null
+              : () => ref.read(final9PrefsProvider.notifier).patch(
+                    prefs.copyWith(
+                      outdoorCardioEnabled: !prefs.outdoorCardioEnabled,
                     ),
-                  for (final cat in visible) ...[
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            cat.label.toUpperCase(),
-                            style: const TextStyle(
-                              color: AppColors.muted,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                        Text(
-                          '${cat.items.length} items',
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    for (final item in cat.items) _itemRow(item),
-                    if (cat.id == 'barbells_dumbbells' && q.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 8),
-                        child: Text(
-                          'Also: Cables 2 · Chest 7 · Shoulders 4 · Back 4 · Arm 3 · Abs 3 · Glute 4 · Leg 15 machines.',
-                          style: TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 12,
-                            height: 1.3,
-                          ),
+                    markDirty: false,
+                  ),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Include outdoor walk / run',
+                        style: TextStyle(
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                  ],
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Ticked items show on your Home list. You choose cardio machines on the next step.',
-                    style: TextStyle(
-                      color: AppColors.muted,
-                      fontSize: 12,
-                      height: 1.3,
-                    ),
+                      Text(
+                        lockedOn
+                            ? 'Kept on because you have no cardio machine'
+                            : 'Walk and interval run outside, in your cardio',
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 12),
+                PocketTick(value: on),
+              ],
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: PocketPrimaryButton(
-                label: 'Done',
-                onPressed: () => context.pop(_selected.toList()),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -2580,7 +2076,8 @@ class HealthSafetyScreen extends ConsumerStatefulWidget {
 
 class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
   static const _noneInjuries = 'None';
-  static const _noneMedical = '__none__';
+  static const _medicalInfo =
+      "New medical problems pause your plan until you confirm doctor's OK.";
 
   var _saving = false;
 
@@ -2612,19 +2109,15 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
     final picked = await showPocketMultiSelectSheet(
       context: context,
       title: 'Injuries',
-      selected: current.isEmpty ? const [_noneInjuries] : current,
-      exclusiveValue: _noneInjuries,
+      subtitle: 'Selected areas are left out of your plan',
+      info: _medicalInfo,
+      selected: current,
       options: [
         for (final injury in options) (value: injury, label: injury),
-        (value: _noneInjuries, label: 'No injuries'),
       ],
     );
     if (picked == null || !mounted) return;
-    final next = [
-      for (final injury in picked)
-        if (injury.trim().isNotEmpty && injury != _noneInjuries) injury,
-    ];
-    final normalized = next.isEmpty ? const [_noneInjuries] : next;
+    final normalized = picked.isEmpty ? const [_noneInjuries] : picked;
     if (normalized.length == current.length &&
         normalized.toSet().containsAll(current) &&
         (current.isNotEmpty ||
@@ -2647,18 +2140,15 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
     final picked = await showPocketMultiSelectSheet(
       context: context,
       title: 'Medical problems',
-      selected: current.isEmpty ? const [_noneMedical] : current,
-      exclusiveValue: _noneMedical,
+      subtitle: 'Tick what applies to you',
+      info: _medicalInfo,
+      selected: current,
       options: [
         for (final problem in options) (value: problem, label: problem),
-        (value: _noneMedical, label: 'None of these'),
       ],
     );
-    if (picked == null || !mounted) return;
-    final next = [
-      for (final problem in picked)
-        if (problem.trim().isNotEmpty && problem != _noneMedical) problem,
-    ];
+    final next = picked;
+    if (next == null || !mounted) return;
     if (next.length == current.length && next.toSet().containsAll(current)) {
       return;
     }
@@ -2740,15 +2230,7 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
                           ref.read(profileCatalogProvider.notifier).refresh(),
                     ),
                   ] else ...[
-                    const Text(
-                      'INJURIES',
-                      style: TextStyle(
-                        color: AppColors.muted,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
+                    const PocketSectionLabel('INJURIES'),
                     PocketSelectField(
                       value: injuriesNone
                           ? 'No injuries'
@@ -2756,15 +2238,7 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
                       onTap: () => _pickInjuries(injuryOptions),
                     ),
                     const SizedBox(height: 16),
-                    const Text(
-                      'MEDICAL PROBLEMS',
-                      style: TextStyle(
-                        color: AppColors.muted,
-                        fontWeight: FontWeight.w800,
-                        fontSize: 12,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
+                    const PocketSectionLabel('MEDICAL PROBLEMS'),
                     PocketSelectField(
                       value: _selectLabel(
                         prefs.medicalProblems,
@@ -2781,15 +2255,13 @@ class _HealthSafetyScreenState extends ConsumerState<HealthSafetyScreen> {
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            PocketBottomBar(
               child: PocketPrimaryButton(
                 label: 'Save',
                 busy: _saving,
                 onPressed: _saving ? null : _saveHealth,
               ),
             ),
-            const PocketMemberTabs(selected: 2),
           ],
         ),
       ),
@@ -2966,8 +2438,8 @@ class NewPlanReadyScreen extends ConsumerStatefulWidget {
 }
 
 class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
-  var _busy = false;
   var _ok = false;
+  MemberDashboard? _dashboard;
   String? _error;
 
   @override
@@ -2978,7 +2450,6 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
 
   Future<void> _generate() async {
     setState(() {
-      _busy = true;
       _error = null;
       _ok = false;
     });
@@ -3075,7 +2546,6 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
         if (!customPlanIsDesigned(custom)) {
           if (mounted) {
             setState(() {
-              _busy = false;
               _error = 'Custom Plan needs 3–7 workout days with muscle picks. Open Custom Setup first.';
             });
             context.go('/app/custom-setup');
@@ -3083,10 +2553,7 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
           return;
         }
         if (!customPlanIsGenerateReady(custom)) {
-          if (mounted) {
-            setState(() => _busy = false);
-            context.go('/app/replace-consent');
-          }
+          if (mounted) context.go('/app/replace-consent');
           return;
         }
       }
@@ -3127,7 +2594,12 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
           (beforePlanId.isEmpty || afterPlanId != beforePlanId)) {
         await ref.read(workoutSessionStoreProvider).clear();
       }
-      if (mounted) setState(() => _ok = true);
+      if (mounted) {
+        setState(() {
+          _dashboard = after;
+          _ok = true;
+        });
+      }
     } catch (e) {
       final content = {
         ...?ref.read(catalogContentProvider).value,
@@ -3136,7 +2608,6 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
       final msg = planGenerateMemberError(e, content);
       if (mounted) setState(() => _error = msg);
     }
-    if (mounted) setState(() => _busy = false);
   }
 
   String _placeFromProfile(Map<String, dynamic> profile) {
@@ -3155,143 +2626,33 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final prefs = ref.watch(final9PrefsProvider).prefs;
-    final title = _error != null
-        ? 'Plan not saved'
-        : _ok
-        ? 'Your new plan is ready'
-        : _busy
-        ? 'Building your plan…'
-        : 'Your new plan is ready';
-    return Scaffold(
-      backgroundColor: AppColors.canvasGrey,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Spacer(),
-                    Center(
-                      child: _busy
-                          ? const CircularProgressIndicator(
-                              color: AppColors.orange,
-                            )
-                          : Container(
-                              width: 72,
-                              height: 72,
-                              decoration: BoxDecoration(
-                                color: _error != null
-                                    ? AppColors.canvasGrey
-                                    : AppColors.peach,
-                                shape: BoxShape.circle,
-                              ),
-                              child: Icon(
-                                _error != null
-                                    ? Icons.error_outline
-                                    : Icons.check,
-                                color: AppColors.orange,
-                                size: 36,
-                              ),
-                            ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      title,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: AppColors.navy,
-                        fontSize: 28,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      _error ?? 'Built from your latest Plan Setup. At least 60% of exercises are new from your 2nd plan on.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: AppColors.muted,
-                        height: 1.35,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Center(
-                      child: FutureBuilder<Map<String, dynamic>?>(
-                        future: prefs.planType == 'custom'
-                            ? ref
-                                  .read(pocketMemberRepositoryProvider)
-                                  .loadActiveCustomPlan()
-                            : Future<Map<String, dynamic>?>.value(null),
-                        builder: (context, snap) {
-                          final days = prefs.planType == 'custom'
-                              ? customPlanDayCount(snap.data)
-                              : 5;
-                          final typeLabel = prefs.planType == 'upper_body'
-                              ? 'Upper Body'
-                              : prefs.planType == 'lower_body'
-                              ? 'Lower Body'
-                              : prefs.planType == 'custom'
-                              ? 'Custom'
-                              : 'Full Body';
-                          return Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.peach,
-                              borderRadius: BorderRadius.circular(20),
-                            ),
-                            child: Text(
-                              '${goalLabelFromApi(prefs.goal)} · $typeLabel · $days days · ${prefs.sessionMinutes} min',
-                              style: const TextStyle(
-                                color: AppColors.orange,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                    const Spacer(),
-                    if (_error != null) ...[
-                      PocketPrimaryButton(
-                        label: 'Try again',
-                        onPressed: _busy ? null : _generate,
-                      ),
-                      const SizedBox(height: 8),
-                      PocketGhostButton(
-                        label: 'Back to Plan Setup',
-                        onPressed: () => context.go('/app/plan-setup'),
-                      ),
-                    ] else ...[
-                      PocketPrimaryButton(
-                        label: 'Go to Home',
-                        onPressed: _busy ? null : () => context.go('/app/home'),
-                      ),
-                      if (_busy) ...[
-                        const SizedBox(height: 8),
-                        PocketGhostButton(
-                          label: 'Back to Plan Setup',
-                          onPressed: () => context.go('/app/plan-setup'),
-                        ),
-                      ],
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            const PocketMemberTabs(selected: 2),
-          ],
-        ),
+    void toSetup() => context.go('/app/plan-setup');
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) toSetup();
+      },
+      child: PlanReadyView(
+        status: _error != null
+            ? PlanReadyStatus.failed
+            : _ok
+            ? PlanReadyStatus.ready
+            : PlanReadyStatus.building,
+        dashboard: _dashboard,
+        fallbackMinutes: ref.watch(final9PrefsProvider).prefs.sessionMinutes,
+        title: 'Your new plan is ready!',
+        note: 'Built from your latest Plan Setup. At least 60% of exercises are new from your 2nd plan on.',
+        error: _error,
+        primaryLabel: 'Go to Home',
+        onPrimary: () => context.go('/app/home'),
+        onEdit: toSetup,
+        onRetry: _generate,
+        onBackToSetup: toSetup,
+        tabs: const PocketMemberTabs(selected: 2),
       ),
     );
   }
 }
-
 class ExercisesChangedScreen extends StatelessWidget {
   const ExercisesChangedScreen({super.key});
 
@@ -3348,7 +2709,6 @@ class ExercisesChangedScreen extends StatelessWidget {
                         children: [
                           for (final tab in const [
                             'Equipment',
-                            'Accessories',
                             'Cardio',
                           ])
                             Expanded(

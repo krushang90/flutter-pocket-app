@@ -15,9 +15,8 @@ import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
 import '../../equipment/presentation/equipment_category_list.dart';
 import '../../plan_setup/data/home_profile_options.dart';
-import '../../plan_setup/presentation/plan_flow_screens.dart'
-    show addEquipmentRouteExtra;
 import '../domain/signup_draft.dart';
+import 'equipment_step.dart';
 import 'signup_controller.dart';
 
 class SignupFlowScreen extends ConsumerStatefulWidget {
@@ -28,9 +27,6 @@ class SignupFlowScreen extends ConsumerStatefulWidget {
 }
 
 class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
-  final _expanded = <String>{};
-  final _equipmentSection = GlobalKey();
-  final _accessoriesSection = GlobalKey();
 
   final _scroll = ScrollController();
 
@@ -49,19 +45,6 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
   void dispose() {
     _scroll.dispose();
     super.dispose();
-  }
-
-  Future<void> _jumpEquipment(int tab) async {
-    final key = tab == 0 ? _equipmentSection : _accessoriesSection;
-    await WidgetsBinding.instance.endOfFrame;
-    final target = key.currentContext;
-    if (target != null && target.mounted) {
-      await Scrollable.ensureVisible(
-        target,
-        alignment: 0.02,
-        duration: const Duration(milliseconds: 180),
-      );
-    }
   }
 
   Future<void> _continue() async {
@@ -218,6 +201,9 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
     final controller = ref.read(signupControllerProvider.notifier);
     final step = draft.current;
     final canvasStep = draft.canvasStep(step);
+    final onEquipment = step == SignupStepId.equipment;
+    // The header and footer counts come from the catalog too.
+    if (onEquipment) ref.watch(equipmentCatalogProvider);
     ref.listen(signupControllerProvider, (previous, next) {
       if (previous?.stepIndex != next.stepIndex && _scroll.hasClients) {
         _scroll.jumpTo(0);
@@ -229,13 +215,23 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            PocketNavHeader(
-              title: _navTitle(step, draft),
-              onBack: draft.stepIndex == 0
-                  ? () => ref.read(authControllerProvider.notifier).returnToLogin()
-                  : controller.goBack,
-            ),
-            PocketStepBar(step: canvasStep),
+            if (onEquipment)
+              EquipmentStepHeader(
+                draft: draft,
+                step: canvasStep,
+                onBack: controller.goBack,
+              )
+            else ...[
+              PocketNavHeader(
+                title: _navTitle(step, draft),
+                subtitle: 'Step $canvasStep of 15',
+                onBack: draft.stepIndex == 0
+                    ? () =>
+                        ref.read(authControllerProvider.notifier).returnToLogin()
+                    : controller.goBack,
+              ),
+              PocketStepBar(step: canvasStep),
+            ],
             Expanded(
               child: ListView(
                 controller: _scroll,
@@ -243,11 +239,6 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
                 children: [
                   _StepBody(
                     draft: draft,
-                    equipmentKey: _equipmentSection,
-                    accessoriesKey: _accessoriesSection,
-                    expanded: _expanded,
-                    onEquipmentTab: _jumpEquipment,
-                    onExpand: (key) => setState(() => _expanded.add(key)),
                   ),
                   if (auth.error != null) ...[
                     const SizedBox(height: 12),
@@ -256,7 +247,13 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
                 ],
               ),
             ),
-            Padding(
+            if (onEquipment)
+              EquipmentStepFooter(
+                draft: draft,
+                busy: auth.busy,
+                onNext: _continue,
+              )
+            else Padding(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
               child: Column(
                 children: [
@@ -336,19 +333,9 @@ String _navTitle(SignupStepId step, SignupDraft draft) {
 class _StepBody extends ConsumerWidget {
   const _StepBody({
     required this.draft,
-    required this.equipmentKey,
-    required this.accessoriesKey,
-    required this.expanded,
-    required this.onEquipmentTab,
-    required this.onExpand,
   });
 
   final SignupDraft draft;
-  final GlobalKey equipmentKey;
-  final GlobalKey accessoriesKey;
-  final Set<String> expanded;
-  final ValueChanged<int> onEquipmentTab;
-  final ValueChanged<String> onExpand;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -455,8 +442,7 @@ class _StepBody extends ConsumerWidget {
             ),
             PocketChoiceCard(
               title: 'No equipment',
-              subtitle:
-                  'Bodyweight plan (Section 4); equipment list skipped',
+              subtitle: 'Bodyweight workouts only',
               selected: draft.trainPlace == 'none',
               onTap: () =>
                   ref.read(signupControllerProvider.notifier).applyPlace('none'),
@@ -464,14 +450,7 @@ class _StepBody extends ConsumerWidget {
           ],
         );
       case SignupStepId.equipment:
-        return _EquipmentBody(
-          draft: draft,
-          equipmentKey: equipmentKey,
-          accessoriesKey: accessoriesKey,
-          expanded: expanded,
-          onTab: onEquipmentTab,
-          onExpand: onExpand,
-        );
+        return EquipmentStepBody(draft: draft);
       case SignupStepId.cardio:
         return _CardioBody(draft: draft);
       case SignupStepId.goal:
@@ -651,20 +630,12 @@ class _StepBody extends ConsumerWidget {
                     ref.read(catalogOptionsProvider.notifier).refresh(),
               ),
             ] else
-              Row(
-                children: [
-                  for (final minutes in chips) ...[
-                    if (minutes != chips.first) const SizedBox(width: 8),
-                    Expanded(
-                      child: PocketPill(
-                        label: '$minutes',
-                        selected: draft.sessionMinutes == minutes,
-                        onTap: () => set((d) => d.sessionMinutes = minutes),
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+              for (final minutes in chips)
+                PocketChoiceCard(
+                  title: '$minutes min',
+                  selected: draft.sessionMinutes == minutes,
+                  onTap: () => set((d) => d.sessionMinutes = minutes),
+                ),
             const SizedBox(height: 12),
             const Text(
               'Minutes for strength and Core. Cardio (15 min) and Pro Workout stretches are added on top.',
@@ -1025,34 +996,25 @@ class _HealthBody extends ConsumerWidget {
           ),
         ] else ...[
           const SizedBox(height: 16),
-          const Text(
-            'INJURIES',
-            style: TextStyle(
-              color: AppColors.muted,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.4,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
+          const PocketSectionLabel('INJURIES'),
+          Column(
             spacing: 8,
-            runSpacing: 8,
             children: [
               for (final injury in injuryOptions)
-                PocketChip(
+                PocketCheckRow(
                   label: injury,
-                  selected: draft.injuries.contains(injury),
-                  onTap: () {
+                  value: draft.injuries.contains(injury),
+                  onChanged: (_) {
                     set((d) => d.injuriesNone = false);
                     ref
                         .read(signupControllerProvider.notifier)
                         .toggleId((d) => d.injuries, injury);
                   },
                 ),
-              PocketChip(
+              PocketCheckRow(
                 label: 'No injuries',
-                selected: draft.injuriesNone,
-                onTap: () => set((d) {
+                value: draft.injuriesNone,
+                onChanged: (_) => set((d) {
                   d.injuriesNone = true;
                   d.injuries.clear();
                 }),
@@ -1060,34 +1022,25 @@ class _HealthBody extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 18),
-          const Text(
-            'MEDICAL PROBLEMS',
-            style: TextStyle(
-              color: AppColors.muted,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 0.4,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
+          const PocketSectionLabel('MEDICAL PROBLEMS'),
+          Column(
             spacing: 8,
-            runSpacing: 8,
             children: [
               for (final problem in medicalOptions)
-                PocketChip(
+                PocketCheckRow(
                   label: problem,
-                  selected: draft.medicalProblems.contains(problem),
-                  onTap: () {
+                  value: draft.medicalProblems.contains(problem),
+                  onChanged: (_) {
                     set((d) => d.medicalNone = false);
                     ref
                         .read(signupControllerProvider.notifier)
                         .toggleId((d) => d.medicalProblems, problem);
                   },
                 ),
-              PocketChip(
+              PocketCheckRow(
                 label: 'None of these',
-                selected: draft.medicalNone,
-                onTap: () => set((d) {
+                value: draft.medicalNone,
+                onChanged: (_) => set((d) {
                   d.medicalNone = true;
                   d.medicalProblems.clear();
                   d.doctorConsent = false;
@@ -1305,393 +1258,6 @@ String _cardioLabel(CatalogItem item) {
     'cardio__horizontal_cycle' => 'Recumbent Machine',
     _ => item.name,
   };
-}
-
-class _AddMoreBox extends StatelessWidget {
-  const _AddMoreBox({required this.countLine, required this.onTap});
-
-  final String countLine;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: CustomPaint(
-        painter: const _DashedRoundRectPainter(),
-        child: Material(
-          color: AppColors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(16),
-            onTap: onTap,
-            child: SizedBox(
-              width: double.infinity,
-              child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-              child: Column(
-                children: [
-                  const Text(
-                    '+ Add more equipment ›',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: AppColors.orange,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    countLine,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                  ),
-                ],
-              ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DashedRoundRectPainter extends CustomPainter {
-  const _DashedRoundRectPainter();
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = AppColors.orange
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
-    final path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          Offset.zero & size,
-          const Radius.circular(16),
-        ),
-      );
-    for (final metric in path.computeMetrics()) {
-      var distance = 0.0;
-      while (distance < metric.length) {
-        final next = distance + 7;
-        canvas.drawPath(
-          metric.extractPath(distance, next.clamp(0, metric.length)),
-          paint,
-        );
-        distance += 12;
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-class _EquipmentBody extends ConsumerWidget {
-  const _EquipmentBody({
-    required this.draft,
-    required this.equipmentKey,
-    required this.accessoriesKey,
-    required this.expanded,
-    required this.onTab,
-    required this.onExpand,
-  });
-
-  final SignupDraft draft;
-  final GlobalKey equipmentKey;
-  final GlobalKey accessoriesKey;
-  final Set<String> expanded;
-  final ValueChanged<int> onTab;
-  final ValueChanged<String> onExpand;
-
-  Widget _tabs(int selected) {
-    return Row(
-      children: [
-        Expanded(
-          child: PocketPill(
-            label: 'Equipment',
-            selected: selected == 0,
-            onTap: () => onTab(0),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: PocketPill(
-            label: 'Accessories',
-            selected: selected == 1,
-            onTap: () => onTab(1),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Future<void> _addMore(
-    BuildContext context,
-    WidgetRef ref, {
-    bool accessories = false,
-  }) async {
-    final next = await context.push<List<String>>(
-      '/app/add-equipment',
-      extra: addEquipmentRouteExtra(
-        draft.equipmentIds,
-        accessories: accessories,
-      ),
-    );
-    if (next == null) return;
-    ref.read(signupControllerProvider.notifier).set((d) {
-      d.equipmentIds
-        ..clear()
-        ..addAll(next);
-    });
-  }
-
-  CatalogCategory _cat(String id) {
-    for (final cat in equipmentCatalogForUi) {
-      if (cat.id == id) return cat;
-    }
-    return CatalogCategory(id: id, label: canvasGroupTitle(id), items: const []);
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final catalogAsync = ref.watch(equipmentCatalogProvider);
-    if (!EquipmentCatalogRegistry.usesLiveCatalog) {
-      return Text(
-        connectApiUrlMessage,
-        style: const TextStyle(color: AppColors.muted, height: 1.4),
-      );
-    }
-    if (catalogAsync.isLoading && equipmentCatalogForUi.isEmpty) {
-      return const Padding(
-        padding: EdgeInsets.symmetric(vertical: 48),
-        child: Center(child: CircularProgressIndicator()),
-      );
-    }
-    if (equipmentCatalogForUi.isEmpty) {
-      final detail = catalogAsync.hasError
-          ? memberFacingError(catalogAsync.error)
-          : 'No equipment yet. Try again.';
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            connectApiUrlMessage,
-            style: const TextStyle(color: AppColors.muted, height: 1.4),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            detail,
-            style: const TextStyle(color: AppColors.muted, fontSize: 12, height: 1.35),
-          ),
-        ],
-      );
-    }
-
-    final gym = draft.trainPlace == 'gym';
-    final accessories = _cat('accessories').items;
-    final visibleHome = resolveCatalogSelectionIds(canvasHomeEquipmentIds);
-    final visibleGymBench = resolveCatalogSelectionIds(canvasGymBenchIds);
-    final visibleGymCable = resolveCatalogSelectionIds(canvasGymCableIds);
-    final visibleGymAccessories =
-        resolveCatalogSelectionIds(canvasGymAccessoryIds);
-    final visibleHomeAccessories =
-        resolveCatalogSelectionIds(canvasHomeAccessoryIds);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          gym ? 'Check your equipment' : 'Tick your equipment',
-          style: const TextStyle(
-            color: AppColors.navy,
-            fontSize: 26,
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          gym
-              ? 'At a Gym: usual equipment is pre-ticked. Pull Up Bar and Olympic Plate stay locked. Untick anything you will not use.'
-              : 'Home with equipment: common home items first, nothing ticked. Anything else is under Add more.',
-          style: const TextStyle(color: AppColors.muted, height: 1.35),
-        ),
-        const SizedBox(height: 14),
-        KeyedSubtree(key: equipmentKey, child: _tabs(0)),
-        if (!gym) ...[
-          const SizedBox(height: 10),
-          const Text(
-            'Common home equipment. Tick only what you have.',
-            style: TextStyle(color: AppColors.muted),
-          ),
-        ],
-        const SizedBox(height: 8),
-        if (gym) ...[
-          _group(
-            context,
-            ref,
-            id: 'benches_bars_rack',
-            items: _cat('benches_bars_rack').items,
-            visibleIds: visibleGymBench,
-            gym: true,
-          ),
-          _group(
-            context,
-            ref,
-            id: 'cables',
-            items: _cat('cables').items,
-            visibleIds: visibleGymCable,
-            gym: true,
-          ),
-          _group(
-            context,
-            ref,
-            id: 'barbells_dumbbells',
-            items: _cat('barbells_dumbbells').items,
-            visibleIds: [
-              for (final item in _cat('barbells_dumbbells').items) item.id,
-            ],
-            gym: true,
-          ),
-          _machines(context, ref),
-        ] else ...[
-          for (final category in const [
-            'benches_bars_rack',
-            'cables',
-            'barbells_dumbbells',
-            'legs',
-          ])
-            _group(
-              context,
-              ref,
-              id: category,
-              items: catalogItemsByIds(visibleHome)
-                  .where((item) => item.categoryId == category)
-                  .toList(),
-              visibleIds: catalogItemsByIds(visibleHome)
-                  .where((item) => item.categoryId == category)
-                  .map((item) => item.id)
-                  .toList(),
-              gym: false,
-            ),
-          _AddMoreBox(
-            countLine: 'More equipment items',
-            onTap: () => _addMore(context, ref),
-          ),
-        ],
-        const SizedBox(height: 16),
-        KeyedSubtree(key: accessoriesKey, child: _tabs(1)),
-        _group(
-          context,
-          ref,
-          id: 'accessories',
-          items: accessories,
-          visibleIds: gym ? visibleGymAccessories : visibleHomeAccessories,
-          gym: gym,
-        ),
-        if (!gym)
-          _AddMoreBox(
-            countLine: 'More accessories',
-            onTap: () => _addMore(context, ref, accessories: true),
-          ),
-      ],
-    );
-  }
-
-  Widget _machines(BuildContext context, WidgetRef ref) {
-    final summary = canvasMachineSummary(draft.equipmentIds).split('|');
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  'MACHINES',
-                  style: TextStyle(
-                    color: AppColors.muted,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 12,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-              ),
-              Text(
-                summary.first,
-                style: const TextStyle(color: AppColors.muted, fontSize: 12),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            summary.last,
-            style: const TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _group(
-    BuildContext context,
-    WidgetRef ref, {
-    required String id,
-    required List<CatalogItem> items,
-    required List<String> visibleIds,
-    required bool gym,
-  }) {
-    final extraSelected = [
-      for (final item in items)
-        if (!visibleIds.contains(item.id) && draft.equipmentIds.contains(item.id)) item,
-    ];
-    final showAll = gym && expanded.contains(id);
-    final visible = [
-      ...catalogItemsByIds(visibleIds),
-      if (!gym) ...extraSelected,
-      if (showAll)
-        for (final item in items)
-          if (!visibleIds.contains(item.id)) item,
-    ];
-    final hidden = gym && !showAll
-        ? items.where((item) => !visibleIds.contains(item.id)).length
-        : 0;
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          EquipmentCategoryList(
-            initiallyExpanded: true,
-            sections: [
-              EquipmentCategorySection(
-                title: canvasGroupTitle(id),
-                items: visible,
-              ),
-            ],
-            selectedIds: draft.equipmentIds.toSet(),
-            isLocked: (itemId) => gym && isGymFixedItemId(itemId),
-            lockedLabel: (_) => 'Locked at a gym',
-            onToggle: (itemId) {
-              if (gym && isGymFixedItemId(itemId)) return;
-              ref
-                  .read(signupControllerProvider.notifier)
-                  .toggleId((d) => d.equipmentIds, itemId);
-            },
-          ),
-          if (hidden > 0)
-            TextButton(
-              onPressed: () => onExpand(id),
-              child: Text(
-                '+ $hidden more, unticked ›',
-                style: const TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
 }
 
 class _CardioBody extends ConsumerWidget {

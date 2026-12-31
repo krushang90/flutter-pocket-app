@@ -1,11 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
-import '../../../core/notifications/phone_notifications.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
@@ -35,10 +33,7 @@ class HomeScreen extends ConsumerStatefulWidget {
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   var _sheetsChecked = false;
   var _starting = false;
-  var _h07Hidden = false;
-  var _phoneNotificationsOff = false;
-
-  static const _h07Key = 'h07_notifications_banner_until';
+  late final AppLifecycleListener _lifecycle;
 
   void _goWorkoutTab() {
     final shell = StatefulNavigationShell.maybeOf(context);
@@ -77,29 +72,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowSheets());
-    _loadH07Dismiss();
-    _loadH07Permission();
+    // Back from phone settings: notifications may have been turned on.
+    _lifecycle = AppLifecycleListener(onResume: () => refreshNotifications(ref));
   }
 
-  Future<void> _loadH07Permission() async {
-    final enabled = await PhoneNotifications.areEnabled();
-    if (mounted) setState(() => _phoneNotificationsOff = !enabled);
-  }
-
-  Future<void> _loadH07Dismiss() async {
-    final prefs = await SharedPreferences.getInstance();
-    final until = prefs.getInt(_h07Key) ?? 0;
-    if (!mounted) return;
-    setState(() => _h07Hidden = until > DateTime.now().millisecondsSinceEpoch);
-  }
-
-  Future<void> _dismissH07() async {
-    final prefs = await SharedPreferences.getInstance();
-    final until = DateTime.now()
-        .add(const Duration(days: 7))
-        .millisecondsSinceEpoch;
-    await prefs.setInt(_h07Key, until);
-    if (mounted) setState(() => _h07Hidden = true);
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
   }
 
   Future<void> _maybeShowSheets() async {
@@ -465,8 +445,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           error: dashboard.hasError && data == null ? dashboard.error : null,
           onRetry: () => ref.read(memberDashboardProvider.notifier).refresh(),
           child: RefreshIndicator(
-            onRefresh: () =>
-                ref.read(memberDashboardProvider.notifier).refresh(),
+            onRefresh: () {
+              refreshNotifications(ref);
+              return ref.read(memberDashboardProvider.notifier).refresh();
+            },
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
@@ -493,8 +475,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       ),
                     ),
                     _HomeBell(
-                      unread: ref.watch(notificationUnreadProvider).value ?? 0,
-                      onTap: () => context.push('/app/notifications'),
+                      unread: ref.watch(notificationUnreadProvider),
+                      onTap: () {
+                        refreshNotifications(ref);
+                        context.push('/app/notifications');
+                      },
                     ),
                     const SizedBox(width: 8),
                     PocketSquareButton(
@@ -542,7 +527,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 10),
-                ..._membershipBanner(context, data),
                 PocketHeroCard(
                   padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
                   child: Column(
@@ -731,110 +715,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     onOpen: () => context.push('/app/calendar-focus'),
                     onDay: (day) => context.push('/app/day-detail', extra: day),
                   ),
-                const SizedBox(height: 10),
-                ..._h07Banner(),
-                ..._customPlanTip(data, prefs.planType),
               ],
             ),
           ),
         ),
       ),
     );
-  }
-
-  List<Widget> _h07Banner() {
-    final remindersOn =
-        ref.watch(final9PrefsProvider).prefs.reminderEnabled;
-    if (!remindersOn || _h07Hidden || !_phoneNotificationsOff) return const [];
-    return [
-      Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-        decoration: BoxDecoration(
-          color: AppColors.peach,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: InkWell(
-                onTap: _turnOnH07,
-                child: const Text(
-                  'Phone notifications are off · Turn on',
-                  style: TextStyle(
-                    color: AppColors.navy,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: _dismissH07,
-              child: const Text('Dismiss'),
-            ),
-          ],
-        ),
-      ),
-    ];
-  }
-
-  Future<void> _turnOnH07() async {
-    final granted = await PhoneNotifications.request();
-    if (!mounted) return;
-    if (granted) {
-      setState(() => _phoneNotificationsOff = false);
-      return;
-    }
-    await PhoneNotifications.openSettings();
-    if (!mounted) return;
-    showPocketNotice(
-      context,
-      'Settings → Apps → Pocket → Notifications',
-    );
-    await _loadH07Permission();
-  }
-
-  List<Widget> _customPlanTip(MemberDashboard? data, String planType) {
-    final ui = ref.watch(pocketUiProvider);
-    final guided = planType != 'custom' &&
-        '${data?.activePlan['plan_kind'] ?? ''}'.toLowerCase() != 'custom';
-    if (!guided || data?.hasActivePlan != true || ui.customPlanTipShown) {
-      return const [];
-    }
-    return [
-      Container(
-        width: double.infinity,
-        margin: const EdgeInsets.only(bottom: 10),
-        padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
-        decoration: BoxDecoration(
-          color: AppColors.peach,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Tip Want to choose your own muscles for each day, or train 3, 4, 6 or 7 days a week? Try a Custom Plan in Plan Setup → Plan Type.',
-                style: TextStyle(
-                  color: AppColors.navy,
-                  fontWeight: FontWeight.w700,
-                  height: 1.35,
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: () {
-                ref.read(pocketUiProvider.notifier).patch(
-                      ui.copyWith(customPlanTipShown: true),
-                    );
-              },
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      ),
-    ];
   }
 }
 
@@ -882,89 +768,6 @@ class _HomeBell extends StatelessWidget {
       ),
     );
   }
-}
-
-List<Widget> _membershipBanner(BuildContext context, MemberDashboard? data) {
-  final daysRaw =
-      data?.today['membership_days_left'] ?? data?.profile['membership_days_left'];
-  final days = daysRaw is num ? daysRaw.toInt() : int.tryParse('$daysRaw');
-  final ended = data?.today['membership_ended'] == true ||
-      data?.profile['membership_ended'] == true;
-  if (!ended && days != 15 && days != 7 && days != 1) return const [];
-  final expires =
-      '${data?.today['membership_expires_at'] ?? data?.profile['membership_expires_at'] ?? ''}'
-          .trim();
-  final autoRenew = data?.today['membership_auto_renew'] == true ||
-      data?.profile['membership_auto_renew'] == true;
-  final date = expires.isEmpty ? 'the expiry date' : expires;
-  final text = ended
-      ? 'Your plan ended on $date.'
-      : autoRenew
-          ? 'Your plan renews on $date.'
-          : days == null
-              ? 'Your plan ends on $date.'
-              : 'Plan ends $date · $days days left';
-  return [
-    Material(
-      color: AppColors.peach,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: Color(0x66F26522)),
-      ),
-      child: InkWell(
-        onTap: () => context.push(ended ? '/app/plan-ended' : '/app/membership'),
-        borderRadius: BorderRadius.circular(16),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
-          child: Row(
-            children: [
-              Container(
-                width: 22,
-                height: 22,
-                alignment: Alignment.center,
-                decoration: const BoxDecoration(
-                  color: AppColors.orange,
-                  shape: BoxShape.circle,
-                ),
-                child: const Text(
-                  '!',
-                  style: TextStyle(
-                    color: AppColors.onOrange,
-                    fontWeight: FontWeight.w800,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  text,
-                  style: const TextStyle(
-                    color: AppColors.navy,
-                    fontWeight: FontWeight.w700,
-                    height: 1.3,
-                    fontSize: 13,
-                  ),
-                ),
-              ),
-              if (!ended && !autoRenew)
-                FilledButton(
-                  onPressed: () =>
-                      context.push('/app/membership-change?intent=renew'),
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                  child: const Text('Renew'),
-                ),
-            ],
-          ),
-        ),
-      ),
-    ),
-    const SizedBox(height: 10),
-  ];
 }
 
 int _planWorkoutDays(MemberDashboard? data) {

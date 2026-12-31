@@ -237,20 +237,12 @@ List<String> get canvasHomeEquipmentIds => _resolveSlugList(
       EquipmentUiRegistry.rules.canvasHomeEquipmentIds,
     );
 
-List<String> get canvasHomeAccessoryIds => _resolveSlugList(
-      EquipmentUiRegistry.rules.canvasHomeAccessoryIds,
-    );
-
 List<String> get canvasGymBenchIds => _resolveSlugList(
       EquipmentUiRegistry.rules.canvasGymBenchIds,
     );
 
 List<String> get canvasGymCableIds => _resolveSlugList(
       EquipmentUiRegistry.rules.canvasGymCableIds,
-    );
-
-List<String> get canvasGymAccessoryIds => _resolveSlugList(
-      EquipmentUiRegistry.rules.canvasGymAccessoryIds,
     );
 
 List<String> get canvasGymCardioVisibleIds => _resolveSlugList(
@@ -294,41 +286,7 @@ List<String> gymUsualEquipmentIds() {
         .expand((cat) => cat.items))
       item.id,
     ...gymUsualMachineIds(),
-    ...canvasGymAccessoryIds,
   ]);
-}
-
-String canvasMachineSummary(Iterable<String> selectedIds) {
-  final selected = selectedIds.toSet();
-  final totals = EquipmentUiRegistry.rules.canvasMachineTotals;
-  final parts = <String>[];
-  var ticked = 0;
-  var total = 0;
-  for (final catId in canvasMachineCategoryIds) {
-    final items = _activeCatalog()
-        .where((cat) => cat.id == catId)
-        .expand((cat) => cat.items)
-        .toList();
-    final count = items.where((item) => selected.contains(item.id)).length;
-    final denom = totals[catId] ?? items.length;
-    final shown = count > denom ? denom : count;
-    ticked += shown;
-    total += denom;
-    final label = switch (catId) {
-      'arms' => 'Arm',
-      'glutes' => 'Glute',
-      'legs' => 'Leg',
-      _ => '${catId[0].toUpperCase()}${catId.substring(1)}',
-    };
-    parts.add('$label $shown of $denom');
-  }
-  return '$ticked of $total|${parts.join(' · ')}';
-}
-
-String canvasEquipmentLabel(CatalogItem item) {
-  final slug = item.catalogSlug ?? item.id;
-  final labels = EquipmentUiRegistry.rules.equipmentLabels;
-  return labels[slug] ?? item.name;
 }
 
 String canvasGroupTitle(String categoryId) {
@@ -344,6 +302,88 @@ bool isCardioEquipmentId(String id) {
   if (item?.categoryId == 'cardio') return true;
   final slug = item?.catalogSlug ?? EquipmentCatalogRegistry.legacyIdFor(raw);
   return slug != null && slug.startsWith('cardio__');
+}
+
+bool isAccessoryEquipmentId(String id) =>
+    findCatalogItem(id)?.categoryId == 'accessories';
+
+/// Strength groups for the signup equipment step, without cardio (own step)
+/// and accessories. At home only `home_list` items show, plus any item an
+/// older unfinished signup already ticked.
+List<CatalogCategory> signupEquipmentGroups({
+  required bool gym,
+  required Iterable<String> selectedIds,
+}) {
+  const order = [
+    'benches_bars_rack',
+    'cables',
+    'barbells_dumbbells',
+    'chest',
+    'shoulders',
+    'back',
+    'arms',
+    'abs',
+    'glutes',
+    'legs',
+  ];
+  final selected = selectedIds.toSet();
+  final homeOrder = canvasHomeEquipmentIds;
+  int homeRank(CatalogItem item) {
+    final i = homeOrder.indexOf(item.id);
+    return i < 0 ? homeOrder.length : i;
+  }
+
+  final byId = {
+    for (final cat in _activeCatalog())
+      if (cat.id != 'cardio' && cat.id != 'accessories') cat.id: cat.items,
+  };
+  return [
+    for (final id in {...order.where(byId.containsKey), ...byId.keys})
+      CatalogCategory(
+        id: id,
+        label: canvasGroupTitle(id),
+        items: gym
+            ? byId[id]!
+            : ([
+                for (final item in byId[id]!)
+                  if (item.homeList || selected.contains(item.id)) item,
+              ]..sort((a, b) => homeRank(a).compareTo(homeRank(b)))),
+      ),
+  ].where((group) => group.items.isNotEmpty).toList();
+}
+
+/// Groups on Plan Setup > My Equipment, cardio last. Accessories are hidden.
+List<CatalogCategory> planEquipmentGroups() {
+  const order = [
+    'benches_bars_rack',
+    'cables',
+    'barbells_dumbbells',
+    'chest',
+    'shoulders',
+    'back',
+    'arms',
+    'abs',
+    'glutes',
+    'legs',
+    'cardio',
+  ];
+  final byId = {
+    for (final cat in _activeCatalog())
+      if (cat.id != 'accessories' && cat.items.isNotEmpty) cat.id: cat.items,
+  };
+  return [
+    for (final id in {...order.where(byId.containsKey), ...byId.keys})
+      CatalogCategory(id: id, label: canvasGroupTitle(id), items: byId[id]!),
+  ];
+}
+
+/// How many of [ids] the member can see on My Equipment.
+int visibleEquipmentCount(Iterable<String> ids) {
+  final picked = ids.toSet();
+  return planEquipmentGroups()
+      .expand((group) => group.items)
+      .where((item) => picked.contains(item.id))
+      .length;
 }
 
 bool equipmentListHasStrength(Iterable<String> ids) {

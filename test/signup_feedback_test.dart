@@ -13,26 +13,8 @@ import 'package:pocket_app/features/home/presentation/member_data_controller.dar
 import 'package:pocket_app/features/onboarding/domain/signup_draft.dart';
 import 'package:pocket_app/features/onboarding/presentation/signup_controller.dart';
 import 'package:pocket_app/features/onboarding/presentation/signup_flow_screen.dart';
-import 'package:pocket_app/features/plan_setup/presentation/plan_flow_screens.dart';
 import 'package:pocket_app/features/settings/presentation/settings_flow_screens.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
-const _equipment = [
-  CatalogCategory(
-    id: 'benches_bars_rack',
-    label: 'Benches, Bars, Rack',
-    items: [
-      CatalogItem(id: 'r1', name: 'Squat Rack', categoryId: 'benches_bars_rack'),
-    ],
-  ),
-  CatalogCategory(
-    id: 'accessories',
-    label: 'Accessories',
-    items: [
-      CatalogItem(id: 'a1', name: 'Foam Roller', categoryId: 'accessories'),
-    ],
-  ),
-];
 
 class _FakeCatalog implements CatalogRepository {
   const _FakeCatalog({this.apiConfigured = false});
@@ -41,7 +23,7 @@ class _FakeCatalog implements CatalogRepository {
   final bool apiConfigured;
 
   @override
-  Future<List<CatalogCategory>> fetchEquipmentCategories() async => _equipment;
+  Future<List<CatalogCategory>> fetchEquipmentCategories() async => const [];
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -189,49 +171,6 @@ void main() {
       expect(tester.testTextInput.isVisible, isFalse, reason: button);
     }
     expect(container.read(signupControllerProvider).dateOfBirth, isNotEmpty);
-  });
-
-  group('add more equipment', () {
-    setUp(() => EquipmentCatalogRegistry.replace(categories: _equipment));
-    tearDown(EquipmentCatalogRegistry.clear);
-
-    testWidgets('one tab row filters and keeps ticks', (tester) async {
-      await _pump(tester, const AddEquipmentScreen(), catalog: true);
-      expect(find.text('Equipment'), findsOneWidget);
-      expect(find.text('Accessories'), findsOneWidget);
-      expect(find.text('Cardio'), findsNothing);
-      expect(find.text('Squat Rack'), findsOneWidget);
-      expect(find.text('Foam Roller'), findsNothing);
-
-      await tester.tap(find.text('Squat Rack'));
-      await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.check), findsOneWidget);
-
-      await tester.tap(find.text('Accessories'));
-      await tester.pumpAndSettle();
-      expect(find.text('Squat Rack'), findsNothing);
-      expect(find.text('Foam Roller'), findsOneWidget);
-      expect(find.byIcon(Icons.check), findsNothing);
-
-      // Search covers both groups, whichever tab is open.
-      await tester.enterText(find.byType(TextField), 'squat');
-      await tester.pumpAndSettle();
-      expect(find.text('Squat Rack'), findsOneWidget);
-
-      await tester.tap(find.text('Equipment'));
-      await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.check), findsOneWidget);
-    });
-
-    testWidgets('can open on Accessories', (tester) async {
-      await _pump(
-        tester,
-        const AddEquipmentScreen(startOnAccessories: true),
-        catalog: true,
-      );
-      expect(find.text('Foam Roller'), findsOneWidget);
-      expect(find.text('Squat Rack'), findsNothing);
-    });
   });
 
   group('address', () {

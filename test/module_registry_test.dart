@@ -16,7 +16,7 @@ void main() {
     expect(registry.tabs.map((t) => t.label).toList(), [
       'Home',
       'Workout',
-      'Plan Setup',
+      'Plan',
       'Settings',
     ]);
   });

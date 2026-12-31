@@ -79,7 +79,7 @@ GoRouter createAppRouter(Ref ref) {
       final target = authStatusRoute(auth.status);
 
       if (auth.status == AuthStatus.needsSignup) {
-        if (loc == '/signup' || loc == '/app/add-equipment') return null;
+        if (loc == '/signup') return null;
         return '/signup';
       }
       if (auth.status == AuthStatus.needsPlanGeneration) {
@@ -291,27 +291,6 @@ GoRouter createAppRouter(Ref ref) {
       GoRoute(
         path: '/app/plan-ready-new',
         builder: (context, state) => const NewPlanReadyScreen(),
-      ),
-      GoRoute(
-        path: '/app/add-equipment',
-        builder: (context, state) {
-          final extra = state.extra;
-          if (extra is Map) {
-            final ids = extra['ids'];
-            return AddEquipmentScreen(
-              initialIds: ids is List
-                  ? ids.whereType<String>().toList()
-                  : const [],
-              expandMachineCategories: extra['expandMachineCategories'] == true,
-              startOnAccessories: extra['accessories'] == true,
-            );
-          }
-          return AddEquipmentScreen(
-            initialIds: extra is List
-                ? extra.whereType<String>().toList()
-                : const [],
-          );
-        },
       ),
       GoRoute(
         path: '/app/exercises-changed',

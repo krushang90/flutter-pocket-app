@@ -1,4 +1,3 @@
-import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -30,10 +29,6 @@ class PlanSetupScreen extends ConsumerStatefulWidget {
 class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   int _days = 5;
   String _lastGuidedType = 'full_body';
-  var _daysPad = false;
-  var _daysSheet = false;
-  final _scroll = ScrollController();
-  final _daysKey = GlobalKey();
   var _saving = false;
   String? _tabPath;
   var _handlingTabLeave = false;
@@ -323,7 +318,6 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   @override
   void dispose() {
     _router?.routerDelegate.removeListener(_onRouteChanged);
-    _scroll.dispose();
     super.dispose();
   }
 
@@ -356,10 +350,10 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         normalizeTrainingPlace(
           '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
         );
-    final ticked = withGymFixedIds(
-      tickedIds,
-      placeIsGym: tickedPlace == 'gym',
-    ).length;
+    // Same count as My Equipment: hidden accessories are left out.
+    final ticked = visibleEquipmentCount(
+      withGymFixedIds(tickedIds, placeIsGym: tickedPlace == 'gym'),
+    );
     final place = draft.place ??
         normalizeTrainingPlace(
           '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
@@ -391,6 +385,23 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     }
     _tabPath = tabPath;
 
+    final muscleChoices = _muscleChoices(goal: goal, place: place, draft: draft);
+    final custom = prefs.planType == 'custom';
+    String goalName() {
+      for (final item in ref.watch(goalOptionsProvider).value ?? const []) {
+        if (normalizeProfileGoal(item.value) == goal) return item.label;
+      }
+      return goalLabelFromApi(goal);
+    }
+
+    String muscleName() {
+      if (custom) return 'Custom';
+      for (final item in muscleChoices) {
+        if (item.value == prefs.planType) return item.label;
+      }
+      return muscleChoices.isEmpty ? 'Full Body' : muscleChoices.first.label;
+    }
+
     return PopScope(
       canPop: !draft.dirty,
       onPopInvokedWithResult: (didPop, _) async {
@@ -398,239 +409,95 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         await _confirmDiscardDraft();
       },
       child: Scaffold(
-      backgroundColor: AppColors.canvasGrey,
-      body: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Plan Setup',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: AppColors.navy,
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  if (!_daysSheet) ...[
-                    const SizedBox(height: 10),
-                    const Text(
-                      'Changes here build you a new plan (small equipment fixes can keep yours).',
-                      style: TextStyle(color: AppColors.muted, height: 1.35),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            Expanded(
-              child: ListView(
-          controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-          children: [
-            if (_daysSheet)
+        backgroundColor: AppColors.canvasGrey,
+        body: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            children: [
               Row(
-                key: _daysKey,
                 children: [
-                  for (final day in const [3, 4, 5, 6, 7])
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: PocketPill(
-                          label: '$day',
-                          selected: _days == day,
-                          onTap: () {},
-                        ),
-                      ),
-                    ),
-                ],
-              )
-            else ...[
-            Builder(
-              builder: (context) {
-                final runtimeRoot =
-                    ref.watch(memberDashboardProvider).value?.runtime ?? {};
-                final runtime = runtimeRoot['runtime'] is Map
-                    ? Map<String, dynamic>.from(runtimeRoot['runtime'] as Map)
-                    : runtimeRoot;
-                final done = runtime['workout_days_done'] ??
-                    nested['workout_days_done'] ??
-                    0;
-                final start = nested['experience_start_days'] ?? 0;
-                final total = (done is num ? done.toInt() : int.tryParse('$done') ?? 0) +
-                    (start is num ? start.toInt() : int.tryParse('$start') ?? 0);
-                final options = ref.watch(catalogOptionsProvider).value;
-                final next = level == 'Beginner'
-                    ? 'Intermediate at ${options?.levelIntermediateAt ?? 65}'
-                    : level == 'Intermediate'
-                        ? 'Advanced at ${options?.levelAdvancedAt ?? 391}'
-                        : 'Advanced';
-                return Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  decoration: BoxDecoration(
-                    color: AppColors.peach,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Text.rich(
-                    TextSpan(
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        TextSpan(
-                          text: level,
-                          style: const TextStyle(
+                        Text(
+                          'Plan Setup',
+                          style: TextStyle(
                             color: AppColors.navy,
+                            fontSize: 28,
                             fontWeight: FontWeight.w800,
-                            fontSize: 16,
+                            height: 1.15,
                           ),
                         ),
-                        TextSpan(
-                          text: ' $total workout days · $next',
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 13,
-                          ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Changes build a fresh plan for you',
+                          style: TextStyle(color: AppColors.muted, fontSize: 13),
                         ),
                       ],
                     ),
                   ),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            Builder(
-              builder: (context) {
-                final goals = ref.watch(goalOptionsProvider).value ?? const [];
-                final muscleChoices = _muscleChoices(
-                  goal: goal,
-                  place: place,
-                  draft: draft,
-                );
-                return SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    children: [
-                      _PlanChip(
-                        icon: Icons.fitness_center,
-                        label: 'Equipment',
-                        onTap: () => _openEquipment(place),
-                      ),
-                      _PlanChip(
-                        icon: Icons.flag_outlined,
-                        label: 'Goal',
-                        onTap: () => _pickGoal(goals, goal),
-                      ),
-                      _PlanChip(
-                        icon: Icons.accessibility_new,
-                        label: 'Muscle',
-                        onTap: () => _pickPlanType(muscleChoices, prefs.planType),
-                      ),
-                      _PlanChip(
-                        icon: Icons.view_list_outlined,
-                        label: 'Plan type',
-                        onTap: () => _pickPlanKind(prefs.planType),
-                      ),
-                      _PlanChip(
-                        icon: Icons.calendar_today_outlined,
-                        label: 'Days a week',
-                        onTap: () => _pickDaysSheet(prefs.planType),
-                      ),
-                      _PlanChip(
-                        icon: Icons.schedule,
-                        label: 'Duration',
-                        onTap: () => _pickDuration(
-                          goal: prefs.goal,
-                          experience: experience,
-                          trainPlace: place,
-                        ),
-                      ),
-                      _PlanChip(
-                        icon: Icons.health_and_safety_outlined,
-                        label: 'Health',
-                        onTap: () => context.push('/app/health-safety'),
-                      ),
-                    ],
+                  const SizedBox(width: 12),
+                  PocketSquareButton(
+                    icon: Icons.question_mark,
+                    iconSize: 18,
+                    size: 44,
+                    semanticLabel: 'Help',
+                    onTap: () => context.push('/app/help'),
                   ),
-                );
-              },
-            ),
-            if (goal == 'fat_loss') ...[
-              const SizedBox(height: 8),
-              const Text(
-                'Fat Loss uses the Full Body plan.',
-                style: TextStyle(color: AppColors.muted, height: 1.35),
+                ],
               ),
-            ],
-            const SizedBox(height: 16),
-            const _Section('YOUR PLAN'),
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.card,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Column(
+              const SizedBox(height: 14),
+              _levelCard(level, nested),
+              const SizedBox(height: 18),
+              const PocketSectionLabel('YOUR PLAN', note: 'Tap any row to edit'),
+              _RowsCard(
                 children: [
-                  _YourPlanRow(
+                  _PlanRow(
+                    icon: Icons.fitness_center,
+                    tone: _RowTone.orange,
                     title: 'Equipment',
-                    value: '${trainingPlaceLabel(place)} · $ticked items ›',
-                    onTap: () => _openEquipment(place),
+                    value: place == 'none'
+                        ? trainingPlaceLabel(place)
+                        : '${trainingPlaceLabel(place)} · ${_items(ticked)}',
+                    onTap: () => _openEquipment(place, ticked),
                   ),
-                  const Divider(height: 1, color: AppColors.border),
-                  _YourPlanRow(
+                  _PlanRow(
+                    icon: Icons.flag_outlined,
+                    tone: _RowTone.blue,
                     title: 'Goal',
-                    value: () {
-                      final goals = ref.watch(goalOptionsProvider).value ?? const [];
-                      for (final item in goals) {
-                        if (normalizeProfileGoal(item.value) == goal) {
-                          return item.label;
-                        }
-                      }
-                      return goalLabelFromApi(goal);
-                    }(),
+                    value: goalName(),
                     onTap: () => _pickGoal(
                       ref.read(goalOptionsProvider).value ?? const [],
                       goal,
                     ),
                   ),
-                  const Divider(height: 1, color: AppColors.border),
-                  _YourPlanRow(
-                    title: 'Muscle',
-                    value: () {
-                      if (prefs.planType == 'custom') return 'Custom';
-                      final choices = _muscleChoices(
-                        goal: goal,
-                        place: place,
-                        draft: draft,
-                      );
-                      for (final item in choices) {
-                        if (item.value == prefs.planType) return item.label;
-                      }
-                      return choices.isEmpty ? 'Full Body' : choices.first.label;
-                    }(),
-                    onTap: () => _pickPlanType(
-                      _muscleChoices(goal: goal, place: place, draft: draft),
-                      prefs.planType,
-                    ),
+                  _PlanRow(
+                    icon: Icons.accessibility_new,
+                    tone: _RowTone.green,
+                    title: 'Muscle focus',
+                    value: muscleName(),
+                    onTap: () => _pickPlanType(muscleChoices, prefs.planType),
                   ),
-                  const Divider(height: 1, color: AppColors.border),
-                  _YourPlanRow(
+                  _PlanRow(
+                    icon: Icons.list_alt,
+                    tone: _RowTone.yellow,
                     title: 'Plan type',
-                    value: prefs.planType == 'custom' ? 'Custom Plan ›' : 'Guided Plan ›',
+                    value: custom ? 'Custom' : 'Guided',
+                    style: _ValueStyle.pill,
                     onTap: () => _pickPlanKind(prefs.planType),
                   ),
-                  const Divider(height: 1, color: AppColors.border),
-                  _YourPlanRow(
+                  _PlanRow(
+                    icon: Icons.calendar_today_outlined,
+                    tone: _RowTone.grey,
                     title: 'Days a week',
-                    value: '$_days ›',
+                    value: '$_days days',
+                    style: _ValueStyle.strong,
                     onTap: () => _pickDaysSheet(prefs.planType),
                   ),
-                  const Divider(height: 1, color: AppColors.border),
-                  _YourPlanRow(
+                  _PlanRow(
+                    icon: Icons.schedule,
+                    tone: _RowTone.orange,
                     title: 'Duration',
                     value: '${prefs.sessionMinutes} min',
                     onTap: () => _pickDuration(
@@ -639,9 +506,10 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                       trainPlace: place,
                     ),
                   ),
-                  const Divider(height: 1, color: AppColors.border),
-                  _YourPlanRow(
-                    title: 'Health',
+                  _PlanRow(
+                    icon: Icons.shield_outlined,
+                    tone: _RowTone.red,
+                    title: 'Health & safety',
                     value: healthBits.isEmpty
                         ? 'None'
                         : '${healthBits.length} ticked',
@@ -649,70 +517,76 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                   ),
                 ],
               ),
-            ),
-            if (prefs.planType == 'custom') ...[
-              const SizedBox(height: 8),
-              FutureBuilder<int>(
-                future: _customSavedFuture,
-                builder: (context, snap) {
-                  final n = snap.data ?? _customSavedCount;
-                  return _LinkRow(
-                    title: 'Your Custom plans',
-                    value: n == 0 ? 'Design ›' : '$n saved ›',
-                    onTap: () async {
-                      await context.push('/app/custom-plans');
-                      if (mounted) _refreshCustomSavedCount();
-                    },
+              if (goal == 'fat_loss')
+                const Padding(
+                  padding: EdgeInsets.fromLTRB(4, 8, 4, 0),
+                  child: Text(
+                    'Fat Loss uses the Full Body plan.',
+                    style: TextStyle(color: AppColors.muted, height: 1.35),
+                  ),
+                ),
+              if (custom) ...[
+                const SizedBox(height: 12),
+                FutureBuilder<int>(
+                  future: _customSavedFuture,
+                  builder: (context, snap) {
+                    final n = snap.data ?? _customSavedCount;
+                    return _RowsCard(
+                      children: [
+                        _PlanRow(
+                          icon: Icons.edit_calendar_outlined,
+                          tone: _RowTone.orange,
+                          title: 'Your Custom plans',
+                          value: n == 0 ? 'Design' : '$n saved',
+                          onTap: () async {
+                            await context.push('/app/custom-plans');
+                            if (mounted) _refreshCustomSavedCount();
+                          },
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+              Builder(
+                builder: (context) {
+                  final options = ref.watch(catalogOptionsProvider).value;
+                  final trainPlace =
+                      '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}';
+                  final hasStrength = equipmentListHasStrength([
+                    for (final row
+                        in ref.watch(equipmentListProvider).value ?? const [])
+                      if (row['selected'] == true)
+                        '${row['equipment_item_id'] ?? row['id'] ?? ''}',
+                  ]);
+                  final minima = options?.durationMinima ?? const {};
+                  final snapped = snapPlanSetupDuration(
+                    prefs.sessionMinutes,
+                    goal: prefs.goal,
+                    experience: experience,
+                    trainPlace: trainPlace,
+                    hasStrengthEquipment: hasStrength,
+                    minima: minima,
+                    presets: options?.sessionMinutes ?? const [],
                   );
+                  if (snapped != prefs.sessionMinutes) {
+                    WidgetsBinding.instance.addPostFrameCallback((_) {
+                      ref.read(final9PrefsProvider.notifier).patch(
+                            prefs.copyWith(sessionMinutes: snapped),
+                            markDirty: false,
+                          );
+                    });
+                  }
+                  return const SizedBox.shrink();
                 },
               ),
-            ],
-            Builder(
-              builder: (context) {
-                final options = ref.watch(catalogOptionsProvider).value;
-                final trainPlace =
-                    '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}';
-                final hasStrength = equipmentListHasStrength([
-                  for (final row
-                      in ref.watch(equipmentListProvider).value ?? const [])
-                    if (row['selected'] == true)
-                      '${row['equipment_item_id'] ?? row['id'] ?? ''}',
-                ]);
-                final minima = options?.durationMinima ?? const {};
-                final snapped = snapPlanSetupDuration(
-                  prefs.sessionMinutes,
-                  goal: prefs.goal,
-                  experience: experience,
-                  trainPlace: trainPlace,
-                  hasStrengthEquipment: hasStrength,
-                  minima: minima,
-                  presets: options?.sessionMinutes ?? const [],
-                );
-                if (snapped != prefs.sessionMinutes) {
-                  WidgetsBinding.instance.addPostFrameCallback((_) {
-                    ref.read(final9PrefsProvider.notifier).patch(
-                          prefs.copyWith(sessionMinutes: snapped),
-                          markDirty: false,
-                        );
-                  });
-                }
-                return const SizedBox.shrink();
-              },
-            ),
-            const SizedBox(height: 16),
-            const _Section('DURATION'),
-            Container(
-              decoration: BoxDecoration(
-                color: AppColors.card,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: AppColors.border),
-              ),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-              child: Column(
+              const SizedBox(height: 18),
+              const PocketSectionLabel('SESSION ADD-ONS'),
+              _RowsCard(
                 children: [
-                  _CheckToggle(
+                  _AddOnRow(
                     title: 'Add extra time for Cardio',
-                    subtitle: '+ 15 min cardio',
+                    subtitle: '+ 15 min cardio finisher',
                     value: prefs.cardioEnabled,
                     onChanged: (v) {
                       ref.read(final9PrefsProvider.notifier).patch(
@@ -726,10 +600,9 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                       }
                     },
                   ),
-                  const Divider(height: 1, color: AppColors.border),
-                  _CheckToggle(
+                  _AddOnRow(
                     title: 'Include Pro Workout',
-                    subtitle: '+ stretches at the end',
+                    subtitle: '+ cooldown stretches at the end',
                     value: prefs.proWorkoutEnabled,
                     onChanged: (v) {
                       ref.read(final9PrefsProvider.notifier).patch(
@@ -745,23 +618,44 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
                   ),
                 ],
               ),
-            ),
-            const SizedBox(height: 16),
-            PocketPrimaryButton(
-              label: 'Save changes',
-              busy: _saving,
-              onPressed: _saving ? null : () => _save(context),
-            ),
-            if (_daysPad) const SizedBox(height: 640),
-            ],
-          ],
+              const SizedBox(height: 16),
+              PocketPrimaryButton(
+                label: 'Save changes',
+                busy: _saving,
+                onPressed: _saving ? null : () => _save(context),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
-    ),
     );
+  }
+
+  Widget _levelCard(String level, Map<String, dynamic> nested) {
+    final root = ref.watch(memberDashboardProvider).value?.runtime ?? {};
+    final runtime = root['runtime'] is Map
+        ? Map<String, dynamic>.from(root['runtime'] as Map)
+        : root;
+    int whole(Object? v) => v is num ? v.toInt() : int.tryParse('$v') ?? 0;
+    final days =
+        whole(runtime['workout_days_done'] ?? nested['workout_days_done']) +
+            whole(nested['experience_start_days']);
+    final options = ref.watch(catalogOptionsProvider).value;
+    return switch (level) {
+      'Beginner' => _LevelCard(
+          level: level,
+          days: days,
+          next: 'Intermediate',
+          nextAt: options?.levelIntermediateAt ?? 65,
+        ),
+      'Intermediate' => _LevelCard(
+          level: level,
+          days: days,
+          next: 'Advanced',
+          nextAt: options?.levelAdvancedAt ?? 391,
+        ),
+      _ => _LevelCard(level: level, days: days),
+    };
   }
 
   bool _isUpperLower(String planType) =>
@@ -821,22 +715,17 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         .toList();
   }
 
-  Future<void> _openEquipment(String place) async {
-    final picked = await showPocketSelectSheet(
+  Future<void> _openEquipment(String place, int count) async {
+    final picked = await showCanvasSheet<String>(
       context: context,
-      title: 'Equipment',
-      selected: 'list',
-      options: [
-        (value: 'place', label: 'Where do you train? · ${trainingPlaceLabel(place)}'),
-        (value: 'list', label: 'Edit equipment list'),
-      ],
+      child: _EquipmentSheet(place: place, count: count),
     );
     if (picked == null || !mounted) return;
-    if (picked == 'place') {
-      await _pickTrainingPlace(place);
+    if (picked == _EquipmentSheet.editList) {
+      await context.push('/app/equipment');
       return;
     }
-    await context.push('/app/equipment');
+    await _changeTrainingPlace(picked);
   }
 
   Future<void> _pickDaysSheet(String planType) async {
@@ -846,7 +735,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       selected: '$_days',
       options: [
         for (final day in const [3, 4, 5, 6, 7])
-          (value: '$day', label: '$day'),
+          (value: '$day', label: '$day days'),
       ],
     );
     if (picked == null || !mounted) return;
@@ -886,21 +775,6 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     await ref.read(final9PrefsProvider.notifier).patch(
           prefs.copyWith(sessionMinutes: minutes),
         );
-  }
-
-  Future<void> _pickTrainingPlace(String current) async {
-    final picked = await showPocketSelectSheet(
-      context: context,
-      title: 'Where do you train?',
-      selected: current,
-      options: const [
-        (value: 'gym', label: 'At a Gym'),
-        (value: 'home', label: 'Home with equipment'),
-        (value: 'none', label: 'No equipment'),
-      ],
-    );
-    if (picked == null || !mounted) return;
-    await _changeTrainingPlace(picked);
   }
 
   Future<void> _pickGoal(
@@ -1175,26 +1049,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
 
   Future<void> _pickDays(int day, String planType) async {
     if (planType != 'custom' && day != 5) {
-      setState(() {
-        _days = day;
-        _daysPad = true;
-        _daysSheet = true;
-      });
-      await WidgetsBinding.instance.endOfFrame;
-      final daysContext = _daysKey.currentContext;
-      final target = daysContext?.findRenderObject();
-      if (target is RenderBox && _scroll.hasClients) {
-        final offset = RenderAbstractViewport.of(target)
-            .getOffsetToReveal(target, 0)
-            .offset
-            .clamp(0.0, _scroll.position.maxScrollExtent);
-        await _scroll.animateTo(
-          offset,
-          duration: const Duration(milliseconds: 180),
-          curve: Curves.easeOut,
-        );
-      }
-      if (!mounted) return;
+      setState(() => _days = day);
       final custom = await showCanvasSheet<bool>(
         context: context,
         child: CanvasSheetBody(
@@ -1217,7 +1072,6 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
           ],
         ),
       );
-      if (mounted) setState(() => _daysSheet = false);
       if (custom == true) {
         if (!mounted) return;
         await context.push('/app/membership-change?custom=1');
@@ -1230,11 +1084,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         final customOk =
             kind == 'custom' && (status == 'trial' || status == 'active');
         if (!customOk) {
-          setState(() {
-            _days = 5;
-            _daysPad = false;
-            _daysSheet = false;
-          });
+          setState(() => _days = 5);
           return;
         }
         await ref.read(final9PrefsProvider.notifier).patch(
@@ -1246,21 +1096,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
           );
         }
       } else if (mounted) {
-        setState(() {
-          _days = 5;
-          _daysPad = false;
-          _daysSheet = false;
-        });
-        if (_scroll.hasClients) {
-          await _scroll.animateTo(
-            0,
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut,
-          );
-        }
-      }
-      if (custom == true && mounted) {
-        setState(() => _daysPad = false);
+        setState(() => _days = 5);
       }
       return;
     }
@@ -1432,29 +1268,305 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
   }
 }
 
-class _Section extends StatelessWidget {
-  const _Section(this.text);
+String _items(int n) => '$n ${n == 1 ? 'item' : 'items'}';
 
-  final String text;
+/// Navy card with the member's level and the way to the next one.
+class _LevelCard extends StatelessWidget {
+  const _LevelCard({
+    required this.level,
+    required this.days,
+    this.next,
+    this.nextAt,
+  });
+
+  final String level;
+  final int days;
+
+  /// Null at the last level.
+  final String? next;
+  final int? nextAt;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        text,
-        style: const TextStyle(
-          color: AppColors.muted,
-          fontWeight: FontWeight.w800,
-          letterSpacing: 0.4,
+    final goal = nextAt;
+    final progress =
+        goal == null || goal <= 0 ? 1.0 : (days / goal).clamp(0.0, 1.0);
+    return PocketHeroCard(
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const PocketHeroPill(label: 'LEVEL PROGRESS'),
+                    const SizedBox(height: 10),
+                    Text(
+                      level,
+                      style: const TextStyle(
+                        color: AppColors.onNavy,
+                        fontSize: 22,
+                        fontWeight: FontWeight.w800,
+                        height: 1.15,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text.rich(
+                      TextSpan(
+                        text: '$days workout ${days == 1 ? 'day' : 'days'}',
+                        children: [
+                          if (goal != null) ...[
+                            TextSpan(text: ' · $next at '),
+                            TextSpan(
+                              text: '$goal',
+                              style: const TextStyle(
+                                color: AppColors.orangeLight,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      style: const TextStyle(
+                        color: AppColors.whiteMuted,
+                        fontSize: 13,
+                        height: 1.35,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 14),
+              SizedBox(
+                width: 60,
+                height: 60,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    SizedBox.expand(
+                      child: CircularProgressIndicator(
+                        value: progress,
+                        strokeWidth: 5,
+                        strokeCap: StrokeCap.round,
+                        backgroundColor: const Color(0x33FFFFFF),
+                        color: AppColors.orange,
+                      ),
+                    ),
+                    SizedBox(
+                      width: 40,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          children: [
+                            Text(
+                              '$days',
+                              style: const TextStyle(
+                                color: AppColors.onNavy,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 17,
+                                height: 1.1,
+                              ),
+                            ),
+                            Text(
+                              goal == null ? 'DAYS' : '/ $goal',
+                              style: const TextStyle(
+                                color: AppColors.whiteMuted,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 10,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 5,
+              backgroundColor: const Color(0x26FFFFFF),
+              color: AppColors.orange,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// White card with a thin line between its rows.
+class _RowsCard extends StatelessWidget {
+  const _RowsCard({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: PocketDecor.cardShadow,
+      ),
+      child: Material(
+        color: AppColors.card,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: const BorderSide(color: AppColors.border),
+        ),
+        child: Column(
+          children: [
+            for (final (i, row) in children.indexed) ...[
+              if (i > 0)
+                const Divider(
+                  height: 1,
+                  thickness: 1,
+                  color: AppColors.cardLine,
+                ),
+              row,
+            ],
+          ],
         ),
       ),
     );
   }
 }
 
-class _CheckToggle extends StatelessWidget {
-  const _CheckToggle({
+enum _RowTone {
+  orange(AppColors.orangeDeep, AppColors.peach, AppColors.ringTrack),
+  blue(Color(0xFF2563EB), Color(0xFFEFF6FF), Color(0xFFBFDBFE)),
+  green(Color(0xFF16A34A), Color(0xFFECFDF3), Color(0xFFBBF7D0)),
+  yellow(Color(0xFFB45309), Color(0xFFFEFCE8), Color(0xFFFDE68A)),
+  grey(Color(0xFF475569), Color(0xFFF1F5F9), Color(0xFFE2E8F0)),
+  red(Color(0xFFBE123C), Color(0xFFFFF1F2), Color(0xFFFECDD3));
+
+  const _RowTone(this.icon, this.fill, this.line);
+
+  final Color icon;
+  final Color fill;
+  final Color line;
+}
+
+class _IconTile extends StatelessWidget {
+  const _IconTile({required this.icon, required this.tone});
+
+  final IconData icon;
+  final _RowTone tone;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 34,
+      height: 34,
+      decoration: BoxDecoration(
+        color: tone.fill,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: tone.line),
+      ),
+      child: Icon(icon, size: 18, color: tone.icon),
+    );
+  }
+}
+
+enum _ValueStyle { plain, strong, pill }
+
+class _PlanRow extends StatelessWidget {
+  const _PlanRow({
+    required this.icon,
+    required this.tone,
+    required this.title,
+    required this.value,
+    required this.onTap,
+    this.style = _ValueStyle.plain,
+  });
+
+  final IconData icon;
+  final _RowTone tone;
+  final String title;
+  final String value;
+  final VoidCallback onTap;
+  final _ValueStyle style;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
+        child: Row(
+          children: [
+            _IconTile(icon: icon, tone: tone),
+            const SizedBox(width: 12),
+            // A long value moves below the title.
+            Expanded(
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                spacing: 8,
+                runSpacing: 2,
+                children: [
+                  Text(
+                    title,
+                    style: const TextStyle(
+                      color: AppColors.navy,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                    ),
+                  ),
+                  if (style == _ValueStyle.pill)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 3,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.peach,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: AppColors.ringTrack),
+                      ),
+                      child: Text(
+                        value,
+                        style: const TextStyle(
+                          color: AppColors.orangeDeep,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 12,
+                        ),
+                      ),
+                    )
+                  else
+                    Text(
+                      value,
+                      style: TextStyle(
+                        color: style == _ValueStyle.strong
+                            ? AppColors.navy
+                            : AppColors.muted,
+                        fontWeight: style == _ValueStyle.strong
+                            ? FontWeight.w800
+                            : FontWeight.w500,
+                        fontSize: 13.5,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right, size: 18, color: AppColors.muted),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AddOnRow extends StatelessWidget {
+  const _AddOnRow({
     required this.title,
     required this.subtitle,
     required this.value,
@@ -1468,84 +1580,39 @@ class _CheckToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: () => onChanged(!value),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      color: AppColors.navy,
-                      fontWeight: FontWeight.w700,
+    return Semantics(
+      checked: value,
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        color: AppColors.navy,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                      ),
                     ),
-                  ),
-                  Text(subtitle, style: const TextStyle(color: AppColors.muted)),
-                ],
-              ),
-            ),
-            Container(
-              width: 24,
-              height: 24,
-              decoration: BoxDecoration(
-                color: value ? AppColors.orange : AppColors.transparent,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: value ? AppColors.orange : AppColors.border),
-              ),
-              child: value ? const Icon(Icons.check, size: 16, color: AppColors.onOrange) : null,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PlanChip extends StatelessWidget {
-  const _PlanChip({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 8),
-      child: Material(
-        color: AppColors.card,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(99),
-          side: const BorderSide(color: AppColors.border),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(99),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Row(
-              children: [
-                Icon(icon, size: 16, color: AppColors.orange),
-                const SizedBox(width: 6),
-                Text(
-                  label,
-                  style: const TextStyle(
-                    color: AppColors.navy,
-                    fontWeight: FontWeight.w700,
-                  ),
+                    Text(
+                      subtitle,
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        fontSize: 12.5,
+                      ),
+                    ),
+                  ],
                 ),
-                const Icon(Icons.keyboard_arrow_down, size: 18, color: AppColors.muted),
-              ],
-            ),
+              ),
+              const SizedBox(width: 12),
+              PocketTick(value: value),
+            ],
           ),
         ),
       ),
@@ -1553,82 +1620,111 @@ class _PlanChip extends StatelessWidget {
   }
 }
 
-class _YourPlanRow extends StatelessWidget {
-  const _YourPlanRow({
-    required this.title,
-    required this.value,
-    required this.onTap,
-  });
+/// Pops [editList], or the training place to use. Closing changes nothing.
+class _EquipmentSheet extends StatefulWidget {
+  const _EquipmentSheet({required this.place, required this.count});
 
-  final String title;
-  final String value;
-  final VoidCallback onTap;
+  static const editList = 'list';
+
+  final String place;
+  final int count;
 
   @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(
-                  color: AppColors.navy,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 180),
-              child: Text(
-                value,
-                textAlign: TextAlign.right,
-                maxLines: 2,
-                style: const TextStyle(
-                  color: AppColors.muted,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  State<_EquipmentSheet> createState() => _EquipmentSheetState();
 }
 
-class _LinkRow extends StatelessWidget {
-  const _LinkRow({
-    required this.title,
-    required this.value,
-    required this.onTap,
-  });
+class _EquipmentSheetState extends State<_EquipmentSheet> {
+  late var _place = widget.place;
 
-  final String title;
-  final String value;
-  final VoidCallback onTap;
+  static const _places = {
+    'gym': 'Full machines, cables & free weights',
+    'home': 'Benches, cables or dumbbells',
+    'none': 'Bodyweight workouts only',
+  };
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(
-        title,
-        style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w700),
+    return CanvasSheetBody(
+      title: 'Equipment',
+      trailing: PocketSquareButton(
+        icon: Icons.close,
+        iconSize: 18,
+        size: 36,
+        fill: AppColors.chipGrey,
+        bordered: false,
+        semanticLabel: 'Close',
+        onTap: () => Navigator.pop(context),
       ),
-      trailing: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 148),
-        child: Text(
-          value,
-          textAlign: TextAlign.right,
-          maxLines: 2,
-          style: const TextStyle(color: AppColors.orange, fontWeight: FontWeight.w700),
+      children: [
+        if (widget.place != 'none') ...[
+          Material(
+            color: AppColors.peachSoft,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: const BorderSide(color: AppColors.ringTrack),
+            ),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () => Navigator.pop(context, _EquipmentSheet.editList),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                child: Row(
+                  children: [
+                    const _IconTile(
+                      icon: Icons.fitness_center,
+                      tone: _RowTone.orange,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Edit equipment list',
+                            style: TextStyle(
+                              color: AppColors.orangeDeep,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                          Text(
+                            '${_items(widget.count)} selected · ${trainingPlaceLabel(widget.place)}',
+                            style: const TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(
+                      Icons.chevron_right,
+                      size: 20,
+                      color: AppColors.orangeDeep,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Divider(height: 1, thickness: 1, color: AppColors.cardLine),
+          const SizedBox(height: 14),
+        ],
+        const PocketSectionLabel('WHERE DO YOU TRAIN?'),
+        for (final MapEntry(key: place, value: subtitle) in _places.entries)
+          PocketChoiceCard(
+            title: trainingPlaceLabel(place),
+            subtitle: subtitle,
+            selected: _place == place,
+            onTap: () => setState(() => _place = place),
+          ),
+        const SizedBox(height: 4),
+        PocketPrimaryButton(
+          label: 'Apply selection',
+          onPressed: () => Navigator.pop(context, _place),
         ),
-      ),
-      onTap: onTap,
+      ],
     );
   }
 }

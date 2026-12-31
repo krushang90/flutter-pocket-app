@@ -53,6 +53,14 @@ class SignupController extends Notifier<SignupDraft> {
     });
   }
 
+  /// Unticks everything except items locked at a gym. Cardio has its own step.
+  void clearEquipment() {
+    _commit((draft) {
+      final gym = draft.trainPlace == 'gym';
+      draft.equipmentIds.removeWhere((id) => !gym || !isGymFixedItemId(id));
+    });
+  }
+
   void applyGoal(String goal) {
     _commit((draft) {
       draft.goal = goal;

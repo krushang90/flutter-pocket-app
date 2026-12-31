@@ -89,7 +89,7 @@ ModuleRegistry buildDefaultRegistry({
       enabled: ModuleFlags.planSetup,
       tab: ModuleTab(
         path: '/app/plan-setup',
-        label: 'Plan Setup',
+        label: 'Plan',
         icon: Icons.tune,
         builder: planSetupTab,
       ),

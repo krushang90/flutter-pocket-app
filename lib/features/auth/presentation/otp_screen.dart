@@ -98,6 +98,7 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
           children: [
             PocketNavHeader(
               title: 'Verify',
+              subtitle: 'Step 2 of 15',
               onBack: auth.busy
                   ? null
                   : () async {

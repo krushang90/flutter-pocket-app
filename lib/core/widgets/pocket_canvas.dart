@@ -392,12 +392,16 @@ class PocketNavHeader extends StatelessWidget {
     this.subtitle,
     this.onBack,
     this.showBack = true,
+    this.trailing,
   });
 
   final String title;
   final String? subtitle;
   final VoidCallback? onBack;
   final bool showBack;
+
+  /// Shrinks to fit 76 px, so it cannot run into the title.
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -416,11 +420,25 @@ class PocketNavHeader extends StatelessWidget {
                   onTap: onBack ?? () => Navigator.maybePop(context),
                 ),
               ),
+            if (trailing != null)
+              Align(
+                alignment: Alignment.centerRight,
+                child: SizedBox(
+                  width: 76,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerRight,
+                    child: trailing,
+                  ),
+                ),
+              ),
             if (subtitle == null)
               Text(title, style: _titleStyle)
             else
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 48),
+                padding: EdgeInsets.symmetric(
+                  horizontal: trailing == null ? 48 : 82,
+                ),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: Column(
@@ -672,14 +690,24 @@ class PocketStepBar extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                'Step $step of $total',
-                style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600),
+              const Expanded(
+                child: Text(
+                  'ONBOARDING PROGRESS',
+                  style: TextStyle(
+                    color: AppColors.muted,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11,
+                    letterSpacing: 0.5,
+                  ),
+                ),
               ),
-              const Spacer(),
               Text(
                 '$percent%',
-                style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  color: AppColors.orangeDeep,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12,
+                ),
               ),
             ],
           ),
@@ -934,6 +962,76 @@ class PocketTextField extends StatelessWidget {
   }
 }
 
+/// Orange tick: square for many choices, round for one.
+class PocketTick extends StatelessWidget {
+  const PocketTick({super.key, required this.value, this.round = false});
+
+  final bool value;
+  final bool round;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 26,
+      height: 26,
+      decoration: BoxDecoration(
+        color: value ? null : AppColors.card,
+        gradient: value ? PocketDecor.orangeGradient : null,
+        borderRadius: BorderRadius.circular(round ? 13 : 8),
+        border: value
+            ? null
+            : Border.all(color: AppColors.calendarRest, width: 2),
+      ),
+      child: value
+          ? const Icon(Icons.check, size: 17, color: AppColors.onOrange)
+          : null,
+    );
+  }
+}
+
+/// White card that turns orange when selected. Shared by option and tick rows.
+class _SelectableCard extends StatelessWidget {
+  const _SelectableCard({
+    required this.selected,
+    required this.onTap,
+    required this.tick,
+    required this.child,
+  });
+
+  final bool selected;
+  final VoidCallback onTap;
+  final Widget tick;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.peachSoft : AppColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: selected ? AppColors.orange : AppColors.border,
+          width: selected ? 1.6 : 1,
+        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            children: [
+              Expanded(child: child),
+              const SizedBox(width: 12),
+              tick,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class PocketChoiceCard extends StatelessWidget {
   const PocketChoiceCard({
     super.key,
@@ -952,62 +1050,35 @@ class PocketChoiceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
-      child: Material(
-        color: selected ? AppColors.peach : AppColors.card,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(
-            color: selected ? AppColors.orange : AppColors.border,
-            width: selected ? 1.6 : 1,
-          ),
-        ),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
+      child: Semantics(
+        selected: selected,
+        child: _SelectableCard(
+          selected: selected,
           onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-            child: Row(
-              children: [
-                Container(
-                  width: 22,
-                  height: 22,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: selected ? AppColors.orange : AppColors.transparent,
-                    border: Border.all(
-                      color: selected ? AppColors.orange : AppColors.border,
-                      width: 1.6,
-                    ),
-                  ),
-                  child: selected
-                      ? const Icon(Icons.check, size: 14, color: AppColors.onOrange)
-                      : null,
+          tick: PocketTick(value: selected, round: true),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: const TextStyle(
+                  color: AppColors.navy,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          color: AppColors.navy,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 16,
-                        ),
-                      ),
-                      if (subtitle != null) ...[
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle!,
-                          style: const TextStyle(color: AppColors.muted, height: 1.3),
-                        ),
-                      ],
-                    ],
+              ),
+              if (subtitle != null) ...[
+                const SizedBox(height: 2),
+                Text(
+                  subtitle!,
+                  style: TextStyle(
+                    color: selected ? AppColors.orangeDeep : AppColors.muted,
+                    fontSize: 13,
+                    height: 1.3,
                   ),
                 ),
               ],
-            ),
+            ],
           ),
         ),
       ),
@@ -1029,44 +1100,19 @@ class PocketCheckRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: value ? AppColors.peach : AppColors.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: value ? AppColors.orange : AppColors.border, width: 1.5),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
+    return Semantics(
+      checked: value,
+      child: _SelectableCard(
+        selected: value,
         onTap: () => onChanged(!value),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
-          child: Row(
-            children: [
-              Container(
-                width: 24,
-                height: 24,
-                decoration: BoxDecoration(
-                  color: value ? AppColors.orange : AppColors.transparent,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(
-                    color: value ? AppColors.orange : AppColors.border,
-                    width: 1.6,
-                  ),
-                ),
-                child: value ? const Icon(Icons.check, size: 16, color: AppColors.onOrange) : null,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  label,
-                  style: const TextStyle(
-                    color: AppColors.navy,
-                    fontWeight: FontWeight.w800,
-                    height: 1.3,
-                  ),
-                ),
-              ),
-            ],
+        tick: PocketTick(value: value),
+        child: Text(
+          label,
+          style: const TextStyle(
+            color: AppColors.navy,
+            fontWeight: FontWeight.w700,
+            fontSize: 14,
+            height: 1.3,
           ),
         ),
       ),
@@ -1074,102 +1120,94 @@ class PocketCheckRow extends StatelessWidget {
   }
 }
 
-class PocketChip extends StatelessWidget {
-  const PocketChip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.locked = false,
-    this.lockedLabel,
-    this.showCheck = true,
-    this.imageUrl,
-  });
+/// "YOUR PLAN" style heading, with an optional note on the right.
+class PocketSectionLabel extends StatelessWidget {
+  const PocketSectionLabel(this.text, {super.key, this.note});
 
-  final String label;
-  final bool selected;
-  final VoidCallback? onTap;
-  final bool locked;
-  final String? lockedLabel;
-  final bool showCheck;
-  final String? imageUrl;
+  final String text;
+  final String? note;
 
   @override
   Widget build(BuildContext context) {
-    final thumb = imageUrl?.trim();
-    return Material(
-      color: selected ? AppColors.peach : AppColors.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: selected ? AppColors.orange : AppColors.border,
-          width: selected ? 1.5 : 1,
-        ),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: locked ? null : onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (thumb != null && thumb.isNotEmpty) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(8),
-                  child: Image.network(
-                    thumb,
-                    height: 48,
-                    width: double.infinity,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => const SizedBox(height: 0),
-                  ),
-                ),
-                const SizedBox(height: 8),
-              ],
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (showCheck) ...[
-                    Container(
-                      width: 18,
-                      height: 18,
-                      decoration: BoxDecoration(
-                        color: selected ? AppColors.orange : AppColors.transparent,
-                        borderRadius: BorderRadius.circular(5),
-                        border: Border.all(
-                          color: selected ? AppColors.orange : AppColors.border,
-                        ),
-                      ),
-                      child: selected
-                          ? const Icon(Icons.check, size: 12, color: AppColors.onOrange)
-                          : null,
-                    ),
-                    const SizedBox(width: 8),
-                  ],
-                  Flexible(
-                    child: Text(
-                      label,
-                      style: TextStyle(
-                        color: selected ? AppColors.orangeDeep : AppColors.navy,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                color: AppColors.muted,
+                fontWeight: FontWeight.w800,
+                fontSize: 12,
+                letterSpacing: 0.6,
               ),
-              if (locked && lockedLabel != null) ...[
-                const SizedBox(height: 4),
-                Text(
-                  lockedLabel!,
-                  style: const TextStyle(color: AppColors.muted, fontSize: 11),
-                ),
-              ],
-            ],
+            ),
           ),
+          if (note != null)
+            Expanded(
+              child: Text(
+                note!,
+                textAlign: TextAlign.right,
+                style: const TextStyle(
+                  color: AppColors.orangeDeep,
+                  fontWeight: FontWeight.w700,
+                  fontSize: 12,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Small orange or red count, such as "20 / 42" or "1 picked".
+class PocketCountPill extends StatelessWidget {
+  const PocketCountPill(this.label, {super.key, this.red = false});
+
+  final String label;
+  final bool red;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+      decoration: BoxDecoration(
+        color: red ? const Color(0xFFFFF1F2) : AppColors.peach,
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(
+          color: red ? const Color(0xFFFECDD3) : AppColors.ringTrack,
         ),
       ),
+      child: Text(
+        label,
+        style: TextStyle(
+          color: red ? const Color(0xFFBE123C) : AppColors.orangeDeep,
+          fontWeight: FontWeight.w800,
+          fontSize: 12,
+        ),
+      ),
+    );
+  }
+}
+
+/// White bar fixed below a scrolling page.
+class PocketBottomBar extends StatelessWidget {
+  const PocketBottomBar({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+      decoration: const BoxDecoration(
+        color: AppColors.card,
+        border: Border(top: BorderSide(color: AppColors.border)),
+      ),
+      child: child,
     );
   }
 }
@@ -1309,62 +1347,26 @@ Future<String?> showPocketSelectSheet({
     child: CanvasSheetBody(
       title: title,
       children: [
-        for (final option in options) ...[
-          Material(
-            color: option.value == selected ? AppColors.peach : AppColors.card,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(
-                color: option.value == selected
-                    ? AppColors.orange
-                    : AppColors.border,
-              ),
-            ),
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: () => Navigator.pop(context, option.value),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 14,
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        option.label,
-                        style: TextStyle(
-                          color: option.value == selected
-                              ? AppColors.orangeDeep
-                              : AppColors.navy,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    if (option.value == selected)
-                      const Icon(
-                        Icons.check,
-                        color: AppColors.orange,
-                        size: 20,
-                      ),
-                  ],
-                ),
-              ),
-            ),
+        for (final option in options)
+          PocketChoiceCard(
+            title: option.label,
+            selected: option.value == selected,
+            onTap: () => Navigator.pop(context, option.value),
           ),
-          const SizedBox(height: 8),
-        ],
       ],
     ),
   );
 }
 
+/// Tick any number of [options]. Returns the ticked values, empty for none,
+/// or null when closed without Done.
 Future<List<String>?> showPocketMultiSelectSheet({
   required BuildContext context,
   required String title,
   required List<({String value, String label})> options,
   required List<String> selected,
-  String? exclusiveValue,
+  String? subtitle,
+  String? info,
 }) {
   return showCanvasSheet<List<String>>(
     context: context,
@@ -1372,7 +1374,8 @@ Future<List<String>?> showPocketMultiSelectSheet({
       title: title,
       options: options,
       selected: selected,
-      exclusiveValue: exclusiveValue,
+      subtitle: subtitle,
+      info: info,
     ),
   );
 }
@@ -1382,13 +1385,15 @@ class _PocketMultiSelectSheet extends StatefulWidget {
     required this.title,
     required this.options,
     required this.selected,
-    this.exclusiveValue,
+    required this.subtitle,
+    required this.info,
   });
 
   final String title;
   final List<({String value, String label})> options;
   final List<String> selected;
-  final String? exclusiveValue;
+  final String? subtitle;
+  final String? info;
 
   @override
   State<_PocketMultiSelectSheet> createState() => _PocketMultiSelectSheetState();
@@ -1397,89 +1402,74 @@ class _PocketMultiSelectSheet extends StatefulWidget {
 class _PocketMultiSelectSheetState extends State<_PocketMultiSelectSheet> {
   late final Set<String> _selected = {...widget.selected};
 
-  void _toggle(String value) {
-    setState(() {
-      final exclusive = widget.exclusiveValue;
-      if (exclusive != null && value == exclusive) {
-        _selected
-          ..clear()
-          ..add(exclusive);
-        return;
-      }
-      if (exclusive != null) _selected.remove(exclusive);
-      if (_selected.contains(value)) {
-        _selected.remove(value);
-      } else {
-        _selected.add(value);
-      }
-      if (_selected.isEmpty && exclusive != null) {
-        _selected.add(exclusive);
-      }
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
-    final maxHeight = MediaQuery.sizeOf(context).height * 0.55;
+    final count = _selected.length;
     return CanvasSheetBody(
       title: widget.title,
+      subtitle: widget.subtitle,
+      trailing: count == 0 ? null : PocketCountPill('$count picked', red: true),
       children: [
         ConstrainedBox(
-          constraints: BoxConstraints(maxHeight: maxHeight),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.5,
+          ),
           child: ListView.separated(
             shrinkWrap: true,
             itemCount: widget.options.length,
             separatorBuilder: (_, _) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final option = widget.options[index];
-              final selected = _selected.contains(option.value);
-              return Material(
-                color: selected ? AppColors.peach : AppColors.card,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(
-                    color: selected ? AppColors.orange : AppColors.border,
-                  ),
-                ),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: () => _toggle(option.value),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 14,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            option.label,
-                            style: TextStyle(
-                              color: selected
-                                  ? AppColors.orangeDeep
-                                  : AppColors.navy,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                        ),
-                        if (selected)
-                          const Icon(
-                            Icons.check,
-                            color: AppColors.orange,
-                            size: 20,
-                          ),
-                      ],
-                    ),
-                  ),
-                ),
+              return PocketCheckRow(
+                label: option.label,
+                value: _selected.contains(option.value),
+                onChanged: (on) => setState(() {
+                  on
+                      ? _selected.add(option.value)
+                      : _selected.remove(option.value);
+                }),
               );
             },
           ),
         ),
-        const SizedBox(height: 12),
-        PocketPrimaryButton(
-          label: 'Done',
-          onPressed: () => Navigator.pop(context, _selected.toList()),
+        if (widget.info != null) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEFF6FF),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFBFDBFE)),
+            ),
+            child: Text(
+              widget.info!,
+              style: const TextStyle(
+                color: Color(0xFF1D4ED8),
+                fontWeight: FontWeight.w600,
+                fontSize: 12,
+                height: 1.3,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: PocketGhostButton(
+                label: 'Clear',
+                onPressed: count == 0 ? null : () => setState(_selected.clear),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              flex: 2,
+              child: PocketPrimaryButton(
+                label: count == 0 ? 'Done' : 'Done ($count)',
+                onPressed: () => Navigator.pop(context, _selected.toList()),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -1609,7 +1599,7 @@ class PocketMemberTabs extends StatelessWidget {
 
   final int selected;
 
-  static const labels = ['Home', 'Workout', 'Plan Setup', 'Settings'];
+  static const labels = ['Home', 'Workout', 'Plan', 'Settings'];
   static const paths = [
     '/app/home',
     '/app/workout',
@@ -1689,18 +1679,37 @@ Future<T?> showCanvasSheet<T>({
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
+    useSafeArea: true,
     backgroundColor: AppColors.transparent,
     builder: (ctx) {
       return Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
         child: Container(
           width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+          padding: const EdgeInsets.only(top: 10),
           decoration: const BoxDecoration(
             color: AppColors.card,
             borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
           ),
-          child: child,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: AppColors.calendarRest,
+                  borderRadius: BorderRadius.circular(99),
+                ),
+              ),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 24),
+                  child: SizedBox(width: double.infinity, child: child),
+                ),
+              ),
+            ],
+          ),
         ),
       );
     },
@@ -1866,10 +1875,14 @@ class CanvasSheetBody extends StatelessWidget {
   const CanvasSheetBody({
     super.key,
     required this.title,
+    this.subtitle,
+    this.trailing,
     required this.children,
   });
 
   final String title;
+  final String? subtitle;
+  final Widget? trailing;
   final List<Widget> children;
 
   @override
@@ -1878,14 +1891,30 @@ class CanvasSheetBody extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          title,
-          style: const TextStyle(
-            color: AppColors.navy,
-            fontWeight: FontWeight.w800,
-            fontSize: 22,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: const TextStyle(
+                  color: AppColors.navy,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 22,
+                ),
+              ),
+            ),
+            if (trailing != null) ...[const SizedBox(width: 8), trailing!],
+          ],
         ),
+        if (subtitle != null)
+          Text(
+            subtitle!,
+            style: const TextStyle(
+              color: AppColors.muted,
+              fontSize: 13,
+              height: 1.35,
+            ),
+          ),
         const SizedBox(height: 10),
         ...children,
       ],
