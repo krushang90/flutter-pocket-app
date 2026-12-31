@@ -114,6 +114,28 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
 
+## This run (2026-12-31) — Settings address row
+- [x] A long address or name must not squeeze the row title in Settings. Address goes below its title; the right side gets a width limit. Flutter only.
+
+## This run (2026-12-31) — Upgrade or change plan UI
+- [x] Match Upgrade or change plan to the mockup: Guided / Custom switch, duration cards with live savings, offer code row, fixed pay bar. Flutter only.
+- [x] Offer code: the price always matches the selected plan, and only an applied code goes to payment.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 72 passed, 1 skipped (image render, runs only with `--update-goldens`). x64 release build (still `0.1.24+25`) installed and launched on `emulator-5554`. The screen was compared with the mockup in a test render, not walked on the emulator; user checks manually.
+
+## This run (2026-12-31) — Signup feedback fixes
+- [x] Height in ft / in: keep height in cm everywhere, fix BMI and the saved height in signup and Settings My Body.
+- [x] Add more equipment: one Equipment / Accessories filter row that works. No Cardio tab here.
+- [x] Date of birth: focus must not return to the name field. Bring Gender into view.
+- [x] Address: dependent Country, State, City dropdowns in signup and Settings, from bundled data. Flutter only.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 61 passed. x64 release build (still `0.1.24+25`) installed and launched on `emulator-5554`. Screens were not walked on the emulator; user checks manually.
+
+## This run (2026-12-31) — Remove Skip email
+- [x] Remove the Skip email button from signup step 4 of 15, About you. Keep the email field and the rest of the screen. Flutter only.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 47 passed. Built an x64 release APK (version kept at `0.1.24+25`), installed and launched it on `emulator-5554`. The About you screen was not walked; user checks manually. The `dist/` 0.1.24 APKs were built before this change and still show Skip email. Build needs `GRADLE_USER_HOME=D:\gradle-home`.
+
+## This run (2026-12-30) — APK 0.1.24
+- [x] Bumped to `0.1.24+25`. Built `dist/pocket-member-beige-0.1.24.apk` (fat, emulator) and `dist/pocket-member-beige-0.1.24-arm64.apk` (phone). Installed and launched `0.1.24` (`versionCode` 25) on `emulator-5554`. Phone was not in `adb devices`, so the arm64 APK was not installed on mobile. Screens were not walked; user checks manually.
+
 ## This run (2026-12-30) — Five screen UI match
 - [x] Match Home, Workout, Active workout, Rest and Exercise Guide to the mockups: gradients, shadows, square header buttons, chips, calendar cells, set rows and bottom panels. Live data, actions and rest rules stay. No Swap on the list, no Rest timer Start card, bottom bar keeps Plan Setup.
 - [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 47 passed. Emulator walk skipped; user will check the five screens manually.

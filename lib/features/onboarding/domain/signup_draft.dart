@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/profile/height_units.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../plan_setup/data/home_profile_options.dart';
@@ -111,10 +112,8 @@ class SignupDraft {
   double get weightKgStored =>
       weightUnit == 'lb' ? weightKg / 2.2 : weightKg;
 
-  double get heightCmStored {
-    if (heightUnit == 'ft') return heightCm * 30.48;
-    return heightCm;
-  }
+  /// [heightCm] is always cm. [heightUnit] only picks the input fields.
+  double get heightCmStored => heightCm;
 
   double get bmi {
     final h = heightCmStored / 100;
@@ -229,7 +228,7 @@ class SignupDraft {
       case SignupStepId.safety:
         return safetyAck ? null : 'Read and accept the safety warning.';
       case SignupStepId.body:
-        if (heightCmStored < 80 || weightKgStored < 20) {
+        if (!isValidHeightCm(heightCmStored) || weightKgStored < 20) {
           return 'Check height and weight.';
         }
         return null;

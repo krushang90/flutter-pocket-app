@@ -4,15 +4,17 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/navigation/pocket_back.dart';
+import '../../../core/profile/height_units.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/storage/pocket_ui_store.dart';
+import '../../address/data/places_provider.dart';
+import '../../address/presentation/place_fields.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
-import '../../catalog/data/catalog_providers.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
@@ -185,9 +187,10 @@ class AddressEditScreen extends ConsumerStatefulWidget {
 class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
   late final TextEditingController _house;
   late final TextEditingController _area;
-  late final TextEditingController _city;
   late final TextEditingController _pin;
   var _country = 'India';
+  var _state = '';
+  var _city = '';
   var _busy = false;
 
   Map<String, dynamic> _nested() {
@@ -198,29 +201,56 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
   @override
   void initState() {
     super.initState();
+    final parsed = _parse();
+    _house = TextEditingController(text: parsed.building);
+    _area = TextEditingController(text: parsed.area);
+    _pin = TextEditingController(text: parsed.postalCode);
+    _country = parsed.country;
+    _state = parsed.state;
+    _city = parsed.city;
+    if (_state.isEmpty) _findState(parsed);
+  }
+
+  ParsedAddress _parse({Iterable<String> knownStates = const []}) {
     final nested = _nested();
     final address = nested['address'] is Map
         ? Map<String, dynamic>.from(nested['address'] as Map)
         : const <String, dynamic>{};
-    final parsed = parseSavedAddress(
+    return parseSavedAddress(
       building: '${address['building'] ?? nested['building_name'] ?? ''}',
       area: '${address['area'] ?? nested['area'] ?? ''}',
       city: '${nested['city'] ?? address['city'] ?? nested['address_line'] ?? ''}',
       postalCode: '${address['pin'] ?? nested['postal_code'] ?? ''}',
+      state: '${address['state'] ?? nested['state'] ?? ''}',
       country: '${nested['address_country'] ?? nested['country'] ?? 'India'}',
+      knownStates: knownStates,
     );
-    _house = TextEditingController(text: parsed.building);
-    _area = TextEditingController(text: parsed.area);
-    _city = TextEditingController(text: parsed.city);
-    _pin = TextEditingController(text: parsed.postalCode);
-    _country = parsed.country;
+  }
+
+  /// Older addresses can hold the state before the PIN code. Read them again
+  /// with the state list, unless the member has already started editing.
+  Future<void> _findState(ParsedAddress first) async {
+    final places = await ref.read(placesProvider(first.country).future);
+    if (!mounted) return;
+    final untouched = _state.isEmpty &&
+        _city == first.city &&
+        _country == first.country &&
+        _house.text == first.building &&
+        _area.text == first.area;
+    final parsed = _parse(knownStates: places.keys);
+    if (!untouched || parsed.state.isEmpty) return;
+    setState(() {
+      _house.text = parsed.building;
+      _area.text = parsed.area;
+      _state = parsed.state;
+      _city = parsed.city;
+    });
   }
 
   @override
   void dispose() {
     _house.dispose();
     _area.dispose();
-    _city.dispose();
     _pin.dispose();
     super.dispose();
   }
@@ -234,7 +264,8 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
         busy: _busy,
         onPressed: () async {
           if (_house.text.trim().isEmpty ||
-              _city.text.trim().isEmpty ||
+              _state.trim().isEmpty ||
+              _city.trim().isEmpty ||
               _pin.text.trim().length != 6) {
             showPocketNotice(context, 'Full address is required.');
             return;
@@ -245,8 +276,9 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
               'address_line': joinAddressLine(
                 buildingName: _house.text,
                 area: _area.text,
-                city: _city.text,
+                city: _city,
                 postalCode: _pin.text,
+                state: _state,
                 country: _country,
               ),
               'address_country': _country,
@@ -286,37 +318,22 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
           const PocketFieldLabel('Area'),
           PocketTextField(controller: _area, hint: 'Shivajinagar'),
           const SizedBox(height: 12),
-          const PocketFieldLabel('City'),
-          PocketTextField(controller: _city, hint: 'Pune'),
+          PlaceFields(
+            country: _country,
+            state: _state,
+            city: _city,
+            onChanged: (place) => setState(() {
+              _country = place.country;
+              _state = place.state;
+              _city = place.city;
+            }),
+          ),
           const SizedBox(height: 12),
           const PocketFieldLabel('PIN code'),
           PocketTextField(
             controller: _pin,
             hint: '411005',
             keyboardType: TextInputType.number,
-          ),
-          const SizedBox(height: 12),
-          const PocketFieldLabel('Country'),
-          PocketSelectField(
-            value: _country,
-            onTap: () async {
-              final options =
-                  ref.read(catalogOptionsProvider).value?.countries ?? const [];
-              final choices = options.isEmpty
-                  ? const [(value: 'India', label: 'India')]
-                  : [
-                      for (final item in options)
-                        (value: item.value, label: item.label),
-                    ];
-              final picked = await showPocketSelectSheet(
-                context: context,
-                title: 'Country',
-                selected: _country,
-                options: choices,
-              );
-              if (picked == null || !mounted) return;
-              setState(() => _country = picked);
-            },
           ),
         ],
       ),
@@ -670,6 +687,11 @@ class MyBodyScreen extends ConsumerStatefulWidget {
 
 class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
   late final TextEditingController _height;
+  final _feet = TextEditingController();
+  final _inches = TextEditingController();
+
+  /// Always cm. The fields only show it in the chosen unit.
+  var _heightCm = 0.0;
   late final TextEditingController _weight;
   String _weightUnit = 'kg';
   String _heightUnit = 'cm';
@@ -681,6 +703,7 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
     final nested = memberProfileMap(profile);
     _height = TextEditingController(text: _plainBody(nested['height_cm'], ''));
+    _heightCm = double.tryParse(_height.text) ?? 0;
     _weight = TextEditingController(text: _plainBody(nested['weight_kg'], ''));
     _weightUnit = ref.read(final9PrefsProvider).prefs.weightUnit;
   }
@@ -688,8 +711,33 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
   @override
   void dispose() {
     _height.dispose();
+    _feet.dispose();
+    _inches.dispose();
     _weight.dispose();
     super.dispose();
+  }
+
+  void _setHeightUnit(String unit) {
+    if (_heightUnit == unit) return;
+    setState(() {
+      _heightUnit = unit;
+      final blank = _heightCm <= 0;
+      final imperial = feetInchesFromCm(_heightCm);
+      _height.text = blank ? '' : '${_heightCm.round()}';
+      _feet.text = blank ? '' : '${imperial.feet}';
+      _inches.text = blank ? '' : '${imperial.inches}';
+    });
+  }
+
+  void _readHeight() {
+    setState(() {
+      _heightCm = _heightUnit == 'ft'
+          ? cmFromFeetInches(
+              double.tryParse(_feet.text) ?? 0,
+              double.tryParse(_inches.text) ?? 0,
+            )
+          : double.tryParse(_height.text) ?? 0;
+    });
   }
 
   @override
@@ -702,17 +750,15 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
         onPressed: () async {
           setState(() => _busy = true);
           try {
-            final heightRaw = double.tryParse(_height.text) ?? 0;
             final weightRaw = double.tryParse(_weight.text) ?? 0;
-            final heightCm = _heightUnit == 'ft' ? heightRaw * 30.48 : heightRaw;
             final weightKg = _weightUnit == 'lb' ? weightRaw / 2.2 : weightRaw;
-            if (heightCm < 80 || weightKg < 20) {
+            if (!isValidHeightCm(_heightCm) || weightKg < 20) {
               if (mounted) setState(() => _busy = false);
               showPocketNotice(context, 'Check height and weight.');
               return;
             }
             await ref.read(pocketMemberRepositoryProvider).updateProfile({
-              'height_cm': heightCm,
+              'height_cm': _heightCm,
               'weight_kg': weightKg,
             });
             final prefs = ref.read(final9PrefsProvider).prefs;
@@ -772,7 +818,7 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
                 child: PocketPill(
                   label: 'cm',
                   selected: _heightUnit == 'cm',
-                  onTap: () => setState(() => _heightUnit = 'cm'),
+                  onTap: () => _setHeightUnit('cm'),
                 ),
               ),
               const SizedBox(width: 8),
@@ -780,18 +826,41 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
                 child: PocketPill(
                   label: 'ft / in',
                   selected: _heightUnit == 'ft',
-                  onTap: () => setState(() => _heightUnit = 'ft'),
+                  onTap: () => _setHeightUnit('ft'),
                 ),
               ),
             ],
           ),
           const SizedBox(height: 10),
           const PocketFieldLabel('Height'),
-          PocketTextField(
-            controller: _height,
-            keyboardType: TextInputType.number,
-            onChanged: (_) => setState(() {}),
-          ),
+          if (_heightUnit == 'ft')
+            Row(
+              children: [
+                Expanded(
+                  child: PocketTextField(
+                    controller: _feet,
+                    hint: 'ft',
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _readHeight(),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: PocketTextField(
+                    controller: _inches,
+                    hint: 'in',
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => _readHeight(),
+                  ),
+                ),
+              ],
+            )
+          else
+            PocketTextField(
+              controller: _height,
+              keyboardType: TextInputType.number,
+              onChanged: (_) => _readHeight(),
+            ),
           const SizedBox(height: 12),
           Container(
             width: double.infinity,
@@ -821,11 +890,9 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
   }
 
   double _bmi() {
-    final heightRaw = double.tryParse(_height.text) ?? 0;
     final weightRaw = double.tryParse(_weight.text) ?? 0;
-    final heightCm = _heightUnit == 'ft' ? heightRaw * 30.48 : heightRaw;
     final weightKg = _weightUnit == 'lb' ? weightRaw / 2.2 : weightRaw;
-    final h = heightCm / 100;
+    final h = _heightCm / 100;
     if (h <= 0) return 0;
     return weightKg / (h * h);
   }

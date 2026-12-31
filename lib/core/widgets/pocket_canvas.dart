@@ -337,10 +337,13 @@ class PocketDobField extends StatelessWidget {
     final empty = iso.trim().isEmpty;
     return InkWell(
       onTap: () async {
+        // Otherwise closing the picker gives focus back to the last text field.
+        FocusManager.instance.primaryFocus?.unfocus();
         final picked = await pickDateOfBirth(
           context,
           initial: DateTime.tryParse(iso),
         );
+        FocusManager.instance.primaryFocus?.unfocus();
         if (picked == null) return;
         onPicked(isoFromDate(picked));
       },
@@ -386,11 +389,13 @@ class PocketNavHeader extends StatelessWidget {
   const PocketNavHeader({
     super.key,
     required this.title,
+    this.subtitle,
     this.onBack,
     this.showBack = true,
   });
 
   final String title;
+  final String? subtitle;
   final VoidCallback? onBack;
   final bool showBack;
 
@@ -411,19 +416,40 @@ class PocketNavHeader extends StatelessWidget {
                   onTap: onBack ?? () => Navigator.maybePop(context),
                 ),
               ),
-            Text(
-              title,
-              style: const TextStyle(
-                color: AppColors.navy,
-                fontWeight: FontWeight.w800,
-                fontSize: 18,
+            if (subtitle == null)
+              Text(title, style: _titleStyle)
+            else
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 48),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(title, style: _titleStyle),
+                      Text(
+                        subtitle!,
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
           ],
         ),
       ),
     );
   }
+
+  static const _titleStyle = TextStyle(
+    color: AppColors.navy,
+    fontWeight: FontWeight.w800,
+    fontSize: 18,
+  );
 }
 
 /// Rounded-square header button used for back, pause, bell and help.
@@ -1221,15 +1247,22 @@ class PocketSelectField extends StatelessWidget {
     super.key,
     required this.value,
     required this.onTap,
+    this.placeholder = false,
   });
 
   final String value;
-  final VoidCallback onTap;
+
+  /// Null disables the field.
+  final VoidCallback? onTap;
+
+  /// True when [value] is help text, not a chosen value.
+  final bool placeholder;
 
   @override
   Widget build(BuildContext context) {
+    final muted = placeholder || onTap == null;
     return Material(
-      color: AppColors.card,
+      color: onTap == null ? AppColors.canvasGrey : AppColors.card,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: const BorderSide(color: AppColors.border),
@@ -1246,16 +1279,16 @@ class PocketSelectField extends StatelessWidget {
                   value,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: AppColors.navy,
-                    fontWeight: FontWeight.w800,
+                  style: TextStyle(
+                    color: muted ? AppColors.muted : AppColors.navy,
+                    fontWeight: muted ? FontWeight.w600 : FontWeight.w800,
                     fontSize: 15,
                   ),
                 ),
               ),
-              const Icon(
+              Icon(
                 Icons.keyboard_arrow_down,
-                color: AppColors.navy,
+                color: onTap == null ? AppColors.muted : AppColors.navy,
               ),
             ],
           ),

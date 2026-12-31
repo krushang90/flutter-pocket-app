@@ -223,6 +223,7 @@ class ParsedAddress {
     this.area = '',
     this.city = '',
     this.postalCode = '',
+    this.state = '',
     this.country = 'India',
   });
 
@@ -230,16 +231,23 @@ class ParsedAddress {
   final String area;
   final String city;
   final String postalCode;
+  final String state;
   final String country;
 }
 
 /// Backend returns the whole `address_line` as `city`. Parse it back when needed.
+///
+/// [joinAddressLine] writes: house, area, city, PIN, state, country. The state
+/// is therefore whatever follows the PIN. Some older lines hold the state
+/// before the PIN; [knownStates] is used to spot those.
 ParsedAddress parseSavedAddress({
   String building = '',
   String area = '',
   String city = '',
   String postalCode = '',
+  String state = '',
   String country = 'India',
+  Iterable<String> knownStates = const [],
 }) {
   final rawCity = city.trim();
   final filledBuilding = building.trim();
@@ -256,6 +264,7 @@ ParsedAddress parseSavedAddress({
       area: filledArea,
       city: rawCity,
       postalCode: filledPin,
+      state: state.trim(),
       country: filledCountry,
     );
   }
@@ -270,17 +279,32 @@ ParsedAddress parseSavedAddress({
     nextCountry = parts.removeLast();
   }
   var nextPin = filledPin;
-  final pinIndex = parts.indexWhere((p) => RegExp(r'^\d{6}$').hasMatch(p));
-  if (pinIndex >= 0) {
-    nextPin = parts.removeAt(pinIndex);
+  var nextState = state.trim();
+  final pinIndex =
+      parts.lastIndexWhere((p) => RegExp(r'^\d{4,6}$').hasMatch(p));
+  // The first part is the house, even when it is only a number.
+  if (pinIndex > 0) {
+    nextPin = parts[pinIndex];
+    final afterPin = parts.sublist(pinIndex + 1).join(', ');
+    if (afterPin.isNotEmpty) nextState = afterPin;
+    parts.removeRange(pinIndex, parts.length);
+  }
+  if (nextState.isEmpty && parts.length >= 4) {
+    final last = parts.last.toLowerCase();
+    if (knownStates.any((s) => s.toLowerCase() == last)) {
+      nextState = parts.removeLast();
+    }
   }
   var nextBuilding = filledBuilding;
   var nextArea = filledArea;
   var nextCity = '';
   if (parts.length >= 3) {
-    nextBuilding = nextBuilding.isEmpty ? parts[0] : nextBuilding;
-    nextArea = nextArea.isEmpty ? parts[1] : nextArea;
-    nextCity = parts.sublist(2).join(', ');
+    // The house line can hold commas, so read city and area from the end.
+    nextCity = parts.last;
+    nextArea = nextArea.isEmpty ? parts[parts.length - 2] : nextArea;
+    nextBuilding = nextBuilding.isEmpty
+        ? parts.sublist(0, parts.length - 2).join(', ')
+        : nextBuilding;
   } else if (parts.length == 2) {
     nextBuilding = nextBuilding.isEmpty ? parts[0] : nextBuilding;
     nextCity = parts[1];
@@ -292,6 +316,7 @@ ParsedAddress parseSavedAddress({
     area: nextArea,
     city: nextCity,
     postalCode: nextPin,
+    state: nextState,
     country: nextCountry,
   );
 }

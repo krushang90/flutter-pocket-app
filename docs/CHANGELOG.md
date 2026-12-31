@@ -1,5 +1,31 @@
 # CHANGELOG
 
+## 2026-12-31 - Settings: long address no longer breaks the row
+- **What:** The address shows below its title, up to two lines. In every Settings row the right side takes at most 45% of the width, on one line with "...", and the arrow is always visible.
+- **Why:** On narrow phones a long address or name squeezed the row title to one letter per line.
+- **Risk:** Low. Layout only. Very long names are cut in the list; tap the row to see the full value.
+
+## 2026-12-31 — Upgrade or change plan UI
+- **What:** The screen now follows the attached mockup: Guided / Custom switch in the navy card, duration cards, offer code row and a fixed pay bar. Per-month price, crossed-out price and save % are worked out from live plan prices. Yearly is selected first, except for a running paid plan, which starts on the current plan. The total shows the offer price after Apply. Changing the plan or code drops the offer, and only an applied code goes to payment. A running paid plan that is not renewing is told offers do not apply. A failed load has Retry.
+- **Why:** The screen did not match the new reference, and typed codes went to payment without being applied.
+- **Risk:** low — Flutter only. Prices, payment routes, Nest and Pocketgym-app are unchanged.
+
+## 2026-12-31 — Signup feedback fixes
+- **What:** Height is kept in cm everywhere, so BMI and the saved height are right in ft / in, in signup and Settings My Body. Heights outside 80 to 250 cm are rejected. Add more equipment has one Equipment / Accessories row that filters the list; search covers both. Closing the date of birth picker no longer returns focus to the name field, and Gender scrolls into view. Address in signup and Settings has Country, State and City dropdowns that depend on each other, with search and a typed name when it is not in the list. Settings now requires and saves the state.
+- **Why:** Client feedback. Feet mode sent about 5182 cm for a 170 cm member and showed BMI 0.0.
+- **Data:** State and city lists for 15 countries come from Countries States Cities Database v3.0 (ODbL), see `assets/places/NOTICE.txt`. Built by `tool/build_places.dart`.
+- **Risk:** medium — changes how a saved address line is read back. Heights already saved wrongly are not corrected. Nest and Pocketgym-app are unchanged.
+
+## 2026-12-31 — Remove Skip email
+- **What:** Removed the Skip email button from signup step 4 of 15, About you. Name, date of birth, gender, `Email (optional)` and Next stay. Next still works with an empty email.
+- **Why:** The user asked for the button to be removed.
+- **Risk:** low — Flutter signup UI only. Nest and Pocketgym-app are unchanged.
+
+## 2026-12-30 — APK 0.1.24
+- **What:** Release APK `0.1.24+25` with the five screen UI match, pointed at beige `https://pocketgym-app-beige.vercel.app/api`.
+- **Why:** The installed 0.1.23 build did not have the new Home, Workout, Active workout, Rest and Exercise Guide look.
+- **Risk:** low — version bump and rebuild only.
+
 ## 2026-12-30 — Five screen UI match
 - **What:** Home, Workout, Active workout, Rest and Exercise Guide now follow the attached mockups more closely. Shared navy hero gradient, orange button gradient, square header buttons, outlined pills, bordered cards and rounded minute rings. Home has the joined range bar, pale calendar cells and centred legend. Workout has bordered week boxes, muscle tags, boxed hearts and a gradient Start bar. Active workout has tinted set boxes with a `kg` suffix and a white footer. Rest and the 60 s popup use the gradient card, larger ring and white Skip rest panel. Exercise Guide keeps the body figure, shows Front / Back only for the built-in figure, and uses a white bottom panel. Live data, actions, 60 s set rest and 90 s exercise rest stay. Mockup sample names, WEEK 1, the 08:15 clock, speaker, list Swap, Rest timer Start card and Plan label are not used.
 - **Why:** The five screens still did not match the mockup look after the earlier restyles.

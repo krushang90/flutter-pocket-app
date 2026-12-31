@@ -4,15 +4,19 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/api_exception_mapper.dart';
+import '../../../core/profile/height_units.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
+import '../../address/presentation/place_fields.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
 import '../../equipment/presentation/equipment_category_list.dart';
 import '../../plan_setup/data/home_profile_options.dart';
+import '../../plan_setup/presentation/plan_flow_screens.dart'
+    show addEquipmentRouteExtra;
 import '../domain/signup_draft.dart';
 import 'signup_controller.dart';
 
@@ -108,15 +112,6 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
     if (ok) {
       context.go(authStatusRoute(AuthStatus.needsPlanGeneration));
     }
-  }
-
-  Future<void> _skipEmail() async {
-    ref.read(signupControllerProvider.notifier).set((d) {
-      d.emailSkipped = true;
-      d.email = '';
-      d.emailVerified = false;
-    });
-    await _continue();
   }
 
   Future<bool?> _guardianSheet(SignupDraft draft) {
@@ -302,16 +297,6 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
                   ],
                   if (step == SignupStepId.about) ...[
                     const SizedBox(height: 8),
-                    TextButton(
-                      onPressed: auth.busy ? null : _skipEmail,
-                      child: const Text(
-                        'Skip email',
-                        style: TextStyle(
-                          color: AppColors.orange,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
                     const Text(
                       'Under 18? → parent / guardian consent. Gender is required; it picks your exercise videos and body figure and never changes your plan.',
                       textAlign: TextAlign.center,
@@ -748,6 +733,7 @@ class _AboutBody extends ConsumerStatefulWidget {
 class _AboutBodyState extends ConsumerState<_AboutBody> {
   late final TextEditingController _name;
   late final TextEditingController _email;
+  final _genderKey = GlobalKey();
 
   @override
   void initState() {
@@ -761,6 +747,18 @@ class _AboutBodyState extends ConsumerState<_AboutBody> {
     _name.dispose();
     _email.dispose();
     super.dispose();
+  }
+
+  void _showGender() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _genderKey.currentContext;
+      if (target == null || !target.mounted) return;
+      Scrollable.ensureVisible(
+        target,
+        alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+        duration: const Duration(milliseconds: 180),
+      );
+    });
   }
 
   @override
@@ -789,7 +787,10 @@ class _AboutBodyState extends ConsumerState<_AboutBody> {
         const PocketFieldLabel('Date of birth'),
         PocketDobField(
           iso: draft.dateOfBirth,
-          onPicked: (iso) => set((d) => d.dateOfBirth = iso),
+          onPicked: (iso) {
+            set((d) => d.dateOfBirth = iso);
+            _showGender();
+          },
         ),
         const SizedBox(height: 6),
         const Text(
@@ -830,6 +831,7 @@ class _AboutBodyState extends ConsumerState<_AboutBody> {
           children: [
             Expanded(
               child: PocketPill(
+                key: _genderKey,
                 label: 'Other',
                 selected: draft.gender == 'other',
                 onTap: () => set((d) => d.gender = 'other'),
@@ -851,10 +853,7 @@ class _AboutBodyState extends ConsumerState<_AboutBody> {
           controller: _email,
           hint: 'name@example.com',
           keyboardType: TextInputType.emailAddress,
-          onChanged: (v) => set((d) {
-            d.email = v;
-            d.emailSkipped = false;
-          }),
+          onChanged: (v) => set((d) => d.email = v),
         ),
         const SizedBox(height: 8),
         const Text(
@@ -878,27 +877,21 @@ class _AddressBody extends ConsumerStatefulWidget {
 class _AddressBodyState extends ConsumerState<_AddressBody> {
   late final TextEditingController _house;
   late final TextEditingController _area;
-  late final TextEditingController _city;
   late final TextEditingController _pin;
-  late final TextEditingController _state;
 
   @override
   void initState() {
     super.initState();
     _house = TextEditingController(text: widget.draft.buildingName);
     _area = TextEditingController(text: widget.draft.area);
-    _city = TextEditingController(text: widget.draft.city);
     _pin = TextEditingController(text: widget.draft.postalCode);
-    _state = TextEditingController(text: widget.draft.stateName);
   }
 
   @override
   void dispose() {
     _house.dispose();
     _area.dispose();
-    _city.dispose();
     _pin.dispose();
-    _state.dispose();
     super.dispose();
   }
 
@@ -936,76 +929,27 @@ class _AddressBodyState extends ConsumerState<_AddressBody> {
           onChanged: (v) => set((d) => d.area = v),
         ),
         const SizedBox(height: 12),
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const PocketFieldLabel('City'),
-                  PocketTextField(
-                    controller: _city,
-                    hint: 'Pune',
-                    onChanged: (v) => set((d) => d.city = v),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const PocketFieldLabel('PIN code'),
-                  PocketTextField(
-                    controller: _pin,
-                    hint: '411005',
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [
-                      FilteringTextInputFormatter.digitsOnly,
-                      LengthLimitingTextInputFormatter(6),
-                    ],
-                    onChanged: (v) => set((d) => d.postalCode = v),
-                  ),
-                ],
-              ),
-            ),
-          ],
+        PlaceFields(
+          country: widget.draft.country,
+          state: widget.draft.stateName,
+          city: widget.draft.city,
+          onChanged: (place) => set((d) {
+            d.country = place.country;
+            d.stateName = place.state;
+            d.city = place.city;
+          }),
         ),
         const SizedBox(height: 12),
-        const PocketFieldLabel('State'),
+        const PocketFieldLabel('PIN code'),
         PocketTextField(
-          controller: _state,
-          hint: 'Maharashtra',
-          onChanged: (v) => set((d) => d.stateName = v),
-        ),
-        const SizedBox(height: 12),
-        const PocketFieldLabel('Country'),
-        PocketSelectField(
-          value: widget.draft.country.trim().isEmpty
-              ? 'India'
-              : widget.draft.country,
-          onTap: () async {
-            final options =
-                ref.read(catalogOptionsProvider).value?.countries ?? const [];
-            final choices = options.isEmpty
-                ? const [(value: 'India', label: 'India')]
-                : [
-                    for (final item in options)
-                      (value: item.value, label: item.label),
-                  ];
-            final picked = await showPocketSelectSheet(
-              context: context,
-              title: 'Country',
-              selected: widget.draft.country.trim().isEmpty
-                  ? 'India'
-                  : widget.draft.country,
-              options: choices,
-            );
-            if (picked == null) return;
-            set((d) => d.country = picked);
-          },
+          controller: _pin,
+          hint: '411005',
+          keyboardType: TextInputType.number,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(6),
+          ],
+          onChanged: (v) => set((d) => d.postalCode = v),
         ),
       ],
     );
@@ -1185,10 +1129,26 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
           ? '${widget.draft.weightKg.round()}'
           : '${widget.draft.weightKg}',
     );
-    _height = TextEditingController(text: '${widget.draft.heightCm.round()}');
-    final totalIn = widget.draft.heightCm / 2.54;
-    _feet = TextEditingController(text: '${totalIn ~/ 12}');
-    _inches = TextEditingController(text: '${(totalIn % 12).round()}');
+    _height = TextEditingController();
+    _feet = TextEditingController();
+    _inches = TextEditingController();
+    _fillHeight(widget.draft.heightCm);
+  }
+
+  void _fillHeight(double cm) {
+    final imperial = feetInchesFromCm(cm);
+    _height.text = '${cm.round()}';
+    _feet.text = '${imperial.feet}';
+    _inches.text = '${imperial.inches}';
+  }
+
+  void _setHeightUnit(String unit) {
+    final draft = ref.read(signupControllerProvider);
+    if (draft.heightUnit == unit) return;
+    _fillHeight(draft.heightCm);
+    ref
+        .read(signupControllerProvider.notifier)
+        .set((d) => d.heightUnit = unit);
   }
 
   @override
@@ -1202,10 +1162,10 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
 
   void _syncHeight() {
     final set = ref.read(signupControllerProvider.notifier).set;
-    if (widget.draft.heightUnit == 'ft') {
+    if (ref.read(signupControllerProvider).heightUnit == 'ft') {
       final feet = double.tryParse(_feet.text) ?? 0;
       final inches = double.tryParse(_inches.text) ?? 0;
-      set((d) => d.heightCm = (feet * 12 + inches) * 2.54);
+      set((d) => d.heightCm = cmFromFeetInches(feet, inches));
     } else {
       set((d) => d.heightCm = double.tryParse(_height.text) ?? d.heightCm);
     }
@@ -1265,7 +1225,7 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
               child: PocketPill(
                 label: 'cm',
                 selected: draft.heightUnit == 'cm',
-                onTap: () => set((d) => d.heightUnit = 'cm'),
+                onTap: () => _setHeightUnit('cm'),
               ),
             ),
             const SizedBox(width: 8),
@@ -1273,7 +1233,7 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
               child: PocketPill(
                 label: 'ft / in',
                 selected: draft.heightUnit == 'ft',
-                onTap: () => set((d) => d.heightUnit = 'ft'),
+                onTap: () => _setHeightUnit('ft'),
               ),
             ),
           ],
@@ -1467,10 +1427,17 @@ class _EquipmentBody extends ConsumerWidget {
     );
   }
 
-  Future<void> _addMore(BuildContext context, WidgetRef ref) async {
+  Future<void> _addMore(
+    BuildContext context,
+    WidgetRef ref, {
+    bool accessories = false,
+  }) async {
     final next = await context.push<List<String>>(
       '/app/add-equipment',
-      extra: draft.equipmentIds,
+      extra: addEquipmentRouteExtra(
+        draft.equipmentIds,
+        accessories: accessories,
+      ),
     );
     if (next == null) return;
     ref.read(signupControllerProvider.notifier).set((d) {
@@ -1625,7 +1592,7 @@ class _EquipmentBody extends ConsumerWidget {
         if (!gym)
           _AddMoreBox(
             countLine: 'More accessories',
-            onTap: () => _addMore(context, ref),
+            onTap: () => _addMore(context, ref, accessories: true),
           ),
       ],
     );

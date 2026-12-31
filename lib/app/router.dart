@@ -303,6 +303,7 @@ GoRouter createAppRouter(Ref ref) {
                   ? ids.whereType<String>().toList()
                   : const [],
               expandMachineCategories: extra['expandMachineCategories'] == true,
+              startOnAccessories: extra['accessories'] == true,
             );
           }
           return AddEquipmentScreen(

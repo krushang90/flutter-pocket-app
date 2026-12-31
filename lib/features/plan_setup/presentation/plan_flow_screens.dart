@@ -883,13 +883,18 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
   }
 }
 
-/// Extra for `/app/add-equipment`: `List<String>` or `{ids, expandMachineCategories}`.
+/// Extra for `/app/add-equipment`: `List<String>` or
+/// `{ids, expandMachineCategories, accessories}`.
 Map<String, dynamic> addEquipmentRouteExtra(
   List<String> ids, {
   bool expandMachineCategories = false,
+  bool accessories = false,
 }) {
-  if (!expandMachineCategories) return {'ids': ids};
-  return {'ids': ids, 'expandMachineCategories': true};
+  return {
+    'ids': ids,
+    if (expandMachineCategories) 'expandMachineCategories': true,
+    if (accessories) 'accessories': true,
+  };
 }
 
 class AddEquipmentScreen extends ConsumerStatefulWidget {
@@ -897,10 +902,12 @@ class AddEquipmentScreen extends ConsumerStatefulWidget {
     super.key,
     this.initialIds = const [],
     this.expandMachineCategories = false,
+    this.startOnAccessories = false,
   });
 
   final List<String> initialIds;
   final bool expandMachineCategories;
+  final bool startOnAccessories;
 
   @override
   ConsumerState<AddEquipmentScreen> createState() => _AddEquipmentScreenState();
@@ -910,9 +917,7 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
   late final Set<String> _selected;
   final _query = TextEditingController();
   final _scroll = ScrollController();
-  final _equipmentKey = GlobalKey();
-  final _accessoriesKey = GlobalKey();
-  final _cardioKey = GlobalKey();
+  late var _accessories = widget.startOnAccessories;
 
   @override
   void initState() {
@@ -927,36 +932,34 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
     super.dispose();
   }
 
-  Future<void> _jump(GlobalKey key) async {
-    await WidgetsBinding.instance.endOfFrame;
-    final target = key.currentContext;
-    if (target != null && target.mounted) {
-      await Scrollable.ensureVisible(
-        target,
-        alignment: 0.02,
-        duration: const Duration(milliseconds: 180),
-      );
-    }
+  void _showGroup({required bool accessories}) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _accessories = accessories;
+      _query.clear();
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
-  Widget _tabRow(String selected) {
+  Widget _tabRow({required bool searching}) {
+    // Search looks across both groups, so neither tab is marked then.
     return Row(
       children: [
-        for (final tab in const ['Equipment', 'Accessories', 'Cardio'])
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: PocketPill(
-                label: tab,
-                selected: tab == selected,
-                onTap: () => _jump(switch (tab) {
-                  'Accessories' => _accessoriesKey,
-                  'Cardio' => _cardioKey,
-                  _ => _equipmentKey,
-                }),
-              ),
-            ),
+        Expanded(
+          child: PocketPill(
+            label: 'Equipment',
+            selected: !searching && !_accessories,
+            onTap: () => _showGroup(accessories: false),
           ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: PocketPill(
+            label: 'Accessories',
+            selected: !searching && _accessories,
+            onTap: () => _showGroup(accessories: true),
+          ),
+        ),
       ],
     );
   }
@@ -1044,7 +1047,6 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
       'glutes',
       'legs',
       'accessories',
-      'cardio',
     ];
     const summarized = {
       'cables',
@@ -1077,7 +1079,8 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
     ].where((cat) => cat.items.isNotEmpty).toList();
     final visible = [
       for (final cat in categories)
-        CatalogCategory(
+        if (q.isNotEmpty || (cat.id == 'accessories') == _accessories)
+          CatalogCategory(
           id: cat.id,
           label: cat.label,
           items: [
@@ -1098,13 +1101,13 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
               title: 'Add more equipment',
               onBack: () => pocketBack(context, fallback: '/app/equipment'),
             ),
-            Expanded(
-              child: ListView(
-                controller: _scroll,
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Search 77 items',
+                    'Search equipment and accessories',
                     style: TextStyle(color: AppColors.muted, fontSize: 13),
                   ),
                   const SizedBox(height: 6),
@@ -1113,25 +1116,24 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
                     onChanged: (_) => setState(() {}),
                   ),
                   const SizedBox(height: 10),
-                  if (visible.isEmpty ||
-                      visible.first.id != 'accessories' &&
-                          visible.first.id != 'cardio') ...[
-                    KeyedSubtree(
-                      key: _equipmentKey,
-                      child: _tabRow('Equipment'),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  for (final cat in visible) ...[
-                    if (cat.id == 'accessories')
-                      KeyedSubtree(
-                        key: _accessoriesKey,
-                        child: _tabRow('Accessories'),
+                  _tabRow(searching: q.isNotEmpty),
+                ],
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                controller: _scroll,
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+                children: [
+                  if (visible.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 24),
+                      child: Text(
+                        'No items found.',
+                        style: TextStyle(color: AppColors.muted),
                       ),
-                    if (cat.id == 'cardio')
-                      KeyedSubtree(key: _cardioKey, child: _tabRow('Cardio')),
-                    if (cat.id == 'accessories' || cat.id == 'cardio')
-                      const SizedBox(height: 12),
+                    ),
+                  for (final cat in visible) ...[
                     Row(
                       children: [
                         Expanded(
@@ -1169,10 +1171,8 @@ class _AddEquipmentScreenState extends ConsumerState<AddEquipmentScreen> {
                       ),
                   ],
                   const SizedBox(height: 12),
-                  KeyedSubtree(key: _cardioKey, child: _tabRow('Cardio')),
-                  const SizedBox(height: 12),
                   const Text(
-                    'Ticked items (here: Squat Rack) show on your Home list. Cardio machines are in the Cardio list.',
+                    'Ticked items show on your Home list. You choose cardio machines on the next step.',
                     style: TextStyle(
                       color: AppColors.muted,
                       fontSize: 12,

@@ -80,42 +80,42 @@ class SettingsScreen extends ConsumerWidget {
               children: [
                 _Row(
                   title: 'Name',
-                  value: '$name ›',
+                  value: name,
                   subtitle: "Edit any time · can't be empty",
                   onTap: () => context.push('/app/name'),
                 ),
                 _Row(
                   title: 'Mobile',
-                  value: 'Verified ›',
+                  value: 'Verified',
                   subtitle: '${phone.isEmpty ? 'Mobile' : phone} · change with an OTP',
                   onTap: () => context.push('/app/change-mobile'),
                 ),
                 _Row(
                   title: 'Email',
-                  value: email.isEmpty ? 'Optional ›' : 'Verified ›',
+                  value: email.isEmpty ? 'Optional' : 'Verified',
                   subtitle: email.isEmpty ? 'Optional' : 'Optional · $email',
                   onTap: () => context.push('/app/email'),
                 ),
                 _Row(
                   title: 'Date of birth',
-                  value: dob.isEmpty ? '›' : '${formatDobRow(dob)} ›',
+                  value: dob.isEmpty ? '' : formatDobRow(dob),
                   onTap: () => context.push('/app/dob'),
                 ),
                 _Row(
                   title: 'Gender',
-                  value: '${_genderLabel(gender)} ›',
+                  value: _genderLabel(gender),
                   subtitle: 'Male · Female · Other · Prefer not to say',
                   onTap: () => context.push('/app/gender'),
                 ),
                 _Row(
                   title: 'Address',
-                  value: city.isEmpty ? 'Required ›' : '$city ›',
-                  subtitle: 'Required',
+                  value: city.isEmpty ? 'Required' : '',
+                  subtitle: city.isEmpty ? 'Required' : city,
                   onTap: () => context.push('/app/address'),
                 ),
                 _Row(
                   title: 'My Body',
-                  value: '${_plainNum(weight, '—')} kg · ${_plainNum(height, '—')} cm ›',
+                  value: '${_plainNum(weight, '—')} kg · ${_plainNum(height, '—')} cm',
                   subtitle: 'Weight, height, BMI, units',
                   onTap: () => context.push('/app/my-body'),
                 ),
@@ -127,17 +127,17 @@ class SettingsScreen extends ConsumerWidget {
               children: [
                 _Row(
                   title: 'Favourites ♥',
-                  value: '${ref.watch(pocketUiProvider).favourites.length} ›',
+                  value: '${ref.watch(pocketUiProvider).favourites.length}',
                   onTap: () => context.push('/app/favourites'),
                 ),
                 _Row(
                   title: "Don't show again",
-                  value: '${prefs.dontShowAgainIds.length} ›',
+                  value: '${prefs.dontShowAgainIds.length}',
                   onTap: () => context.push('/app/dont-show'),
                 ),
                 _Row(
                   title: 'Show safety warning during workouts',
-                  value: prefs.safetyWarningEnabled || prefs.medicalProblems.isNotEmpty ? 'On ›' : 'Off ›',
+                  value: prefs.safetyWarningEnabled || prefs.medicalProblems.isNotEmpty ? 'On' : 'Off',
                   subtitle: prefs.medicalProblems.isNotEmpty
                       ? 'Locked on while a medical problem is ticked'
                       : null,
@@ -145,7 +145,7 @@ class SettingsScreen extends ConsumerWidget {
                 ),
                 _Row(
                   title: 'Workout reminders',
-                  value: '${formatReminderTime(prefs.reminderHour, prefs.reminderMinute)} ›',
+                  value: formatReminderTime(prefs.reminderHour, prefs.reminderMinute),
                   onTap: () => context.push('/app/reminders'),
                 ),
               ],
@@ -156,22 +156,22 @@ class SettingsScreen extends ConsumerWidget {
               children: [
                 _Row(
                   title: 'Platform consent',
-                  value: 'Agreed ›',
+                  value: 'Agreed',
                   onTap: () => context.push('/app/legal', extra: 'consent'),
                 ),
                 _Row(
                   title: 'Terms and privacy',
-                  value: '›',
+                  value: '',
                   onTap: () => context.push('/app/legal', extra: 'terms'),
                 ),
                 _Row(
                   title: 'Membership',
-                  value: '›',
+                  value: '',
                   onTap: () => context.push('/app/membership'),
                 ),
                 _Row(
                   title: 'Rate the app',
-                  value: '›',
+                  value: '',
                   subtitle: "Opens Pocket's page in the App Store / Google Play",
                   onTap: () async {
                 final ui = ref.read(pocketUiProvider);
@@ -187,13 +187,13 @@ class SettingsScreen extends ConsumerWidget {
             ),
                 _Row(
                   title: 'Help',
-                  value: '›',
+                  value: '',
                   subtitle: 'Answers to common questions · My Voice (also the ? on Home)',
                   onTap: () => context.push('/app/help'),
                 ),
                 _Row(
                   title: 'Log out',
-                  value: '›',
+                  value: '',
                   onTap: () async {
                     final ok = await showCanvasSheet<bool>(
                       context: context,
@@ -390,25 +390,48 @@ class _Row extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(
-        title,
-        style: TextStyle(
-          color: danger ? AppColors.danger : AppColors.navy,
-          fontWeight: FontWeight.w700,
+    const valueStyle = TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600);
+    return LayoutBuilder(
+      builder: (context, constraints) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(
+          title,
+          style: TextStyle(
+            color: danger ? AppColors.danger : AppColors.navy,
+            fontWeight: FontWeight.w700,
+          ),
         ),
+        subtitle: subtitle == null
+            ? null
+            : Text(
+                subtitle!,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+        // ListTile lets trailing take the whole row, which squeezes the title.
+        trailing: danger
+            ? null
+            : ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.45),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (value.isNotEmpty)
+                      Flexible(
+                        child: Text(
+                          value,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: valueStyle,
+                        ),
+                      ),
+                    Text(value.isEmpty ? '›' : ' ›', style: valueStyle),
+                  ],
+                ),
+              ),
+        onTap: onTap,
       ),
-      subtitle: subtitle == null
-          ? null
-          : Text(subtitle!, style: const TextStyle(color: AppColors.muted, fontSize: 12)),
-      trailing: value.isEmpty
-          ? null
-          : Text(
-              value,
-              style: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w600),
-            ),
-      onTap: onTap,
     );
   }
 }

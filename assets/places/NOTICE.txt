@@ -1,0 +1,13 @@
+State and city lists in this folder are derived from the
+Countries States Cities Database, release v3.0
+https://github.com/dr5hn/countries-states-cities-database
+
+The database is made available under the Open Database License (ODbL) v1.0:
+https://opendatacommons.org/licenses/odbl/1-0/
+Rights in individual contents are licensed under the Database Contents License:
+https://opendatacommons.org/licenses/dbcl/1-0/
+
+Changes made: kept 15 countries, kept only state and city names, removed
+duplicate names and commas, removed regions without cities for GB, LK and US,
+sorted by name. These derived files are offered
+under the same ODbL v1.0 licence. They are built by tool/build_places.dart.
