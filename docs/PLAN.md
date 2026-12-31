@@ -27,7 +27,7 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | W02 | `/app/workout-medical` | `GET /members/me/injuries\|medical` | member ticks | **I'm ready** / **Update my health info** |
 | W03 | `/app/workout-log` | session log | `video_url` + `image_url` + how-to fields | Header shows live Exercise X of Y and kcal so far. Navy hero has demo, Tap for photo, favourite, live title, muscle, sets × reps, Rest 60s, last-time hint, How to. Log Sets rows are done teal, current orange, later grey. Back returns to the list. 60 s set-rest popup. Skip set rest stays on this exercise. Skip exercise opens the next pending exercise, or summary if none remain. Weighted sets prefill 5 kg or `default_weight_kg`. Editing reps/weight copies to remaining unfinished sets. |
 | W03b | `/app/workout-hold` | hold seconds | figure/video | Back returns to the list. 60 s set-rest popup. Skip set rest stays on this exercise. How to › |
-| W03c | `/app/workout-rest` | `rest_after_sec` | — | Rest header Back returns to the Workout list and keeps the session open. Navy card shows live remaining / total, `-15s`, Pause / Resume, `+15s`. 90 s between exercises; Skip rest; skip the screen when `rest_after_sec` is 0; then open the next pending exercise, or summary if none remain |
+| W03c | `/app/workout-rest` | `rest_after_sec` | — | Rest header Back returns to the Workout list and keeps the session open. Navy card shows live remaining / total, `-15s`, Pause / Resume, `+15s`. 120 s between exercises; Skip rest; skip the screen when `rest_after_sec` is 0; then open the next pending exercise, or summary if none remain |
 | W04 | `/app/workout-swap` | `GET .../swap-options`, `POST .../swap` | candidate thumbs from Nest `image_url` | Rule 14; algorithm pick first; refuse if not on list. Client sends the session-exercise UUID. |
 | W05 | `/app/workout-skip` | skip + redo | — | Rule 15 confirm, then half-skip + helper; Redo while session open |
 | W06 | `/app/workout-paused` | pause | — | Rule 16. Resume returns to the list with the same exercise and unfinished sets. |
@@ -113,6 +113,9 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-31) — Exercise rest 120 s
+- [x] Exercise rest default and maximum go from 90 s to 120 s to match the API. A saved 90 is read as 120; shorter saved values stay. Set rest stays 60 s. Flutter only.
 
 ## This run (2026-12-31) — Settings address row
 - [x] A long address or name must not squeeze the row title in Settings. Address goes below its title; the right side gets a width limit. Flutter only.

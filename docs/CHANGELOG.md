@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## 2026-12-31 - Exercise rest back to 120 s
+- **What:** Exercise rest default and maximum are 120 s, so `rest_after_sec: 120` is no longer cut to 90. A saved `exercise_rest_seconds` of 90 is read as 120; shorter saved values stay. `0` still skips the Rest screen. Set rest stays 60 s.
+- **Why:** The API returns 120 s between main exercises again and the app capped it at 90.
+- **Risk:** Low. Constants and one preference read. If the API still sends 90, the app shows 90.
+
 ## 2026-12-31 - Settings: long address no longer breaks the row
 - **What:** The address shows below its title, up to two lines. In every Settings row the right side takes at most 45% of the width, on one line with "...", and the arrow is always visible.
 - **Why:** On narrow phones a long address or name squeezed the row title to one letter per line.

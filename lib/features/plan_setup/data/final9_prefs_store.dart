@@ -133,7 +133,7 @@ class Final9Prefs {
       setRestSeconds: clampSetRestSeconds(
         _asInt(r['rest_seconds'] ?? r['set_rest_seconds'], setRestSecondsDefault),
       ),
-      exerciseRestSeconds: clampExerciseRestSeconds(
+      exerciseRestSeconds: savedExerciseRestSeconds(
         _asInt(r['exercise_rest_seconds'], exerciseRestSecondsDefault),
       ),
     );

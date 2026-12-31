@@ -2,8 +2,8 @@ const setRestSecondsMin = 30;
 const setRestSecondsMax = 60;
 const setRestSecondsDefault = 60;
 const exerciseRestSecondsMin = 30;
-const exerciseRestSecondsMax = 90;
-const exerciseRestSecondsDefault = 90;
+const exerciseRestSecondsMax = 120;
+const exerciseRestSecondsDefault = 120;
 const restSecondsStep = 15;
 
 int clampSetRestSeconds(num sec) {
@@ -15,6 +15,10 @@ int clampExerciseRestSeconds(num sec) {
   final v = sec.round();
   return v.clamp(exerciseRestSecondsMin, exerciseRestSecondsMax);
 }
+
+/// 90 was the old default, so a saved 90 means the member never chose a value.
+int savedExerciseRestSeconds(int saved) =>
+    saved == 90 ? exerciseRestSecondsDefault : clampExerciseRestSeconds(saved);
 
 int? parseSecondsLabel(String? label) {
   final s = (label ?? '').trim().toLowerCase();
