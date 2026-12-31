@@ -10,6 +10,7 @@ import '../../home/data/pocket_member_repository.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../data/session_store.dart';
 import '../domain/active_session.dart';
+import '../domain/exercise_kind.dart';
 import '../domain/exercise_timer.dart';
 
 class WorkoutSessionUi {
@@ -18,16 +19,12 @@ class WorkoutSessionUi {
     this.rest,
     this.setRestSec = setRestSecondsDefault,
     this.exerciseRestSec = exerciseRestSecondsDefault,
-    this.lastSwapFromId,
-    this.lastSwapToId,
   });
 
   final ActiveSession? session;
   final RestUi? rest;
   final int setRestSec;
   final int exerciseRestSec;
-  final String? lastSwapFromId;
-  final String? lastSwapToId;
 
   bool get isResting => rest != null && rest!.remainingSec() > 0;
 
@@ -38,20 +35,82 @@ class WorkoutSessionUi {
     bool clearRest = false,
     int? setRestSec,
     int? exerciseRestSec,
-    String? lastSwapFromId,
-    String? lastSwapToId,
-    bool clearSwap = false,
   }) {
     return WorkoutSessionUi(
       session: clearSession ? null : (session ?? this.session),
       rest: clearRest ? null : (rest ?? this.rest),
       setRestSec: setRestSec ?? this.setRestSec,
       exerciseRestSec: exerciseRestSec ?? this.exerciseRestSec,
-      lastSwapFromId:
-          clearSwap ? null : (lastSwapFromId ?? this.lastSwapFromId),
-      lastSwapToId: clearSwap ? null : (lastSwapToId ?? this.lastSwapToId),
     );
   }
+}
+
+const swapSkipClosedMessage = 'Swap and Skip close once a set is done';
+const sessionRowMissingMessage =
+    'Could not find this exercise in today\'s session. Try again.';
+const swapEmptyMessage =
+    'No allowed replacement is available for this exercise at your level.';
+const swapReloadFailedMessage =
+    'The exercise was swapped, but today\'s workout did not reload. Check your connection and try again.';
+
+/// Nest `GET swap-options`. An empty list carries the Nest message.
+class SwapOptionsResult {
+  const SwapOptionsResult({
+    required this.items,
+    required this.message,
+    this.algorithmPickId,
+    this.relaxedPlanFilter = false,
+  });
+
+  factory SwapOptionsResult.fromPayload(Map<String, dynamic> payload) {
+    final nested = payload['data'];
+    final body = payload['items'] == null && nested is Map
+        ? Map<String, dynamic>.from(nested)
+        : payload;
+    final items = body['items'];
+    final message = '${body['message'] ?? ''}'.trim();
+    final pick = '${body['algorithm_pick_id'] ?? ''}'.trim();
+    return SwapOptionsResult(
+      items: [
+        if (items is List)
+          for (final row in items)
+            if (row is Map) Map<String, dynamic>.from(row),
+      ],
+      message: message.isEmpty ? swapEmptyMessage : message,
+      algorithmPickId: pick.isEmpty ? null : pick,
+      relaxedPlanFilter: body['relaxed_plan_filter'] == true,
+    );
+  }
+
+  final List<Map<String, dynamic>> items;
+  final String message;
+  final String? algorithmPickId;
+  final bool relaxedPlanFilter;
+}
+
+/// [swapped] is true once Nest accepted the swap, even if a later call failed.
+class SwapResult {
+  const SwapResult({required this.swapped, this.error});
+
+  final bool swapped;
+  final String? error;
+
+  bool get ok => swapped && error == null;
+}
+
+/// A swap Nest accepted that the app has not loaded yet.
+class _PendingSwap {
+  _PendingSwap({
+    required this.sessionId,
+    required this.rowId,
+    required this.response,
+    required this.redo,
+  });
+
+  final String sessionId;
+  final String rowId;
+  final Map<String, dynamic> response;
+  bool redo;
 }
 
 final workoutSessionProvider =
@@ -64,6 +123,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   ActiveSession? _pendingPersist;
   Future<ActiveSession>? _startInFlight;
   var lastSkipOfferSwap = false;
+  _PendingSwap? _pendingSwap;
 
   @override
   WorkoutSessionUi build() {
@@ -103,6 +163,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
             await ref.read(pocketMemberRepositoryProvider).fetchTodaySession();
         final nest = _sessionFromNestPayload(raw);
         if (nest != null) {
+          _pendingSwap = null;
           _restoreCurrentIndex(nest, local);
           await _persist(nest);
           state = state.copyWith(session: nest);
@@ -128,12 +189,13 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   void _restoreCurrentIndex(ActiveSession nest, ActiveSession? local) {
     if (local != null &&
         local.remoteSessionId != null &&
-        local.remoteSessionId == nest.remoteSessionId &&
-        local.currentIndex >= 0 &&
-        local.currentIndex < nest.exerciseIds.length) {
-      final id = nest.exerciseIds[local.currentIndex];
-      if (nest.outcomes[id] == ExerciseOutcome.pending) {
-        nest.currentIndex = local.currentIndex;
+        local.remoteSessionId == nest.remoteSessionId) {
+      var index = nest.exerciseIds.indexOf(local.currentId ?? '');
+      if (index < 0) index = local.currentIndex;
+      if (index >= 0 &&
+          index < nest.exerciseIds.length &&
+          nest.outcomes[nest.exerciseIds[index]] == ExerciseOutcome.pending) {
+        nest.currentIndex = index;
         return;
       }
     }
@@ -205,13 +267,13 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
         );
       }
       await _persist(nest);
-      state = state.copyWith(session: nest, clearRest: true, clearSwap: true);
+      state = state.copyWith(session: nest, clearRest: true);
       return nest;
     }
 
     final session = _buildLocalSession(visible, startIndex: startIndex);
     await _persist(session);
-    state = state.copyWith(session: session, clearRest: true, clearSwap: true);
+    state = state.copyWith(session: session, clearRest: true);
     return session;
   }
 
@@ -232,7 +294,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       final nest = _sessionFromNestPayload(raw);
       if (nest == null) return null;
       await _persist(nest);
-      state = state.copyWith(session: nest, clearRest: true, clearSwap: true);
+      state = state.copyWith(session: nest, clearRest: true);
       return nest;
     } on ApiFailure {
       rethrow;
@@ -340,6 +402,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     Map<String, dynamic> raw, {
     int startIndex = 0,
     List<Map<String, dynamic>> localExercises = const [],
+    _PendingSwap? swap,
   }) {
     final sessionRaw = raw['session'];
     if (sessionRaw is! Map) return null;
@@ -366,6 +429,9 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
           map['block'] = map['plan_block'];
           map['category'] = map['plan_block'];
         }
+        if (swap != null && '${map['id']}' == swap.rowId) {
+          _applySwapForm(map, swap.response);
+        }
         _mergeLocalExerciseMedia(map, localExercises);
         list.add(map);
       }
@@ -379,6 +445,33 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       startIndex: startIndex,
       remoteSessionId: remoteId,
     );
+  }
+
+  /// Puts the sets, reps, hold and rest from `POST swap` on the reloaded row.
+  /// Nest fills an empty field from the old exercise, so only the fields of
+  /// the new form are taken.
+  static void _applySwapForm(
+    Map<String, dynamic> row,
+    Map<String, dynamic> response,
+  ) {
+    void put(String from, List<String> keys) {
+      final value = response[from];
+      if (value == null) return;
+      for (final key in keys) {
+        row[key] = value;
+      }
+    }
+
+    put('rest_set_sec', const ['rest_set_sec']);
+    put('rest_after_sec', const ['rest_after_sec']);
+    if (workoutIsCardio(row)) return;
+    put('sets', const ['sets', 'plan_sets']);
+    if (workoutIsHold(row)) {
+      put('hold_seconds', const ['hold_seconds', 'plan_hold_seconds']);
+      return;
+    }
+    put('reps_min', const ['reps_min', 'plan_reps_min']);
+    put('reps_max', const ['reps', 'reps_max', 'plan_reps_max']);
   }
 
   void _mergeLocalExerciseMedia(
@@ -638,31 +731,8 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     return null;
   }
 
-  static bool _isCardioOrPro(Map<String, dynamic>? ex) {
-    if (ex == null) return false;
-    final cat = '${ex['category'] ?? ex['block'] ?? ex['plan_block'] ?? ''}'
-        .toLowerCase();
-    final title = '${ex['name'] ?? ex['title'] ?? ''}'.toLowerCase();
-    return cat.contains('cardio') ||
-        cat.contains('mobility') ||
-        cat.contains('pro') ||
-        title.contains('treadmill') ||
-        title.contains('stretch');
-  }
-
-  static bool _isFloorBlock(Map<String, dynamic>? ex) {
-    if (ex == null) return false;
-    final cat = '${ex['category'] ?? ex['block'] ?? ex['plan_block'] ?? ''}'
-        .toLowerCase();
-    if (cat.contains('floor')) return true;
-    final title = '${ex['name'] ?? ex['title'] ?? ''}'.toLowerCase();
-    return title.contains('skater') ||
-        title.contains('mountain climber') ||
-        title.contains('jumping jack');
-  }
-
   static bool _isLockedSetBlock(Map<String, dynamic>? ex) =>
-      _isCardioOrPro(ex) || _isFloorBlock(ex);
+      workoutIsCardio(ex) || workoutIsPro(ex) || workoutIsFloor(ex);
 
   static bool _isAdjustableSets(Map<String, dynamic>? ex) =>
       !_isLockedSetBlock(ex);
@@ -714,9 +784,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     Map<String, dynamic> skipRes = const {};
     if (remote != null && remote.isNotEmpty) {
       if (sexId == null) {
-        throw ApiFailure(
-          'Could not find this exercise in today\'s session. Try again.',
-        );
+        throw ApiFailure(sessionRowMissingMessage);
       }
       skipRes = await ref.read(pocketMemberRepositoryProvider).skipNestExercise(
             remote,
@@ -726,11 +794,8 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     }
     lastSkipOfferSwap = skipRes['offer_swap'] == true;
     final live = state.session ?? session;
-    final skipId = live.currentId ?? id;
+    final skipId = live.outcomes.containsKey(id) ? id : (sexId ?? id);
     live.outcomes[skipId] = ExerciseOutcome.skipped;
-    if (live.outcomes.containsKey(id)) {
-      live.outcomes[id] = ExerciseOutcome.skipped;
-    }
     await _persist(live);
     state = state.copyWith(session: live, clearRest: true);
     focusNextPending();
@@ -775,136 +840,136 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     return null;
   }
 
-  /// Rule 15: swap a just-skipped exercise with "I don't like it".
-  Future<List<Map<String, dynamic>>> swapOptionsFor(String exerciseId) async {
+  /// Swap and Skip close once a set or hold is logged, or the row is done.
+  bool swapSkipClosed(String? rowId) {
     final session = state.session;
-    if (session == null) return const [];
-    final remote = session.remoteSessionId;
-    final sexId = await ensureSessionExerciseId(exerciseId);
-    if (remote == null || sexId == null) return const [];
-    final payload = await ref
-        .read(pocketMemberRepositoryProvider)
-        .fetchSwapOptions(remote, sexId);
-    final nested = payload['data'];
-    final items = payload['items'] ??
-        (nested is Map ? nested['items'] : null);
-    if (items is! List) return const [];
-    return [
-      for (final row in items)
-        if (row is Map) Map<String, dynamic>.from(row),
-    ];
+    if (session == null || rowId == null) return false;
+    if (session.outcomes[rowId] == ExerciseOutcome.completed) return true;
+    return (session.byExerciseId[rowId]?.doneCount ?? 0) > 0;
   }
 
-  Future<String?> swapSkipped(
-    String exerciseId, {
-    String reason = 'dont_like',
-    String? replacementId,
-  }) async {
+  /// Nest list for this row. Throws [ApiFailure] with the message to show.
+  Future<SwapOptionsResult> swapOptionsFor(String rowId) async {
+    final remote = state.session?.remoteSessionId;
+    final sexId = await ensureSessionExerciseId(rowId);
+    if (remote == null || remote.isEmpty || sexId == null) {
+      throw ApiFailure(sessionRowMissingMessage);
+    }
+    return SwapOptionsResult.fromPayload(
+      await ref
+          .read(pocketMemberRepositoryProvider)
+          .fetchSwapOptions(remote, sexId),
+    );
+  }
+
+  /// Nest accepted a swap for this row, but today's session did not reload.
+  bool hasUnloadedSwap(String? rowId) {
+    final pending = _pendingSwap;
     final session = state.session;
-    if (session == null) return 'No active session';
-    final remote = session.remoteSessionId;
-    final sexId = await ensureSessionExerciseId(exerciseId);
-    if (remote == null || sexId == null) return 'Swap needs a live session';
+    if (pending == null || session == null || rowId == null) return false;
+    return pending.sessionId == session.remoteSessionId &&
+        (pending.rowId == rowId ||
+            pending.rowId == session.sessionExerciseIdFor(rowId));
+  }
+
+  /// Swaps one row in Nest, then loads today's session and stays on that row.
+  /// With [redo] the skipped row opens again today (Rule 15).
+  Future<SwapResult> swapExercise(
+    String rowId, {
+    required String reason,
+    required String replacementId,
+    bool redo = false,
+  }) async {
+    if (!redo && swapSkipClosed(rowId)) {
+      return const SwapResult(swapped: false, error: swapSkipClosedMessage);
+    }
+    final remote = state.session?.remoteSessionId;
     try {
-      await ref.read(pocketMemberRepositoryProvider).swapNestExercise(
-            remote,
-            sexId,
-            reason: reason,
-            exerciseId: replacementId,
-          );
-      return null;
+      final sexId = await ensureSessionExerciseId(rowId);
+      if (remote == null || remote.isEmpty || sexId == null) {
+        return const SwapResult(
+          swapped: false,
+          error: sessionRowMissingMessage,
+        );
+      }
+      final response =
+          await ref.read(pocketMemberRepositoryProvider).swapNestExercise(
+                remote,
+                sexId,
+                reason: reason,
+                exerciseId: replacementId,
+              );
+      _pendingSwap = _PendingSwap(
+        sessionId: remote,
+        rowId: sexId,
+        response: response,
+        redo: redo,
+      );
     } on ApiFailure catch (e) {
-      return e.message;
+      return SwapResult(swapped: false, error: e.message);
     }
+    return loadSwappedExercise();
   }
 
-  /// Returns null on success, or Nest/local error message (swap-cap / floor-lock).
-  Future<String?> swapCurrent(
-    String candidateId, {
-    String reason = 'dont_like',
-    String? replacementId,
-  }) async {
-    final session = state.session;
-    if (session == null || state.isResting) return 'No active session';
-    final currentId = session.currentId;
-    if (currentId == null) return 'No current exercise';
-    final exState = session.byExerciseId[currentId];
-    if (exState == null || exState.doneCount > 0) {
-      return 'Cannot swap after sets are logged';
+  /// Finishes a swap Nest already accepted. Never posts the swap again.
+  Future<SwapResult> loadSwappedExercise() async {
+    final pending = _pendingSwap;
+    if (pending == null) {
+      return const SwapResult(swapped: false, error: sessionRowMissingMessage);
     }
-    if (session.outcomes[currentId] != ExerciseOutcome.pending) {
-      return 'Can only swap a pending exercise';
-    }
-    final currentEx = session.exercisesById[currentId];
-    final block =
-        '${currentEx?['block'] ?? currentEx?['category'] ?? ''}'.toLowerCase();
-    if (block == 'floor') {
-      return 'Floor Work cannot be swapped.';
-    }
-    final remote = session.remoteSessionId;
-    final sexId = await ensureSessionExerciseId(currentId);
-    final live = state.session ?? session;
-    final liveId = live.currentId ?? currentId;
-    if (remote != null && remote.isNotEmpty && sexId == null) {
-      return 'Could not find this exercise in today\'s session. Try again.';
-    }
-    if (remote != null && sexId != null) {
+    final repo = ref.read(pocketMemberRepositoryProvider);
+    String? redoError;
+    if (pending.redo) {
       try {
-        await ref.read(pocketMemberRepositoryProvider).swapNestExercise(
-              remote,
-              sexId,
-              reason: reason,
-              exerciseId: replacementId ??
-                  (candidateId != liveId ? candidateId : null),
-            );
-        final today = await ref
-            .read(pocketMemberRepositoryProvider)
-            .fetchTodaySession();
-        final nest = _sessionFromNestPayload(
-          today,
-          startIndex: live.currentIndex,
-        );
-        if (nest != null) {
-          nest.currentIndex = live.currentIndex.clamp(
-            0,
-            nest.exerciseIds.isEmpty ? 0 : nest.exerciseIds.length - 1,
-          );
-          await _persist(nest);
-          state = state.copyWith(session: nest, clearRest: true);
-        }
-        return null;
+        await repo.redoNestExercise(pending.sessionId, pending.rowId);
       } on ApiFailure catch (e) {
-        return e.message;
+        // The row stays skipped; Redo is still on the pause screen.
+        redoError = e.message;
+      }
+      pending.redo = false;
+    }
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        final nest = _sessionFromNestPayload(
+          await repo.fetchTodaySession(),
+          swap: pending,
+        );
+        final index = nest?.exerciseIds.indexOf(pending.rowId) ?? -1;
+        if (nest == null || index < 0) continue;
+        _keepOtherRows(nest, pending.rowId);
+        nest.currentIndex = index;
+        _pendingSwap = null;
+        await _persist(nest);
+        state = state.copyWith(session: nest, clearRest: true);
+        return SwapResult(swapped: true, error: redoError);
+      } on ApiFailure {
+        continue;
       }
     }
-    if (!session.exerciseIds.contains(candidateId)) {
-      return 'Swap candidate not in today\'s plan';
-    }
-    if (candidateId == currentId) return 'Pick a different exercise';
+    return SwapResult(
+      swapped: true,
+      error: redoError ?? swapReloadFailedMessage,
+    );
+  }
 
-    final idx = session.currentIndex;
-    final fromId = currentId;
-    session.exerciseIds[idx] = candidateId;
-    session.byExerciseId.putIfAbsent(
-      candidateId,
-      () {
-        final ex = session.exercisesById[candidateId]!;
-        final setCount = _positiveInt(ex['sets'], fallback: 3);
-        final reps = '${ex['reps'] ?? ex['repetitions'] ?? ''}';
-        return ExerciseSessionState(
-          sets: List.generate(setCount, (_) => SetLog(reps: reps)),
-          targetReps: reps,
-        );
-      },
-    );
-    await _persist(session);
-    state = state.copyWith(
-      session: session,
-      lastSwapFromId: fromId,
-      lastSwapToId: candidateId,
-      clearRest: true,
-    );
-    return null;
+  /// Keeps typed sets and a finish or skip Nest has not saved yet.
+  void _keepOtherRows(ActiveSession nest, String swappedId) {
+    final local = state.session;
+    if (local == null || local.remoteSessionId != nest.remoteSessionId) return;
+    for (final id in nest.exerciseIds) {
+      if (id == swappedId) continue;
+      final kept = local.byExerciseId[id];
+      if (kept == null ||
+          workoutCatalogId(local.exercisesById[id]) !=
+              workoutCatalogId(nest.exercisesById[id])) {
+        continue;
+      }
+      nest.byExerciseId[id] = kept;
+      final outcome = local.outcomes[id];
+      if (outcome != null && nest.outcomes[id] == ExerciseOutcome.pending) {
+        nest.outcomes[id] = outcome;
+      }
+    }
   }
 
   Future<void> persistPaused() async {
@@ -917,21 +982,6 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     final remote = state.session?.remoteSessionId;
     if (remote == null || remote.isEmpty) return;
     await ref.read(pocketMemberRepositoryProvider).pauseNestSession(remote);
-  }
-
-  Future<void> undoSwap() async {
-    final from = state.lastSwapFromId;
-    final to = state.lastSwapToId;
-    final session = state.session;
-    if (from == null || to == null || session == null) return;
-    final idx = session.exerciseIds.indexOf(to);
-    if (idx < 0) return;
-    final exState = session.byExerciseId[to];
-    if (exState != null && exState.doneCount > 0) return;
-    session.exerciseIds[idx] = from;
-    session.currentIndex = idx;
-    await _persist(session);
-    state = state.copyWith(session: session, clearSwap: true, clearRest: true);
   }
 
   /// Completes Nest session when live. Returns Nest summary flags (or `{ok, synced}`).
@@ -1067,31 +1117,6 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     );
   }
 
-  List<Map<String, dynamic>> swapCandidates() {
-    final session = state.session;
-    final currentId = session?.currentId;
-    if (session == null || currentId == null) return const [];
-    final current = session.exercisesById[currentId];
-    final lane = _lane(current);
-    final out = <Map<String, dynamic>>[];
-    for (final id in session.exerciseIds) {
-      if (id == currentId) continue;
-      final ex = session.exercisesById[id];
-      if (ex == null) continue;
-      if (lane != null && _lane(ex) != null && _lane(ex) != lane) continue;
-      out.add({...ex, '_sessionId': id});
-    }
-    // If filter emptied list, fall back to any other in today's plan.
-    if (out.isEmpty) {
-      for (final id in session.exerciseIds) {
-        if (id == currentId) continue;
-        final ex = session.exercisesById[id];
-        if (ex != null) out.add({...ex, '_sessionId': id});
-      }
-    }
-    return out;
-  }
-
   void _startRest(RestKind kind, int totalSec) {
     state = state.copyWith(
       rest: RestUi(
@@ -1131,8 +1156,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       _restoreCurrentIndex(nest, session);
       await _persist(nest);
       state = state.copyWith(session: nest);
-      final mapped = nest.sessionExerciseIdFor(exerciseId) ??
-          nest.sessionExerciseIdFor(nest.currentId ?? '');
+      final mapped = nest.sessionExerciseIdFor(exerciseId);
       if (mapped != null) return mapped;
       final current = session.exercisesById[exerciseId];
       final catalog = '${current?['exercise_id'] ?? current?['id'] ?? ''}'.trim();
@@ -1187,13 +1211,6 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     return parsed == null || parsed < 1 ? fallback : parsed;
   }
 
-  static String? _lane(Map<String, dynamic>? ex) {
-    if (ex == null) return null;
-    final raw =
-        ex['category'] ?? ex['body_part'] ?? ex['muscle'] ?? ex['group'];
-    final s = '${raw ?? ''}'.trim().toLowerCase();
-    return s.isEmpty ? null : s;
-  }
 }
 
 /// Hide Cardio / Pro rows when Plan Setup toggles are off (rows may still exist on Nest plan).

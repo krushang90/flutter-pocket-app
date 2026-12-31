@@ -114,6 +114,12 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
 
+## This run (2026-12-31) — Nest Rule 14 / 15 swap API
+- [x] Log, hold and cardio use one Nest swap flow: reason, `GET swap-options`, list, `POST swap`, reload `GET /sessions/today`, then the screen for the new exercise. The row is found by its session-exercise id. Nest messages show as they are.
+- [x] Swap and Skip close after the first logged set. Pro and Floor have no Swap. The 3-skip offer follows Nest `offer_swap` only; after it the app calls `redo` and opens the new exercise today.
+- [x] Exercise type comes from Nest `plan_block` and `is_hold` before the name. `dontShowAgainIds` stores catalog ids.
+- [ ] After backend `30b948c` is confirmed live on beige: APK `0.1.28+29` and live check. Nest is not changed.
+
 ## This run (2026-12-31) — Equipment categories and accessories back
 - [x] Signup My Equipment lists every catalog category for Home and Gym, usual items first. Accessories are back in signup and Plan Setup, are saved, and count in the totals. Flutter only.
 - [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 208 passed, 4 skipped (image renders). Home and Gym were checked in test renders with sample items, not walked on the emulator. Built `dist/pocket-member-beige-0.1.27.apk` (all ABIs) and `dist/pocket-member-beige-0.1.27-arm64.apk` (64-bit phones only), same signing certificate as 0.1.26. The all-ABI file is installed and launched (`versionCode` 28) on `emulator-5554`. The arm64 file was not run on a phone.

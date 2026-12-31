@@ -213,7 +213,8 @@ class Final9PrefsStore {
         if (items is List) {
           prefs = prefs.copyWith(
             dontShowAgainIds: [
-              for (final e in items) '$e'.trim(),
+              for (final e in items)
+                '${e is Map ? (e['exercise_id'] ?? '') : (e ?? '')}'.trim(),
             ].where((s) => s.isNotEmpty).toList(),
           );
         }

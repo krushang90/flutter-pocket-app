@@ -7,7 +7,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
-import '../../catalog/data/catalog_providers.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
@@ -25,104 +24,7 @@ import 'exercise_thumb.dart';
 import 'favourite_actions.dart';
 import 'workout_nav.dart';
 import 'workout_session_controller.dart';
-
-Future<void> offerDontShowAfterSkip(
-  WidgetRef ref,
-  BuildContext context,
-  String exerciseId,
-) async {
-  if (exerciseId.trim().isEmpty) return;
-  final ui = ref.read(pocketUiProvider);
-  final nextCount = (ui.skipCounts[exerciseId] ?? 0) + 1;
-  await ref.read(pocketUiProvider.notifier).patch(
-        ui.copyWith(skipCounts: {...ui.skipCounts, exerciseId: nextCount}),
-      );
-  final nestOffer =
-      ref.read(workoutSessionProvider.notifier).lastSkipOfferSwap;
-  if ((nextCount < 3 && !nestOffer) || !context.mounted) return;
-  final swap = await showCanvasSheet<bool>(
-    context: context,
-    child: CanvasSheetBody(
-      title: 'Swap this exercise?',
-      children: [
-        const Text(
-          'You skipped this exercise 3 times. Swap it with the reason "I don\'t like it"? The swap is not automatic.',
-          style: TextStyle(color: AppColors.muted, height: 1.35),
-        ),
-        const SizedBox(height: 14),
-        PocketPrimaryButton(
-          label: "Swap · I don't like it",
-          onPressed: () => Navigator.pop(context, true),
-        ),
-        const SizedBox(height: 8),
-        PocketGhostButton(
-          label: 'Keep it',
-          onPressed: () => Navigator.pop(context, false),
-        ),
-      ],
-    ),
-  );
-  if (swap == true && context.mounted) {
-    final picked = await pickWorkoutSwapReplacement(ref, context, exerciseId);
-    if (picked == null || !context.mounted) return;
-    final err = await ref
-        .read(workoutSessionProvider.notifier)
-        .swapSkipped(exerciseId, reason: 'dont_like', replacementId: picked);
-    if (err != null && context.mounted) {
-      showPocketNotice(context, err, error: true);
-      return;
-    }
-    final prefs = ref.read(final9PrefsProvider).prefs;
-    await ref.read(final9PrefsProvider.notifier).patch(
-          prefs.copyWith(
-            dontShowAgainIds: [...prefs.dontShowAgainIds, exerciseId],
-          ),
-        );
-  }
-}
-
-bool _isHold(Map<String, dynamic>? exercise) {
-  if (exercise == null) return false;
-  if (exercise['hold'] == true) return true;
-  final title = ExerciseView.fromMap(exercise).title.toLowerCase();
-  final reps = '${exercise['reps'] ?? exercise['duration'] ?? ''}'.toLowerCase();
-  return title.contains('hold') ||
-      title.contains('plank') ||
-      reps.contains('sec') ||
-      reps.contains(' s');
-}
-
-bool _isCardio(Map<String, dynamic>? exercise) {
-  if (exercise == null) return false;
-  final cat = '${exercise['category'] ?? exercise['block'] ?? ''}'.toLowerCase();
-  final title = ExerciseView.fromMap(exercise).title.toLowerCase();
-  return cat.contains('cardio') ||
-      title.contains('treadmill') ||
-      title.contains('elliptical') ||
-      title.contains('rowing') ||
-      title.contains('stair') ||
-      title.contains('skierg') ||
-      title.contains('bicycle');
-}
-
-bool _isFloor(Map<String, dynamic>? exercise) {
-  if (exercise == null) return false;
-  final cat =
-      '${exercise['category'] ?? exercise['block'] ?? exercise['plan_block'] ?? ''}'
-          .toLowerCase();
-  if (cat.contains('floor')) return true;
-  final title = ExerciseView.fromMap(exercise).title.toLowerCase();
-  return title.contains('skater') ||
-      title.contains('mountain climber') ||
-      title.contains('jumping jack');
-}
-
-bool _isPro(Map<String, dynamic>? exercise) {
-  if (exercise == null) return false;
-  final cat = '${exercise['category'] ?? exercise['block'] ?? ''}'.toLowerCase();
-  final title = ExerciseView.fromMap(exercise).title.toLowerCase();
-  return cat.contains('mobility') || cat.contains('pro') || title.contains('stretch');
-}
+import 'workout_swap_flow.dart';
 
 Future<void> _changeSetCount(
   BuildContext context,
@@ -133,18 +35,6 @@ Future<void> _changeSetCount(
   final message = add ? await notifier.addSet() : await notifier.removeSet();
   if (message == null || !context.mounted) return;
   showPocketNotice(context, message);
-}
-
-bool _isFloorLocked(Map<String, dynamic>? exercise) {
-  if (exercise == null) return false;
-  final cat =
-      '${exercise['category'] ?? exercise['block'] ?? exercise['plan_block'] ?? ''}'
-          .toLowerCase();
-  if (cat.contains('floor')) return true;
-  final title = ExerciseView.fromMap(exercise).title.toLowerCase();
-  return title.contains('skater') ||
-      title.contains('mountain climber') ||
-      title.contains('jumping jack');
 }
 
 Map<String, dynamic>? _currentExercise(WorkoutSessionUi ui) =>
@@ -177,11 +67,11 @@ List<(String, int)> _liveBurnRows(ActiveSession? session) {
     if (session?.outcomes[id] != ExerciseOutcome.completed) continue;
     final exercise = session?.exercisesById[id];
     final kcal = _exerciseKcal(exercise);
-    if (_isCardio(exercise)) {
+    if (workoutIsCardio(exercise)) {
       cardio += kcal;
-    } else if (_isPro(exercise)) {
+    } else if (workoutIsPro(exercise)) {
       pro += kcal;
-    } else if (_isFloor(exercise)) {
+    } else if (workoutIsFloor(exercise)) {
       floor += kcal;
     } else {
       final title = ExerciseView.fromMap(exercise ?? const {}).title.toLowerCase();
@@ -212,7 +102,7 @@ List<(String, double, int)> _liveMuscleRows(ActiveSession? session) {
   for (final id in session?.exerciseIds ?? const <String>[]) {
     if (session?.outcomes[id] != ExerciseOutcome.completed) continue;
     final exercise = session?.exercisesById[id];
-    if (exercise == null || _isCardio(exercise) || _isPro(exercise)) continue;
+    if (exercise == null || workoutIsCardio(exercise) || workoutIsPro(exercise)) continue;
     final muscle = '${exercise['muscle'] ?? exercise['main_muscle_code'] ?? 'Other'}';
     final label = muscle.isEmpty
         ? 'Other'
@@ -294,56 +184,17 @@ List<String> _howToSteps(String howTo) {
   return sentences.isEmpty ? [howTo] : sentences;
 }
 
-List<int> _holdSeconds(
-  String experience,
-  int setCount, {
-  Map<String, dynamic>? exercise,
-}) {
-  final rawSets = exercise?['hold_set_seconds'];
-  if (rawSets is List && rawSets.isNotEmpty) {
-    return [
-      for (var i = 0; i < setCount; i++)
-        _asSeconds(rawSets[i < rawSets.length ? rawSets[i] : rawSets.last]) ??
-            45,
-    ];
-  }
-  final fromPlan = _asSeconds(
-    exercise?['hold_seconds'] ??
-        exercise?['plan_hold_seconds'] ??
-        exercise?['sec_per_rep'] ??
-        exercise?['plan_sec_per_rep'],
-  );
-  if (fromPlan != null && fromPlan > 0) {
-    if (experience.toLowerCase().contains('inter') && setCount >= 3) {
-      return [
-        for (var i = 0; i < setCount; i++) i == setCount - 1 ? 60 : 45,
-      ];
-    }
-    return List<int>.filled(setCount, fromPlan);
-  }
-  switch (experience) {
-    case 'advanced':
-      return List<int>.filled(setCount, 60);
-    case 'intermediate':
-      return [
-        for (var i = 0; i < setCount; i++) i == setCount - 1 && setCount >= 3 ? 60 : 45,
-      ];
-    default:
-      return List<int>.filled(setCount, 45);
-  }
-}
-
 bool _showSafetyWarning(WidgetRef ref) {
   final prefs = ref.read(final9PrefsProvider).prefs;
   return prefs.safetyWarningEnabled || prefs.medicalProblems.isNotEmpty;
 }
 
 String _blockLabel(Map<String, dynamic>? exercise) {
-  if (_isPro(exercise)) return 'Pro Workout';
-  if (_isCardio(exercise)) return 'Cardio';
+  if (workoutIsPro(exercise)) return 'Pro Workout';
+  if (workoutIsCardio(exercise)) return 'Cardio';
   final cat = '${exercise?['category'] ?? exercise?['block'] ?? exercise?['muscle'] ?? ''}'.toLowerCase();
   final title = exercise == null ? '' : ExerciseView.fromMap(exercise).title.toLowerCase();
-  if (_isHold(exercise) ||
+  if (workoutIsHold(exercise) ||
       cat.contains('core') ||
       cat.contains('abs') ||
       title.contains('crunch') ||
@@ -363,187 +214,10 @@ String? _lastTimeLine(Object? last, [Object? hint]) {
   return 'Last time: $lastText. $hintText.';
 }
 
-Future<String?> showWorkoutSwapSheet(BuildContext context, String title) {
-  return showCanvasSheet<String>(
-    context: context,
-    child: CanvasSheetBody(
-      title: 'Why swap $title?',
-      children: [
-        PocketChoiceCard(
-          title: "I don't like it",
-          subtitle: "Replaced in your plan and added to Don't show again",
-          selected: false,
-          onTap: () => Navigator.pop(context, 'dont_like'),
-        ),
-        PocketChoiceCard(
-          title: 'Machine busy / not available today',
-          subtitle: 'Replaced for today only',
-          selected: true,
-          onTap: () => Navigator.pop(context, 'busy'),
-        ),
-        PocketChoiceCard(
-          title: 'Pain',
-          subtitle: 'Never counted; we check your injuries first',
-          selected: false,
-          onTap: () => Navigator.pop(context, 'pain'),
-        ),
-        const Text(
-          "Up to 50% of today's exercises can be swapped (pain swaps don't count). Same muscle, same type, allowed for your level.",
-          style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
-        ),
-        const SizedBox(height: 8),
-        PocketGhostButton(
-          label: 'Cancel',
-          onPressed: () => Navigator.pop(context),
-        ),
-      ],
-    ),
-  );
-}
-
-Future<String?> showWorkoutSwapListSheet(
-  BuildContext context,
-  List<Map<String, dynamic>> items,
-) {
-  if (items.isEmpty) return Future<String?>.value(null);
-  return showCanvasSheet<String>(
-    context: context,
-    child: CanvasSheetBody(
-      title: 'Choose a replacement',
-      children: [
-        const Text(
-          'The first exercise is the plan pick. You can choose any exercise on this list.',
-          style: TextStyle(color: AppColors.muted, height: 1.35),
-        ),
-        const SizedBox(height: 12),
-        for (final item in items) ...[
-          InkWell(
-            onTap: () => Navigator.pop(context, '${item['id'] ?? ''}'),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                children: [
-                  ExerciseThumb(view: ExerciseView.fromMap(item), size: 48),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${item['name'] ?? 'Exercise'}',
-                          style: const TextStyle(
-                            color: AppColors.navy,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if (item['algorithm_pick'] == true)
-                          const Text(
-                            'Plan pick',
-                            style: TextStyle(
-                              color: AppColors.orange,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-        const SizedBox(height: 8),
-        PocketGhostButton(
-          label: 'Cancel',
-          onPressed: () => Navigator.pop(context),
-        ),
-      ],
-    ),
-  );
-}
-
-Future<String?> pickWorkoutSwapReplacement(
-  WidgetRef ref,
-  BuildContext context,
-  String exerciseId,
-) async {
-  try {
-    final items = await ref
-        .read(workoutSessionProvider.notifier)
-        .swapOptionsFor(exerciseId);
-    if (!context.mounted) return null;
-    if (items.isEmpty) {
-      showPocketNotice(
-        context,
-        'The exercise library has no allowed replacement for this swap.',
-        error: true,
-      );
-      return null;
-    }
-    return await showWorkoutSwapListSheet(context, items);
-  } on ApiFailure catch (e) {
-    if (context.mounted) {
-      showPocketNotice(context, e.message, error: true);
-    }
-    return null;
-  }
-}
-
-Future<bool?> showWorkoutSkipConfirmSheet(BuildContext context) {
-  return showCanvasSheet<bool>(
-    context: context,
-    child: CanvasSheetBody(
-      title: 'Are you sure you want to skip this exercise?',
-      children: [
-        PocketPrimaryButton(
-          label: 'Skip',
-          onPressed: () => Navigator.pop(context, true),
-        ),
-        const SizedBox(height: 8),
-        PocketGhostButton(
-          label: 'Do the exercise',
-          onPressed: () => Navigator.pop(context, false),
-        ),
-      ],
-    ),
-  );
-}
-
-Future<bool?> showWorkoutSkipSheet(BuildContext context) {
-  return showCanvasSheet<bool>(
-    context: context,
-    child: CanvasSheetBody(
-      title: 'Skip this exercise?',
-      children: [
-        const Text(
-          "If you skip this exercise, more than half of today's workout is skipped. Today won't count as a workout day; you can repeat this day at your next session.",
-          style: TextStyle(color: AppColors.muted, height: 1.35),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          "Shown only when this skip makes more than half of today's workout skipped; other skips need no pop-up.",
-          style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
-        ),
-        const SizedBox(height: 14),
-        PocketPrimaryButton(
-          label: 'Skip it',
-          onPressed: () => Navigator.pop(context, true),
-        ),
-        const SizedBox(height: 8),
-        PocketGhostButton(
-          label: 'Keep it',
-          onPressed: () => Navigator.pop(context, false),
-        ),
-      ],
-    ),
-  );
-}
-
 int _proCount(ActiveSession? session) {
   var n = 0;
   for (final id in session?.exerciseIds ?? const <String>[]) {
-    if (_isPro(session?.exercisesById[id])) n += 1;
+    if (workoutIsPro(session?.exercisesById[id])) n += 1;
   }
   return n == 0 ? 1 : n;
 }
@@ -796,7 +470,6 @@ class WorkoutLogScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
-  var _openedHold = false;
   var _skipping = false;
   var _swapping = false;
   var _completing = false;
@@ -843,120 +516,34 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
   }
 
   Future<void> _skip() async {
-    if (_skipping) return;
+    if (_skipping || _swapping) return;
     setState(() => _skipping = true);
     try {
-      await _skipInner();
+      await runWorkoutSkip(context, ref);
     } finally {
       if (mounted) setState(() => _skipping = false);
     }
   }
 
-  Future<void> _skipInner() async {
-    final sure = await showWorkoutSkipConfirmSheet(context);
-    if (sure != true || !mounted) return;
-    final ui = ref.read(workoutSessionProvider);
-    final session = ui.session;
-    final total = session == null
-        ? 0
-        : session.exerciseIds.where((id) {
-            final ex = session.exercisesById[id];
-            return !_isCardio(ex) && !_isPro(ex);
-          }).length;
-    final skipped = session == null
-        ? 0
-        : session.outcomes.entries.where((e) {
-            final ex = session.exercisesById[e.key];
-            return e.value == ExerciseOutcome.skipped && !_isCardio(ex) && !_isPro(ex);
-          }).length;
-    var confirmHalf = false;
-    final wouldPass = total > 0 && (skipped + 1) > total / 2;
-    if (wouldPass) {
-      final skip = await showWorkoutSkipSheet(context);
-      if (skip != true) return;
-      confirmHalf = true;
-    }
-    try {
-      final skippedId =
-          ref.read(workoutSessionProvider).session?.currentId ?? '';
-      final finished = await ref
-          .read(workoutSessionProvider.notifier)
-          .skipCurrent(confirmHalf: confirmHalf);
-      if (!mounted) return;
-      await offerDontShowAfterSkip(ref, context, skippedId);
-      if (!mounted) return;
-      if (finished) {
-        context.pushReplacement('/app/workout-summary');
-      } else {
-        await openNextPendingOrSummary(context, ref);
-      }
-    } on ApiFailure catch (e) {
-      if (!mounted) return;
-      if (e.code == 'HALF_SKIP_WARNING' ||
-          e.message.toLowerCase().contains('half')) {
-        final skip = await showWorkoutSkipSheet(context);
-        if (skip != true || !mounted) return;
-        final skippedId =
-            ref.read(workoutSessionProvider).session?.currentId ?? '';
-        final finished = await ref
-            .read(workoutSessionProvider.notifier)
-            .skipCurrent(confirmHalf: true);
-        if (!mounted) return;
-        await offerDontShowAfterSkip(ref, context, skippedId);
-        if (!mounted) return;
-        if (finished) {
-          context.pushReplacement('/app/workout-summary');
-        } else {
-          await openNextPendingOrSummary(context, ref);
-        }
-        return;
-      }
-      showPocketNotice(context, e.message, error: true);
-    }
-  }
-
   Future<void> _swap() async {
-    if (_swapping) return;
+    final rowId = ref.read(workoutSessionProvider).session?.currentId;
+    if (_swapping || _skipping || rowId == null) return;
     setState(() => _swapping = true);
     try {
-      await _swapInner();
+      await runWorkoutSwap(context, ref, rowId);
     } finally {
       if (mounted) setState(() => _swapping = false);
     }
   }
 
-  Future<void> _swapInner() async {
-    final exercise = _currentExercise(ref.read(workoutSessionProvider));
-    if (_isFloorLocked(exercise)) {
-      if (!mounted) return;
-      showPocketNotice(context, 'Floor Work cannot be swapped.', error: true);
-      return;
-    }
-    final title = exercise == null ? 'this exercise' : ExerciseView.fromMap(exercise).title;
-    final reason = await showWorkoutSwapSheet(context, title);
-    if (reason == null || !mounted) return;
-    if (reason == 'dont_like') {
-      final prefs = ref.read(final9PrefsProvider).prefs;
-      final current = ref.read(workoutSessionProvider).session?.currentId;
-      if (current != null) {
-        await ref.read(final9PrefsProvider.notifier).patch(
-              prefs.copyWith(dontShowAgainIds: [...prefs.dontShowAgainIds, current]),
-            );
-      }
-    }
-    if (!mounted) return;
-    final currentId = ref.read(workoutSessionProvider).session?.currentId ?? '';
-    final picked = await pickWorkoutSwapReplacement(ref, context, currentId);
-    if (picked == null || !mounted) return;
-    final err = await ref
-        .read(workoutSessionProvider.notifier)
-        .swapCurrent(currentId, reason: reason, replacementId: picked);
-    if (!mounted) return;
-    if (err != null) {
-      showPocketNotice(context, err, error: true);
-      return;
-    }
-    if (reason == 'pain') context.push('/app/health-safety');
+  /// Leaves this screen when the open exercise has its own screen. Swap and
+  /// Skip open the next screen themselves.
+  void _redirect(String route) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _swapping || _skipping) return;
+      if (ModalRoute.of(context)?.isCurrent == false) return;
+      context.pushReplacement(route);
+    });
   }
 
   @override
@@ -986,20 +573,8 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
         ),
       );
     }
-    if (_isCardio(exercise)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) context.pushReplacement('/app/workout-cardio');
-      });
-    } else if (_isPro(exercise)) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) context.pushReplacement('/app/workout-pro');
-      });
-    } else if (_isHold(exercise) && !_openedHold) {
-      _openedHold = true;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (context.mounted) context.pushReplacement('/app/workout-hold');
-      });
-    }
+    final route = workoutRouteForExercise(exercise);
+    if (route != '/app/workout-log') _redirect(route);
 
     final view = ExerciseView.fromMap(exercise);
     final id = ui.session!.currentId!;
@@ -1278,7 +853,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                         for (var i = 0; i < sets.length; i++)
                           _setRow(i, sets[i], current: i == currentSet),
                         const SizedBox(height: 12),
-                        if (!_isFloor(exercise) && !_isPro(exercise))
+                        if (!workoutIsFloor(exercise) && !workoutIsPro(exercise))
                           Row(
                             children: [
                               Expanded(
@@ -1321,26 +896,33 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               ),
               child: Column(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _LogActionButton(
-                          icon: Icons.swap_horiz,
-                          label: 'Swap',
-                          busy: _swapping,
-                          onPressed: _isFloorLocked(exercise) ? null : _swap,
+                  SwapSkipGate(
+                    closed: ref
+                        .read(workoutSessionProvider.notifier)
+                        .swapSkipClosed(id),
+                    child: Row(
+                      children: [
+                        if (workoutCanSwap(exercise)) ...[
+                          Expanded(
+                            child: _LogActionButton(
+                              icon: Icons.swap_horiz,
+                              label: 'Swap',
+                              busy: _swapping,
+                              onPressed: _swap,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: _LogActionButton(
+                            icon: Icons.skip_next,
+                            label: 'Skip',
+                            busy: _skipping,
+                            onPressed: _skip,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _LogActionButton(
-                          icon: Icons.skip_next,
-                          label: 'Skip',
-                          busy: _skipping,
-                          onPressed: _skip,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 8),
                   _NextExerciseButton(
@@ -1538,7 +1120,8 @@ class WorkoutHoldScreen extends ConsumerStatefulWidget {
 }
 
 class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
-  var _left = 28;
+  String? _openKey;
+  var _left = 45;
   var _started = true;
   var _running = false;
   var _skipping = false;
@@ -1580,119 +1163,23 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
   }
 
   Future<void> _swap() async {
-    if (_swapping) return;
+    final rowId = ref.read(workoutSessionProvider).session?.currentId;
+    if (_swapping || _skipping || rowId == null) return;
     setState(() => _swapping = true);
     try {
-      await _swapInner();
+      await runWorkoutSwap(context, ref, rowId);
     } finally {
       if (mounted) setState(() => _swapping = false);
     }
   }
 
-  Future<void> _swapInner() async {
-    final exercise = _currentExercise(ref.read(workoutSessionProvider));
-    if (_isFloorLocked(exercise)) {
-      if (!mounted) return;
-      showPocketNotice(context, 'Floor Work cannot be swapped.', error: true);
-      return;
-    }
-    final title = exercise == null ? 'this exercise' : ExerciseView.fromMap(exercise).title;
-    final reason = await showWorkoutSwapSheet(context, title);
-    if (reason == null || !mounted) return;
-    if (reason == 'dont_like') {
-      final prefs = ref.read(final9PrefsProvider).prefs;
-      final current = ref.read(workoutSessionProvider).session?.currentId;
-      if (current != null) {
-        await ref.read(final9PrefsProvider.notifier).patch(
-              prefs.copyWith(dontShowAgainIds: [...prefs.dontShowAgainIds, current]),
-            );
-      }
-    }
-    if (!mounted) return;
-    final currentId = ref.read(workoutSessionProvider).session?.currentId ?? '';
-    final picked = await pickWorkoutSwapReplacement(ref, context, currentId);
-    if (picked == null || !mounted) return;
-    final err = await ref
-        .read(workoutSessionProvider.notifier)
-        .swapCurrent(currentId, reason: reason, replacementId: picked);
-    if (!mounted) return;
-    if (err != null) {
-      showPocketNotice(context, err, error: true);
-      return;
-    }
-    if (reason == 'pain') context.push('/app/health-safety');
-  }
-
   Future<void> _skip() async {
-    if (_skipping) return;
+    if (_skipping || _swapping) return;
     setState(() => _skipping = true);
     try {
-      await _skipInner();
+      await runWorkoutSkip(context, ref);
     } finally {
       if (mounted) setState(() => _skipping = false);
-    }
-  }
-
-  Future<void> _skipInner() async {
-    final sure = await showWorkoutSkipConfirmSheet(context);
-    if (sure != true || !mounted) return;
-    final ui = ref.read(workoutSessionProvider);
-    final session = ui.session;
-    final total = session == null
-        ? 0
-        : session.exerciseIds.where((id) {
-            final ex = session.exercisesById[id];
-            return !_isCardio(ex) && !_isPro(ex);
-          }).length;
-    final skipped = session == null
-        ? 0
-        : session.outcomes.entries.where((e) {
-            final ex = session.exercisesById[e.key];
-            return e.value == ExerciseOutcome.skipped && !_isCardio(ex) && !_isPro(ex);
-          }).length;
-    var confirmHalf = false;
-    final wouldPass = total > 0 && (skipped + 1) > total / 2;
-    if (wouldPass) {
-      final skip = await showWorkoutSkipSheet(context);
-      if (skip != true) return;
-      confirmHalf = true;
-    }
-    try {
-      final skippedId =
-          ref.read(workoutSessionProvider).session?.currentId ?? '';
-      final finished = await ref
-          .read(workoutSessionProvider.notifier)
-          .skipCurrent(confirmHalf: confirmHalf);
-      if (!mounted) return;
-      await offerDontShowAfterSkip(ref, context, skippedId);
-      if (!mounted) return;
-      if (finished) {
-        context.pushReplacement('/app/workout-summary');
-      } else {
-        await openNextPendingOrSummary(context, ref);
-      }
-    } on ApiFailure catch (e) {
-      if (!mounted) return;
-      if (e.code == 'HALF_SKIP_WARNING' ||
-          e.message.toLowerCase().contains('half')) {
-        final skip = await showWorkoutSkipSheet(context);
-        if (skip != true || !mounted) return;
-        final skippedId =
-            ref.read(workoutSessionProvider).session?.currentId ?? '';
-        final finished = await ref
-            .read(workoutSessionProvider.notifier)
-            .skipCurrent(confirmHalf: true);
-        if (!mounted) return;
-        await offerDontShowAfterSkip(ref, context, skippedId);
-        if (!mounted) return;
-        if (finished) {
-          context.pushReplacement('/app/workout-summary');
-        } else {
-          await openNextPendingOrSummary(context, ref);
-        }
-        return;
-      }
-      showPocketNotice(context, e.message, error: true);
     }
   }
 
@@ -1705,11 +1192,20 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
         '${ref.watch(memberDashboardProvider).value?.profile['experience'] ?? 'intermediate'}';
     final id = ui.session?.currentId;
     final sets = id == null ? const <SetLog>[] : ui.session!.byExerciseId[id]?.sets ?? const [];
-    final holds = _holdSeconds(
-      experience,
-      sets.isEmpty ? 3 : sets.length,
-      exercise: exercise,
+    final holds = workoutHoldSeconds(
+      exercise,
+      setCount: sets.isEmpty ? 3 : sets.length,
+      experience: experience,
     );
+    // Another row or a swapped exercise never keeps the old hold timer.
+    final openKey = '$id|${workoutCatalogId(exercise) ?? title}';
+    if (_openKey != openKey) {
+      _openKey = openKey;
+      _timer?.cancel();
+      _running = false;
+      _setIndex = 0;
+      _left = holds.first;
+    }
     final target = holds[_setIndex.clamp(0, holds.length - 1)];
     final side = _setIndex.isEven ? 'Left' : 'Right';
 
@@ -1988,7 +1484,7 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                       ),
                     ),
                   const SizedBox(height: 12),
-                  if (!_isFloor(exercise) && !_isPro(exercise))
+                  if (!workoutIsFloor(exercise) && !workoutIsPro(exercise))
                     Row(
                       children: [
                         Expanded(
@@ -2026,24 +1522,31 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
               child: Column(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: PocketGhostButton(
-                          label: 'Swap',
-                          busy: _swapping,
-                          onPressed: _swap,
+                  SwapSkipGate(
+                    closed: ref
+                        .read(workoutSessionProvider.notifier)
+                        .swapSkipClosed(id),
+                    child: Row(
+                      children: [
+                        if (workoutCanSwap(exercise)) ...[
+                          Expanded(
+                            child: PocketGhostButton(
+                              label: 'Swap',
+                              busy: _swapping,
+                              onPressed: _swap,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: PocketGhostButton(
+                            label: 'Skip',
+                            busy: _skipping,
+                            onPressed: _skip,
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: PocketGhostButton(
-                          label: 'Skip',
-                          busy: _skipping,
-                          onPressed: _skip,
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                   const SizedBox(height: 8),
                   PocketPrimaryButton(
@@ -2305,7 +1808,7 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
   int _minutes = 15;
   int _left = 15 * 60;
   Timer? _timer;
-  String? _machineOverride;
+  var _swapping = false;
 
   @override
   void initState() {
@@ -2322,30 +1825,25 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
     super.dispose();
   }
 
-  Future<void> _pickCardioMachine() async {
-    final items = ref.read(catalogExercisesProvider).value ?? const [];
-    final cardio = [
-      for (final row in items)
-        if ('${row['exercise_type'] ?? row['category'] ?? ''}'
-            .toLowerCase()
-            .contains('cardio'))
-          row,
-    ];
-    final names = <String>{
-      for (final row in cardio) '${row['name'] ?? ''}'.trim(),
-      'Outdoor walk / run',
-    }.where((s) => s.isNotEmpty).toList();
-    if (names.isEmpty) return;
-    final picked = await showPocketSelectSheet(
-      context: context,
-      title: 'Cardio machine',
-      selected: _machineOverride ?? '',
-      options: [
-        for (final name in names) (value: name, label: name),
-      ],
-    );
-    if (picked == null || !mounted) return;
-    setState(() => _machineOverride = picked);
+  /// The open cardio row, or the first one when another row is current.
+  String? _cardioRowId(ActiveSession? session) {
+    if (session == null) return null;
+    if (workoutIsCardio(session.currentExercise)) return session.currentId;
+    for (final id in session.exerciseIds) {
+      if (workoutIsCardio(session.exercisesById[id])) return id;
+    }
+    return null;
+  }
+
+  Future<void> _swap() async {
+    final rowId = _cardioRowId(ref.read(workoutSessionProvider).session);
+    if (_swapping || rowId == null) return;
+    setState(() => _swapping = true);
+    try {
+      await runWorkoutSwap(context, ref, rowId);
+    } finally {
+      if (mounted) setState(() => _swapping = false);
+    }
   }
 
   Widget _stepButton({
@@ -2379,7 +1877,7 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.watch(catalogExercisesProvider);
+    final rowId = _cardioRowId(ref.watch(workoutSessionProvider).session);
     return Scaffold(
       backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
@@ -2412,19 +1910,9 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
               Builder(
                 builder: (context) {
                   final session = ref.watch(workoutSessionProvider).session;
-                  Map<String, dynamic>? cardio = session?.currentExercise;
-                  if (!_isCardio(cardio)) {
-                    cardio = null;
-                    for (final id in session?.exerciseIds ?? const <String>[]) {
-                      final ex = session?.exercisesById[id];
-                      if (_isCardio(ex)) {
-                        cardio = ex;
-                        break;
-                      }
-                    }
-                  }
+                  final cardio = session?.exercisesById[rowId];
                   final view = ExerciseView.fromMap(cardio ?? const {'name': 'Cardio'});
-                  final title = _machineOverride ?? view.title;
+                  final title = view.title;
                   final level =
                       '${ref.watch(memberDashboardProvider).value?.profile['experience_level'] ?? ref.watch(memberDashboardProvider).value?.profile['experience'] ?? ''}'
                           .toLowerCase();
@@ -2556,18 +2044,6 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
                 '1–60 min · used for calories and "Last time" only, never changes the plan',
                 style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
               ),
-              const SizedBox(height: 6),
-              InkWell(
-                onTap: _pickCardioMachine,
-                child: const Text(
-                  'Used another machine or went outside? Change it before you log.',
-                  style: TextStyle(
-                    color: AppColors.orange,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
               const SizedBox(height: 12),
               PocketPrimaryButton(
                 label: 'Log cardio',
@@ -2588,24 +2064,44 @@ class _WorkoutCardioScreenState extends ConsumerState<WorkoutCardioScreen> {
                 },
               ),
               const SizedBox(height: 8),
-              PocketGhostButton(
-                label: 'Skip',
-                onPressed: () async {
-                  try {
-                    final finished = await ref
-                        .read(workoutSessionProvider.notifier)
-                        .skipCurrent(confirmHalf: true);
-                    if (!context.mounted) return;
-                    if (finished) {
-                      context.pushReplacement('/app/workout-summary');
-                    } else {
-                      await openNextPendingOrSummary(context, ref);
-                    }
-                  } on ApiFailure catch (e) {
-                    if (!context.mounted) return;
-                    showPocketNotice(context, e.message, error: true);
-                  }
-                },
+              SwapSkipGate(
+                closed: ref
+                    .read(workoutSessionProvider.notifier)
+                    .swapSkipClosed(rowId),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: PocketGhostButton(
+                        label: 'Swap',
+                        busy: _swapping,
+                        onPressed: rowId == null ? null : _swap,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: PocketGhostButton(
+                        label: 'Skip',
+                        onPressed: () async {
+                          if (_swapping) return;
+                          try {
+                            final finished = await ref
+                                .read(workoutSessionProvider.notifier)
+                                .skipCurrent(confirmHalf: true);
+                            if (!context.mounted) return;
+                            if (finished) {
+                              context.pushReplacement('/app/workout-summary');
+                            } else {
+                              await openNextPendingOrSummary(context, ref);
+                            }
+                          } on ApiFailure catch (e) {
+                            if (!context.mounted) return;
+                            showPocketNotice(context, e.message, error: true);
+                          }
+                        },
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -2643,7 +2139,7 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
     if (session == null) return;
     var seen = 0;
     for (final id in session.exerciseIds) {
-      if (!_isPro(session.exercisesById[id])) continue;
+      if (!workoutIsPro(session.exercisesById[id])) continue;
       seen += 1;
       if (id == session.currentId) {
         setState(() => _index = seen);
@@ -2657,7 +2153,7 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
     if (session == null) return null;
     var seen = 0;
     for (final id in session.exerciseIds) {
-      if (!_isPro(session.exercisesById[id])) continue;
+      if (!workoutIsPro(session.exercisesById[id])) continue;
       seen += 1;
       if (seen == _index) return id;
     }
@@ -2677,7 +2173,7 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
     final session = ref.read(workoutSessionProvider).session;
     if (session == null) return null;
     for (final id in session.exerciseIds) {
-      if (!_isPro(session.exercisesById[id])) continue;
+      if (!workoutIsPro(session.exercisesById[id])) continue;
       if (session.outcomes[id] == ExerciseOutcome.pending) return id;
     }
     return null;
@@ -2693,7 +2189,7 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
     final session = ref.read(workoutSessionProvider).session;
     final names = <String>[
       for (final id in session?.exerciseIds ?? const <String>[])
-        if (_isPro(session?.exercisesById[id]))
+        if (workoutIsPro(session?.exercisesById[id]))
           ExerciseView.fromMap(session!.exercisesById[id]!).title,
     ];
     if (_index >= 1 && _index <= names.length) return names[_index - 1];
@@ -2787,7 +2283,7 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
                   var seen = 0;
                   for (final id in session?.exerciseIds ?? const <String>[]) {
                     final ex = session?.exercisesById[id];
-                    if (!_isPro(ex)) continue;
+                    if (!workoutIsPro(ex)) continue;
                     seen += 1;
                     if (seen == _index) {
                       current = ex;
@@ -2900,38 +2396,46 @@ class _WorkoutProScreenState extends ConsumerState<WorkoutProScreen> {
                 },
               ),
               const SizedBox(height: 8),
-              PocketGhostButton(
-                label: 'Skip',
-                onPressed: () async {
-                  final currentId = _currentProId();
-                  if (currentId != null) await _focusProId(currentId);
-                  try {
-                    final finished = await ref
-                        .read(workoutSessionProvider.notifier)
-                        .skipCurrent(confirmHalf: true);
-                    if (!context.mounted) return;
-                    if (finished) {
-                      context.pushReplacement('/app/workout-summary');
-                      return;
-                    }
-                    final nextId = _nextPendingProId();
-                    if (nextId != null) {
-                      await _focusProId(nextId);
-                      if (!context.mounted) return;
-                      setState(() {
-                        _phase = 'Left';
-                        _left = 30;
-                      });
-                      _syncIndexFromSession();
-                      _run();
-                      return;
-                    }
-                    await openNextPendingOrSummary(context, ref);
-                  } on ApiFailure catch (e) {
-                    if (!context.mounted) return;
-                    showPocketNotice(context, e.message, error: true);
-                  }
-                },
+              SwapSkipGate(
+                closed: ref
+                    .read(workoutSessionProvider.notifier)
+                    .swapSkipClosed(_currentProId()),
+                child: SizedBox(
+                  width: double.infinity,
+                  child: PocketGhostButton(
+                    label: 'Skip',
+                    onPressed: () async {
+                      final currentId = _currentProId();
+                      if (currentId != null) await _focusProId(currentId);
+                      try {
+                        final finished = await ref
+                            .read(workoutSessionProvider.notifier)
+                            .skipCurrent(confirmHalf: true);
+                        if (!context.mounted) return;
+                        if (finished) {
+                          context.pushReplacement('/app/workout-summary');
+                          return;
+                        }
+                        final nextId = _nextPendingProId();
+                        if (nextId != null) {
+                          await _focusProId(nextId);
+                          if (!context.mounted) return;
+                          setState(() {
+                            _phase = 'Left';
+                            _left = 30;
+                          });
+                          _syncIndexFromSession();
+                          _run();
+                          return;
+                        }
+                        await openNextPendingOrSummary(context, ref);
+                      } on ApiFailure catch (e) {
+                        if (!context.mounted) return;
+                        showPocketNotice(context, e.message, error: true);
+                      }
+                    },
+                  ),
+                ),
               ),
             ],
           ),
@@ -2949,7 +2453,7 @@ class WorkoutSummaryScreen extends ConsumerWidget {
     final session = ref.watch(workoutSessionProvider).session;
     final strengthIds = session?.exerciseIds.where((id) {
           final ex = session.exercisesById[id];
-          return !_isCardio(ex) && !_isPro(ex);
+          return !workoutIsCardio(ex) && !workoutIsPro(ex);
         }).toList() ??
         const <String>[];
     final completed = strengthIds

@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-31 — Nest Rule 14 / 15 swap API
+- **What:** Log, hold and cardio share one Nest swap flow (`workout_swap_flow.dart`): reason, Nest list, swap, reload, then the log, hold or cardio screen for the new exercise. Cardio no longer uses the local machine picker. Swap and Skip close after the first logged set; Pro and Floor show no Swap. Refused and empty swaps show the Nest message. The 3-skip offer opens only when Nest returns `offer_swap: true` for Equipment or Core, and an accepted offer opens the new exercise today. Exercise type comes from Nest `plan_block` and `is_hold` before the name.
+- **Fixed:** The hold screen used each value in `hold_set_seconds` as a list position, which fails for values like 45. Its first timer started at 28 s instead of the target. A missing session-exercise id could fall back to another row. `dontShowAgainIds` stored session-exercise ids, was written before the swap succeeded, and loaded whole rows as text.
+- **Why:** New backend swap rules (`Pocketgym-app` `30b948c`).
+- **Risk:** Medium. Touches the main workout screens. Needs `30b948c` live on beige, which is not confirmed. No APK yet. After a hold to reps swap, `30b948c` can keep the hold form, so the log screen can show 1 rep. The fix is in `Pocketgym-app` `chooseSwapForm` and works once that is deployed; some swapped workouts then get slightly longer.
+
 ## 2026-12-31 — Equipment categories and accessories back, APK 0.1.27
 - **What:** Signup My Equipment lists all 11 non-cardio categories (90 items) for both Home and Gym. Usual items come first and the rest sit behind "+ N more"; at home, categories without usual home items start closed. Accessories are back in signup and in Plan Setup > My Equipment, are saved at the end of signup, and count in every total. Labels are now HOME EQUIPMENT and ALL EQUIPMENT. Release APK `0.1.27+28`, pointed at beige `https://pocketgym-app-beige.vercel.app/api`.
 - **Why:** Client request. Home showed only the 10 `home_list` items, and accessories had been removed earlier the same day.

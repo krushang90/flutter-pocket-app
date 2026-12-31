@@ -9,46 +9,12 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../domain/active_session.dart';
+import '../domain/exercise_kind.dart';
 import '../domain/exercise_timer.dart';
 import '../domain/exercise_view.dart';
 import 'workout_session_controller.dart';
 
-bool workoutIsHold(Map<String, dynamic>? exercise) {
-  if (exercise == null) return false;
-  if (exercise['hold'] == true) return true;
-  final title = ExerciseView.fromMap(exercise).title.toLowerCase();
-  final reps = '${exercise['reps'] ?? exercise['duration'] ?? ''}'.toLowerCase();
-  return title.contains('hold') ||
-      title.contains('plank') ||
-      reps.contains('sec') ||
-      reps.contains(' s');
-}
-
-bool workoutIsCardio(Map<String, dynamic>? exercise) {
-  if (exercise == null) return false;
-  final cat =
-      '${exercise['category'] ?? exercise['block'] ?? exercise['plan_block'] ?? ''}'
-          .toLowerCase();
-  final title = ExerciseView.fromMap(exercise).title.toLowerCase();
-  return cat.contains('cardio') ||
-      title.contains('treadmill') ||
-      title.contains('elliptical') ||
-      title.contains('rowing') ||
-      title.contains('stair') ||
-      title.contains('skierg') ||
-      title.contains('bicycle');
-}
-
-bool workoutIsPro(Map<String, dynamic>? exercise) {
-  if (exercise == null) return false;
-  final cat =
-      '${exercise['category'] ?? exercise['block'] ?? exercise['plan_block'] ?? ''}'
-          .toLowerCase();
-  final title = ExerciseView.fromMap(exercise).title.toLowerCase();
-  return cat.contains('mobility') ||
-      cat.contains('pro') ||
-      title.contains('stretch');
-}
+export '../domain/exercise_kind.dart';
 
 String workoutRouteForExercise(Map<String, dynamic>? exercise) {
   if (workoutIsCardio(exercise)) return '/app/workout-cardio';
