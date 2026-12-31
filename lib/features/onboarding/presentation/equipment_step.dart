@@ -18,13 +18,8 @@ bool _isLocked(SignupDraft draft, CatalogItem item) =>
 bool _isPicked(SignupDraft draft, CatalogItem item) =>
     _isLocked(draft, item) || draft.equipmentIds.contains(item.id);
 
-List<CatalogCategory> _groups(SignupDraft draft) => signupEquipmentGroups(
-      gym: _isGym(draft),
-      selectedIds: draft.equipmentIds,
-    );
-
 /// Items ticked on the signup equipment step, with gym-locked ones.
-int equipmentPickedCount(SignupDraft draft) => _groups(draft)
+int equipmentPickedCount(SignupDraft draft) => signupEquipmentGroups()
     .expand((group) => group.items)
     .where((item) => _isPicked(draft, item))
     .length;
@@ -101,23 +96,26 @@ class EquipmentStepBody extends ConsumerWidget {
     }
 
     final gym = _isGym(draft);
-    final groups = _groups(draft);
+    final groups = signupEquipmentGroups();
     final total = groups.fold<int>(0, (sum, group) => sum + group.items.length);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _Hero(gym: gym, picked: equipmentPickedCount(draft), total: total),
         const SizedBox(height: 18),
-        PocketSectionLabel('COMMON EQUIPMENT', note: '$total items'),
+        PocketSectionLabel('ALL EQUIPMENT', note: '$total items'),
         for (final group in groups)
           EquipmentGroupCard(
             key: ValueKey('equipment-${group.id}'),
             group: group,
             isPicked: (item) => _isPicked(draft, item),
             isLocked: (item) => _isLocked(draft, item),
-            usualIds: gym ? _gymUsualIds(group.id) : const [],
-            // Machine groups are long, so a gym member opens the ones needed.
-            initiallyOpen: !gym || !canvasMachineCategoryIds.contains(group.id),
+            usualIds: gym ? _gymUsualIds(group) : homeUsualIds(group),
+            // Long groups start closed: machines at a gym, and groups without
+            // usual home items at home.
+            initiallyOpen: gym
+                ? !canvasMachineCategoryIds.contains(group.id)
+                : group.items.any((item) => item.homeList),
             onToggle: (id) => ref
                 .read(signupControllerProvider.notifier)
                 .toggleId((d) => d.equipmentIds, id),
@@ -128,9 +126,13 @@ class EquipmentStepBody extends ConsumerWidget {
 }
 
 /// Items shown first at a gym; the rest sit behind "+ N more".
-List<String> _gymUsualIds(String groupId) => switch (groupId) {
+List<String> _gymUsualIds(CatalogCategory group) => switch (group.id) {
       'benches_bars_rack' => canvasGymBenchIds,
       'cables' => canvasGymCableIds,
+      'accessories' => [
+          for (final item in group.items)
+            if (item.atGym) item.id,
+        ],
       _ => const [],
     };
 
@@ -151,7 +153,7 @@ class _Hero extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 PocketHeroPill(
-                  label: gym ? 'GYM EQUIPMENT' : 'HOME EQUIPMENT ONLY',
+                  label: gym ? 'GYM EQUIPMENT' : 'HOME EQUIPMENT',
                 ),
                 const SizedBox(height: 10),
                 Text(

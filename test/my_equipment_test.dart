@@ -6,11 +6,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pocket_app/core/storage/pocket_ui_store.dart';
+import 'package:pocket_app/features/auth/data/auth_repository.dart';
+import 'package:pocket_app/features/auth/domain/auth_models.dart';
+import 'package:pocket_app/features/auth/presentation/auth_controller.dart';
 import 'package:pocket_app/features/catalog/data/catalog_repository.dart';
 import 'package:pocket_app/features/equipment/data/equipment_ui_rules.dart';
 import 'package:pocket_app/features/equipment/data/home_equipment_catalog.dart';
 import 'package:pocket_app/features/home/data/pocket_member_repository.dart';
 import 'package:pocket_app/features/home/presentation/member_data_controller.dart';
+import 'package:pocket_app/features/onboarding/data/onboarding_repository.dart';
 import 'package:pocket_app/features/onboarding/domain/signup_draft.dart';
 import 'package:pocket_app/features/onboarding/presentation/signup_controller.dart';
 import 'package:pocket_app/features/onboarding/presentation/signup_flow_screen.dart';
@@ -26,11 +31,13 @@ Map<String, dynamic> _row(
   String slug, {
   bool home = false,
   bool fixed = false,
+  bool atGym = true,
 }) =>
     {
       'id': id,
       'name': name,
       'home_list': home,
+      'at_gym': atGym,
       'gym_fixed': fixed,
       'is_cardio': group == 'cardio',
       'is_accessory': group == 'accessories',
@@ -71,6 +78,7 @@ final _rows = [
   _row('id-16', 'Jump Rope', 'accessories', 'accessories__jump_rope',
       home: true),
   _row('id-17', 'Ab Wheel', 'accessories', 'accessories__ab_wheel'),
+  _row('id-18', 'TRX', 'accessories', 'accessories__trx', atGym: false),
 ];
 
 const _rules = {
@@ -114,6 +122,11 @@ class _FakeRepo implements PocketMemberRepository {
 
   final List<String> saved;
   List<String>? sent;
+  Map<String, dynamic>? runtime;
+
+  @override
+  Future<Map<String, dynamic>> updateRuntime(Map<String, dynamic> data) async =>
+      runtime = data;
 
   @override
   int lastExercisesChanged = 0;
@@ -140,6 +153,36 @@ class _FakeRepo implements PocketMemberRepository {
 
   @override
   Future<Map<String, dynamic>> fetchRuntime() async => {};
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeAuth extends AuthController {
+  @override
+  AuthState build() =>
+      const AuthState(status: AuthStatus.needsSignup, phone: '9000000000');
+}
+
+class _FakeUi extends PocketUiController {
+  @override
+  PocketUiState build() => const PocketUiState();
+
+  @override
+  Future<void> patch(PocketUiState next) async {}
+}
+
+class _FakeAuthRepo implements AuthRepository {
+  @override
+  Future<bool> isMockSession() async => false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeOnboarding implements OnboardingRepository {
+  @override
+  Future<void> submitHomeOnboarding(HomeOnboardingPayload payload) async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -193,6 +236,10 @@ Future<ProviderContainer> _pump(
       GoRoute(
         path: '/app/plan-setup',
         builder: (_, _) => const Scaffold(body: Text('PLAN SETUP')),
+      ),
+      GoRoute(
+        path: '/app/exercises-changed',
+        builder: (_, _) => const Scaffold(body: Text('CHANGED')),
       ),
     ],
   );
@@ -260,9 +307,11 @@ void main() {
     EquipmentCatalogRegistry.clear();
   });
 
-  testWidgets('home lists the 10 home items only', (tester) async {
+  testWidgets('home lists every category, home items first', (tester) async {
     await _pump(tester, const SignupFlowScreen(), draft: _draft('home'));
-    expect(find.text('10 items'), findsOneWidget);
+    expect(find.text('17 items'), findsOneWidget);
+    expect(find.text('SHOULDERS'), findsOneWidget);
+    expect(find.text('ACCESSORIES'), findsOneWidget);
     for (final name in [
       'Flat Bench',
       'Dumbbells',
@@ -270,20 +319,68 @@ void main() {
       'Lying Leg Curl Machine',
       'Seated leg Curl Machine',
       'Seated leg Extension',
+      'Olympic Plate',
+      'Jump Rope',
     ]) {
       expect(find.text(name), findsOneWidget, reason: name);
     }
-    for (final gone in ['Olympic Plate', 'Jump Rope', 'Treadmill', 'Scott Bench']) {
-      expect(find.text(gone), findsNothing, reason: gone);
+    // Cardio has its own step; the rest is behind "+ N more" or closed.
+    for (final hidden in ['Treadmill', 'Scott Bench', 'TRX', 'Pec Deck Machine']) {
+      expect(find.text(hidden), findsNothing, reason: hidden);
     }
-    expect(find.textContaining('Accessories'), findsNothing);
-    expect(find.textContaining('ACCESSORIES'), findsNothing);
     expect(find.textContaining('Add more'), findsNothing);
+    double top(String text) => tester.getTopLeft(find.text(text)).dy;
     // Mockup order, not the catalog's alphabetical one.
-    expect(
-      tester.getTopLeft(find.text('Flat Bench')).dy,
-      lessThan(tester.getTopLeft(find.text('Adjustable Bench')).dy),
+    expect(top('Flat Bench'), lessThan(top('Adjustable Bench')));
+    expect(top('Seated leg Extension'), lessThan(top('ACCESSORIES')));
+
+    await tester.tap(find.text('+ 2 more, unticked ›').first);
+    await tester.pumpAndSettle();
+    expect(top('Seated Bench'), lessThan(top('Scott Bench')));
+    await _tap(tester, '+ 2 more, unticked ›');
+    expect(find.text('TRX'), findsOneWidget);
+    await _tap(tester, 'SHOULDERS');
+    expect(find.text('Pec Deck Machine'), findsOneWidget);
+  });
+
+  testWidgets('home accessories tick, count and clear', (tester) async {
+    final container =
+        await _pump(tester, const SignupFlowScreen(), draft: _draft('home'));
+    List<String> ids() => container.read(signupControllerProvider).equipmentIds;
+    expect(ids(), isEmpty);
+    // Olympic Plate is locked at a gym only.
+    await _tap(tester, 'Olympic Plate');
+    await _tap(tester, 'Jump Rope');
+    expect(ids(), ['id-15', 'id-16']);
+    expect(find.text('2 added'), findsOneWidget);
+    expect(find.text('2 of 4'), findsOneWidget);
+    await _tap(tester, 'Clear all');
+    expect(ids(), isEmpty);
+  });
+
+  testWidgets('signup saves the ticked accessories', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final repo = _FakeRepo([]);
+    final container = ProviderContainer(
+      overrides: [
+        authControllerProvider.overrideWith(_FakeAuth.new),
+        authRepositoryProvider.overrideWithValue(_FakeAuthRepo()),
+        onboardingRepositoryProvider.overrideWithValue(_FakeOnboarding()),
+        pocketMemberRepositoryProvider.overrideWithValue(repo),
+        pocketUiProvider.overrideWith(_FakeUi.new),
+        memberDashboardProvider.overrideWith(_FakeDashboard.new),
+      ],
     );
+    addTearDown(container.dispose);
+    final ok = await tester.runAsync(
+      () => container
+          .read(authControllerProvider.notifier)
+          .finishSignup(_draft('home', ['id-02', 'id-16', 'id-18'])),
+    );
+    expect(container.read(authControllerProvider).error, isNull);
+    expect(ok, isTrue);
+    expect(repo.sent, unorderedEquals(['id-02', 'id-16', 'id-18']));
+    expect(repo.runtime?['equipment_ids'], ['id-02', 'id-16', 'id-18']);
   });
 
   testWidgets('home ticks update every count and Clear all resets', (tester) async {
@@ -295,14 +392,14 @@ void main() {
     expect(_footer('1 equipment item'), findsOneWidget);
     await _tap(tester, 'Adjustable Bench');
     expect(find.text('2 added'), findsOneWidget);
-    expect(find.text('2/10'), findsOneWidget);
-    expect(find.text('2 of 3'), findsOneWidget);
+    expect(find.text('2/17'), findsOneWidget);
+    expect(find.text('2 of 5'), findsOneWidget);
     expect(find.text('Selected'), findsNWidgets(2));
     expect(_footer('2 equipment items'), findsOneWidget);
 
     await _tap(tester, 'Clear all');
     expect(find.text('0 added'), findsOneWidget);
-    expect(find.text('0/10'), findsOneWidget);
+    expect(find.text('0/17'), findsOneWidget);
     expect(container.read(signupControllerProvider).equipmentIds, isEmpty);
 
     await _tap(tester, 'CABLES');
@@ -315,8 +412,13 @@ void main() {
     container.read(signupControllerProvider.notifier).applyPlace('gym');
     await tester.pumpAndSettle();
     List<String> ids() => container.read(signupControllerProvider).equipmentIds;
-    expect(ids().where(isAccessoryEquipmentId), isEmpty);
-    expect(find.text('Locked at a gym'), findsOneWidget);
+    // No accessory is ticked for the member; the plate is locked instead.
+    for (final id in ['id-15', 'id-16', 'id-17', 'id-18']) {
+      expect(ids(), isNot(contains(id)));
+    }
+    expect(find.text('Locked at a gym'), findsNWidgets(2));
+    expect(find.text('Ab Wheel'), findsOneWidget);
+    expect(find.text('TRX'), findsNothing);
     expect(find.text('Pec Deck Machine'), findsNothing);
 
     await _tap(tester, '+ 3 more, unticked ›');
@@ -325,7 +427,8 @@ void main() {
     await _tap(tester, 'Clear all');
     expect(ids(), ['id-03']);
     await _tap(tester, 'Pull Up Bar');
-    expect(find.text('1 added'), findsOneWidget);
+    await _tap(tester, 'Olympic Plate');
+    expect(find.text('2 added'), findsOneWidget);
 
     await _tap(tester, 'SHOULDERS');
     await _tap(tester, 'Pec Deck Machine');
@@ -337,14 +440,18 @@ void main() {
     expect(saved, isNot(contains('Ab Wheel')));
   });
 
-  testWidgets('Plan Setup hides accessories but keeps saved ones', (tester) async {
+  testWidgets('Plan Setup shows, removes and saves accessories', (tester) async {
     final repo = _FakeRepo(['id-02', 'id-16']);
     await _pump(tester, const MyEquipmentScreen(), repo: repo);
     expect(find.text('BENCHES, BARS, RACK'), findsOneWidget);
-    expect(find.textContaining('ACCESSORIES'), findsNothing);
+    expect(find.text('2 / 18'), findsOneWidget);
 
-    await _tap(tester, 'Save changes (1 item)');
-    expect(repo.sent, unorderedEquals(['id-02', 'id-16']));
+    await _tap(tester, 'ACCESSORIES');
+    await _tap(tester, 'Jump Rope');
+    await _tap(tester, 'TRX');
+    await _tap(tester, 'Save changes (2 items)');
+    expect(repo.sent, unorderedEquals(['id-02', 'id-18']));
+    expect(find.text('CHANGED'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
     await tester.pumpAndSettle();
   });
@@ -379,11 +486,21 @@ void main() {
       tester,
       const SignupFlowScreen(),
       draft: _draft('home', ['id-01', 'id-02']),
-      size: const Size(418, 900),
+      size: const Size(418, 1900),
     );
     await expectLater(
       find.byType(SignupFlowScreen),
       matchesGoldenFile('../build/equipment_home.png'),
+    );
+    await _pump(
+      tester,
+      const SignupFlowScreen(),
+      draft: _draft('gym', ['id-02', 'id-16']),
+      size: const Size(418, 1900),
+    );
+    await expectLater(
+      find.byType(SignupFlowScreen),
+      matchesGoldenFile('../build/equipment_gym.png'),
     );
   }, skip: !autoUpdateGoldenFiles);
 }

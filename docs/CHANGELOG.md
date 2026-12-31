@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## 2026-12-31 — Equipment categories and accessories back, APK 0.1.27
+- **What:** Signup My Equipment lists all 11 non-cardio categories (90 items) for both Home and Gym. Usual items come first and the rest sit behind "+ N more"; at home, categories without usual home items start closed. Accessories are back in signup and in Plan Setup > My Equipment, are saved at the end of signup, and count in every total. Labels are now HOME EQUIPMENT and ALL EQUIPMENT. Release APK `0.1.27+28`, pointed at beige `https://pocketgym-app-beige.vercel.app/api`.
+- **Why:** Client request. Home showed only the 10 `home_list` items, and accessories had been removed earlier the same day.
+- **Data:** No accessory is ticked for the member. Olympic Plate stays locked at a gym. Accessories saved earlier are visible again and can be removed.
+- **Risk:** Low to medium. Changes which equipment a new signup can save, so plans can use more exercises. Accessories alone still give the without-equipment plan. The APK is signed with the debug key, so for direct sharing only. Nest and Pocketgym-app are unchanged.
+
+## 2026-12-31 — APK 0.1.26
+- **What:** Release APK `0.1.26+27` with the Plan Setup, My Equipment, Plan Ready, bell notices, View offer and Membership and Custom flow changes below, pointed at beige `https://pocketgym-app-beige.vercel.app/api`.
+- **Why:** The 0.1.25 APKs were built before these changes.
+- **Risk:** Low. Signed with the debug key, so for direct sharing only. The arm64 file has no 32-bit app code; 32-bit phones need the all-ABI file. Renew needs backend `daeca64` on the live server, which is not confirmed.
+
 ## 2026-12-31 — Membership and Custom flow
 - **What:** Membership, Payment, Payment done, Change plan, Trial, Auto-renew and Plan ended can always be left, with Home as the fallback, and have Back to Home. After a Custom payment the member continues where they were: Plan Setup Custom, the chosen 3/4/6/7 days, Use this plan or View offer. An active Custom member is not sent to payment again. Set up Custom Plan shows on Membership, Plan Setup and Your Custom plans while `needs_custom_setup` is true, also after an app restart. Renew shows only when `can_renew` is true. Change plan lists only plans the backend accepts. Backend 400 messages are shown as they are.
 - **Changed notice:** The app-made renewal notice now starts at 7 days left instead of 15, and is unread again at 3.

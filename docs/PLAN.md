@@ -39,7 +39,7 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | W12 | `/app/workout-rating` | runtime | — | Rule 28 |
 | W13 | `/app/workout-body` | catalog body-map + how-to | `figure_url` | Exercise Guide shows live demo, title, chips, favourite heart, Muscles Worked with Front / Back, How to do it, Breathing, Safety, Common mistakes. Back to exercise stays. Bottom tabs are hidden on this screen. |
 | W15 | `/app/plan-ended` | `GET /sessions/today` membership flags | — | kept plan/history line; Settings, Help and My Voice still work; Renew opens T21 |
-| P01 | `/app/plan-setup` | `GET /plans/active` | — | level card and YOUR PLAN icon rows; Equipment is one sheet with places and **Apply selection**; the item count leaves out hidden accessories; Fat Loss helper; cardio/Pro off messages; **Save changes**; saved place comes from the latest profile; one confirm before any write |
+| P01 | `/app/plan-setup` | `GET /plans/active` | — | level card and YOUR PLAN icon rows; Equipment is one sheet with places and **Apply selection**; the item count includes accessories; Fat Loss helper; cardio/Pro off messages; **Save changes**; saved place comes from the latest profile; one confirm before any write |
 | P02 | `/app/custom-plans` | `GET/PUT /members/me/custom-plans` | saved designs | — |
 | P03 | `/app/custom-setup` | custom days payload | muscle picks | — |
 | P04 | `/app/health-safety` | injuries + medical | — | `medical.consent`; tick sheets with Clear and Done (N); no bottom tabs |
@@ -113,6 +113,15 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-31) — Equipment categories and accessories back
+- [x] Signup My Equipment lists every catalog category for Home and Gym, usual items first. Accessories are back in signup and Plan Setup, are saved, and count in the totals. Flutter only.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 208 passed, 4 skipped (image renders). Home and Gym were checked in test renders with sample items, not walked on the emulator. Built `dist/pocket-member-beige-0.1.27.apk` (all ABIs) and `dist/pocket-member-beige-0.1.27-arm64.apk` (64-bit phones only), same signing certificate as 0.1.26. The all-ABI file is installed and launched (`versionCode` 28) on `emulator-5554`. The arm64 file was not run on a phone.
+- [x] Live check on `emulator-5554` with 0.1.27 (home member): Plan Setup > My Equipment shows ACCESSORIES (24 items) between LEGS and CARDIO, total 99. Photos load; Jump Rope and Wall Ball show the icon because the catalog has no image. Ticking one item gives 1 of 24 and 1 / 99; Discard left the saved list at 0 items. Saving was not tried live. No code change needed.
+
+## This run (2026-12-31) — APK 0.1.26
+- [x] Bump to `0.1.26+27`, check that the backend builds, and build the all-ABI and arm64 release APKs for the beige API with the Membership and Custom flow changes.
+- [x] Backend `daeca64`: `npm run build` passes, no source changes. `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 206 passed, 4 skipped (image renders). Built `dist/pocket-member-beige-0.1.26.apk` (all ABIs, emulator and 32-bit phones) and `dist/pocket-member-beige-0.1.26-arm64.apk` (64-bit phones only). Same signing certificate as 0.1.25. The all-ABI file is installed and launched (`versionCode` 27) on `emulator-5554`. The arm64 file was not run on a phone. Which backend commit is live on Vercel is not confirmed.
 
 ## This run (2026-12-31) — Membership and Custom flow
 - [x] Follow the new backend membership rules (`Pocketgym-app` `daeca64`): read `can_renew`, `can_upgrade_to_custom` and `needs_custom_setup`; offer only plans the backend accepts; show Renew only when `can_renew` is true. Every membership page can be left, with Home as the fallback. Plan Setup Custom, the day switch, Custom Use and View offer check the membership first and continue after payment. A Custom setup card shows until a plan is designed. Flutter only.

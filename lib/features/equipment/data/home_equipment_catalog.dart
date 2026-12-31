@@ -304,55 +304,7 @@ bool isCardioEquipmentId(String id) {
   return slug != null && slug.startsWith('cardio__');
 }
 
-bool isAccessoryEquipmentId(String id) =>
-    findCatalogItem(id)?.categoryId == 'accessories';
-
-/// Strength groups for the signup equipment step, without cardio (own step)
-/// and accessories. At home only `home_list` items show, plus any item an
-/// older unfinished signup already ticked.
-List<CatalogCategory> signupEquipmentGroups({
-  required bool gym,
-  required Iterable<String> selectedIds,
-}) {
-  const order = [
-    'benches_bars_rack',
-    'cables',
-    'barbells_dumbbells',
-    'chest',
-    'shoulders',
-    'back',
-    'arms',
-    'abs',
-    'glutes',
-    'legs',
-  ];
-  final selected = selectedIds.toSet();
-  final homeOrder = canvasHomeEquipmentIds;
-  int homeRank(CatalogItem item) {
-    final i = homeOrder.indexOf(item.id);
-    return i < 0 ? homeOrder.length : i;
-  }
-
-  final byId = {
-    for (final cat in _activeCatalog())
-      if (cat.id != 'cardio' && cat.id != 'accessories') cat.id: cat.items,
-  };
-  return [
-    for (final id in {...order.where(byId.containsKey), ...byId.keys})
-      CatalogCategory(
-        id: id,
-        label: canvasGroupTitle(id),
-        items: gym
-            ? byId[id]!
-            : ([
-                for (final item in byId[id]!)
-                  if (item.homeList || selected.contains(item.id)) item,
-              ]..sort((a, b) => homeRank(a).compareTo(homeRank(b)))),
-      ),
-  ].where((group) => group.items.isNotEmpty).toList();
-}
-
-/// Groups on Plan Setup > My Equipment, cardio last. Accessories are hidden.
+/// Groups on Plan Setup > My Equipment: the whole catalog, cardio last.
 List<CatalogCategory> planEquipmentGroups() {
   const order = [
     'benches_bars_rack',
@@ -365,16 +317,37 @@ List<CatalogCategory> planEquipmentGroups() {
     'abs',
     'glutes',
     'legs',
+    'accessories',
     'cardio',
   ];
   final byId = {
     for (final cat in _activeCatalog())
-      if (cat.id != 'accessories' && cat.items.isNotEmpty) cat.id: cat.items,
+      if (cat.items.isNotEmpty) cat.id: cat.items,
   };
   return [
     for (final id in {...order.where(byId.containsKey), ...byId.keys})
       CatalogCategory(id: id, label: canvasGroupTitle(id), items: byId[id]!),
   ];
+}
+
+/// Groups for the signup equipment step. Cardio has its own step.
+List<CatalogCategory> signupEquipmentGroups() => [
+      for (final group in planEquipmentGroups())
+        if (group.id != 'cardio') group,
+    ];
+
+/// The `home_list` items of [group], in the backend's home order.
+List<String> homeUsualIds(CatalogCategory group) {
+  final homeOrder = canvasHomeEquipmentIds;
+  int rank(String id) {
+    final i = homeOrder.indexOf(id);
+    return i < 0 ? homeOrder.length : i;
+  }
+
+  return [
+    for (final item in group.items)
+      if (item.homeList) item.id,
+  ]..sort((a, b) => rank(a).compareTo(rank(b)));
 }
 
 /// How many of [ids] the member can see on My Equipment.

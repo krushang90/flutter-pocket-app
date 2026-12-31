@@ -427,16 +427,10 @@ class AuthController extends Notifier<AuthState> {
               for (final item in cat.items)
                 if (draft.cardioIds.contains(item.id)) item.name,
         ];
-        // An older unfinished signup can still hold accessories. Gym-fixed
-        // ones are added back by selectionToEquipmentRows.
-        final equipmentIds = [
-          for (final id in draft.equipmentIds)
-            if (!isAccessoryEquipmentId(id)) id,
-        ];
         final rows = draft.trainPlace == 'none'
             ? <EquipmentPersistRow>[]
             : selectionToEquipmentRows(
-                [...equipmentIds, ...draft.cardioIds],
+                [...draft.equipmentIds, ...draft.cardioIds],
                 placeIsGym: draft.trainPlace == 'gym',
               );
         await ref.read(pocketMemberRepositoryProvider).replaceEquipment(
@@ -445,7 +439,7 @@ class AuthController extends Notifier<AuthState> {
             );
         await ref.read(pocketMemberRepositoryProvider).updateRuntime({
           ...draft.runtimePatch(),
-          'equipment_ids': equipmentIds,
+          'equipment_ids': draft.equipmentIds,
           'cardio_names': cardioNames,
           'equip_setup_complete': true,
         });

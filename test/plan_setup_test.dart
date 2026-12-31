@@ -42,7 +42,7 @@ Map<String, dynamic> _row(
       'catalog_slug': slug,
     };
 
-/// 8 visible items and 2 hidden accessories.
+/// 10 items; the accessories are the last two.
 final _rows = [
   _row('id-01', 'Adjustable Bench', 'benches_bars_rack',
       'benches_bars_rack__adjustable_bench'),
@@ -384,8 +384,8 @@ void main() {
           medicalProblems: ['Diabetes'],
         ),
       );
-      // Two saved and one locked at a gym; accessories are not counted.
-      expect(find.text('At a Gym · 3 items'), findsOneWidget);
+      // Three saved and two locked at a gym, accessories included.
+      expect(find.text('At a Gym · 5 items'), findsOneWidget);
       for (final value in [
         'Stay Fit',
         'Full Body',
@@ -404,8 +404,8 @@ void main() {
 
     testWidgets('the count matches My Equipment', (tester) async {
       await _pump(tester, const MyEquipmentScreen());
-      expect(find.text('3 / 8'), findsOneWidget);
-      expect(find.text('Save changes (3 items)'), findsOneWidget);
+      expect(find.text('5 / 10'), findsOneWidget);
+      expect(find.text('Save changes (5 items)'), findsOneWidget);
     });
 
     testWidgets('each row opens its popup and one tap selects', (tester) async {
@@ -476,7 +476,7 @@ void main() {
     testWidgets('close and same place change nothing', (tester) async {
       final env = await _pump(tester, const PlanSetupScreen());
       await _tap(tester, 'Equipment');
-      expect(find.text('3 items selected · At a Gym'), findsOneWidget);
+      expect(find.text('5 items selected · At a Gym'), findsOneWidget);
       await _tap(tester, 'No equipment');
       await tester.tap(find.byIcon(Icons.close));
       await tester.pumpAndSettle();
@@ -511,7 +511,7 @@ void main() {
       await _tap(tester, 'Use saved list');
       expect(draftOf(env).place, 'home');
       expect(draftOf(env).selectedIds, contains('id-10'));
-      expect(find.text('Home with equipment · 2 items'), findsOneWidget);
+      expect(find.text('Home with equipment · 3 items'), findsOneWidget);
     });
 
     testWidgets('edit list opens My Equipment', (tester) async {
@@ -567,12 +567,12 @@ void main() {
       expect(find.text('Locked at a gym'), findsOneWidget);
       await _tap(tester, 'Select all');
       expect(find.text('3 of 3'), findsOneWidget);
-      expect(find.text('4 / 8'), findsOneWidget);
+      expect(find.text('6 / 10'), findsOneWidget);
       await _tap(tester, 'Unselect all');
       expect(find.text('1 of 3'), findsOneWidget);
       await _tap(tester, 'Pull Up Bar');
-      expect(find.text('2 / 8'), findsOneWidget);
-      // The hidden accessory is still kept.
+      expect(find.text('4 / 10'), findsOneWidget);
+      // The accessory in another group stays ticked.
       expect(
         env.container.read(equipmentDraftProvider).selectedIds,
         contains('id-10'),
@@ -593,7 +593,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(Dialog), findsOneWidget);
       await _dismiss(tester);
-      expect(find.text('3 / 8'), findsOneWidget);
+      expect(find.text('5 / 10'), findsOneWidget);
     });
 
     testWidgets('leaving with new ticks asks first', (tester) async {
@@ -603,7 +603,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Discard your changes?'), findsOneWidget);
       await _tap(tester, 'Keep editing');
-      expect(find.text('4 / 8'), findsOneWidget);
+      expect(find.text('6 / 10'), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
       await _tap(tester, 'Discard');

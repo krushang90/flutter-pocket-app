@@ -351,7 +351,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         normalizeTrainingPlace(
           '${nested['training_place'] ?? nested['train_place'] ?? nested['trainPlace'] ?? 'gym'}',
         );
-    // Same count as My Equipment: hidden accessories are left out.
+    // Same count as My Equipment, accessories included.
     final ticked = visibleEquipmentCount(
       withGymFixedIds(tickedIds, placeIsGym: tickedPlace == 'gym'),
     );
