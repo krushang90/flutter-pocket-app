@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## 2026-12-31 — Membership and Custom flow
+- **What:** Membership, Payment, Payment done, Change plan, Trial, Auto-renew and Plan ended can always be left, with Home as the fallback, and have Back to Home. After a Custom payment the member continues where they were: Plan Setup Custom, the chosen 3/4/6/7 days, Use this plan or View offer. An active Custom member is not sent to payment again. Set up Custom Plan shows on Membership, Plan Setup and Your Custom plans while `needs_custom_setup` is true, also after an app restart. Renew shows only when `can_renew` is true. Change plan lists only plans the backend accepts. Backend 400 messages are shown as they are.
+- **Changed notice:** The app-made renewal notice now starts at 7 days left instead of 15, and is unread again at 3.
+- **Why:** New backend purchase rules (`Pocketgym-app` `daeca64`), and members could get stuck on Membership after paying.
+- **Risk:** Medium. Touches every purchase path. Needs a backend that sends `can_renew`; without it the app never offers Renew. Payment is still the existing test checkout. Workout, rest, skip, swap and pause are unchanged. Flutter only.
+
 ## 2026-12-31 — View offer button
 - **What:** View offer in Notifications opens Upgrade or change plan with Custom selected. Members with an active Custom membership see Open Custom plans instead. Notices show a press effect.
 - **Why:** The app waited for the read call before opening a page, so a failed call opened nothing and a slow one looked dead. When it worked, it opened Plan Setup, which shows no offer. Renew had the same wait and is fixed too.

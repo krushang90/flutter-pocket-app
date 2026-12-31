@@ -351,16 +351,16 @@ GoRouter createAppRouter(Ref ref) {
       GoRoute(
         path: '/app/membership-change',
         builder: (context, state) => MembershipChangeScreen(
-          intent: state.uri.queryParameters['intent'],
           preferCustom: state.uri.queryParameters['custom'] == '1',
+          resume: state.uri.queryParameters['resume'] == '1',
         ),
       ),
       GoRoute(
         path: '/app/membership-pay',
         builder: (context, state) => MembershipPayScreen(
           planCode: state.uri.queryParameters['plan'] ?? 'guided_monthly',
-          intent: state.uri.queryParameters['intent'],
           offerCode: state.uri.queryParameters['offer'],
+          resume: state.uri.queryParameters['resume'] == '1',
         ),
       ),
       GoRoute(

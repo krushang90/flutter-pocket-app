@@ -44,10 +44,23 @@ const _paid = {
   'expires_at': '2099-01-01',
 };
 
+Map<String, dynamic> _data(
+  Map<String, dynamic>? membership, {
+  bool canRenew = false,
+}) =>
+    {
+      'plans': _plans,
+      'membership': membership,
+      'can_renew': canRenew,
+      'can_upgrade_to_custom':
+          membership != null && membership['kind'] != 'custom',
+    };
+
 class _FakeApi implements MemberApi {
-  _FakeApi(this.membership);
+  _FakeApi(this.membership, {this.canRenew = false});
 
   final Map<String, dynamic>? membership;
+  final bool canRenew;
   final offers = <String>[];
   var failLoads = 0;
   Completer<void>? hold;
@@ -55,7 +68,7 @@ class _FakeApi implements MemberApi {
   @override
   Future<Map<String, dynamic>> fetchMembership() async {
     if (failLoads-- > 0) throw Exception('offline');
-    return {'plans': _plans, 'membership': membership};
+    return _data(membership, canRenew: canRenew);
   }
 
   @override
@@ -77,7 +90,6 @@ class _FakeApi implements MemberApi {
 Future<List<Uri>> _pump(
   WidgetTester tester,
   _FakeApi api, {
-  String? intent,
   bool custom = false,
   Size size = const Size(400, 900),
   double textScale = 1,
@@ -91,7 +103,7 @@ Future<List<Uri>> _pump(
       GoRoute(
         path: '/',
         builder: (_, _) =>
-            MembershipChangeScreen(intent: intent, preferCustom: custom),
+            MembershipChangeScreen(preferCustom: custom),
       ),
       GoRoute(
         path: '/app/membership-pay',
@@ -202,11 +214,20 @@ void main() {
   });
 
   testWidgets('first selection follows the member', (tester) async {
-    await _pump(tester, _FakeApi(_paid));
+    await _pump(tester, _FakeApi(_paid, canRenew: true));
     expect(_selected('Guided Quarterly'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
-    await _pump(tester, _FakeApi({..._paid, 'status': 'ended'}), intent: 'renew');
+    await _pump(tester, _FakeApi(_paid));
+    expect(_selected('Guided Yearly'), findsOneWidget);
+    expect(find.text('Quarterly'), findsNothing);
+    expect(find.text('Monthly'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox());
+    await _pump(
+      tester,
+      _FakeApi({..._paid, 'status': 'ended'}, canRenew: true),
+    );
     expect(_selected('Guided Yearly'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
@@ -272,10 +293,87 @@ void main() {
         findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
-    final renewing = _FakeApi(_paid);
-    await _pump(tester, renewing, intent: 'renew');
+    final renewing = _FakeApi(_paid, canRenew: true);
+    await _pump(tester, renewing);
     await _apply(tester, 'POCKET10');
     expect(renewing.offers, ['POCKET10 guided_quarterly renew']);
+  });
+
+  test('only plans the backend accepts are offered', () {
+    final plans = _plans.map(MembershipPlanOption.fromMap).toList();
+    List<String> allowed(Map<String, dynamic>? row, {bool canRenew = false}) => [
+          for (final p in membershipAllowedPlans(
+            _data(row, canRenew: canRenew),
+            plans,
+          ))
+            p.code,
+        ];
+    final custom = {..._paid, 'plan_code': 'custom_quarterly', 'kind': 'custom'};
+    expect(allowed(null), hasLength(8));
+    expect(allowed(_trial), hasLength(8));
+    expect(allowed({..._paid, 'status': 'ended'}), hasLength(8));
+    expect(allowed({..._paid, 'expires_at': '2020-01-01'}), hasLength(8));
+    expect(allowed(_paid, canRenew: true), hasLength(8));
+    expect(allowed(custom, canRenew: true), hasLength(8));
+    expect(allowed(_paid), [
+      'guided_half_yearly',
+      'guided_yearly',
+      'custom_monthly',
+      'custom_quarterly',
+      'custom_half_yearly',
+      'custom_yearly',
+    ]);
+    expect(allowed(custom), ['custom_half_yearly', 'custom_yearly']);
+    expect(allowed({...custom, 'plan_code': 'custom_yearly'}), isEmpty);
+    // No longer sold: the dates give its length.
+    expect(
+      allowed({
+        ...custom,
+        'plan_code': 'custom_old',
+        'starts_at': '2098-07-05',
+      }),
+      ['custom_half_yearly', 'custom_yearly'],
+    );
+  });
+
+  test('offer codes follow the backend rule', () {
+    String? intent(Map<String, dynamic>? row, String code, {bool can = false}) =>
+        membershipOfferIntent(_data(row, canRenew: can), code);
+    expect(intent(null, 'guided_yearly'), 'new');
+    expect(intent(_trial, 'custom_yearly'), 'new');
+    expect(intent({..._paid, 'status': 'ended'}, 'custom_yearly'), 'renew');
+    expect(intent(_paid, 'guided_quarterly', can: true), 'renew');
+    expect(intent(_paid, 'guided_yearly', can: true), isNull);
+    expect(intent(_paid, 'custom_yearly'), isNull);
+  });
+
+  test('only a running paid Custom membership is active', () {
+    bool active(Map<String, dynamic> change) =>
+        membershipCustomActive(_data({..._paid, 'kind': 'custom', ...change}));
+    expect(active({}), isTrue);
+    expect(active({'kind': 'guided'}), isFalse);
+    expect(active({'status': 'trial'}), isFalse);
+    expect(active({'status': 'ended'}), isFalse);
+    expect(active({'expires_at': '2020-01-01'}), isFalse);
+  });
+
+  testWidgets('the longest Custom plan has nothing to buy', (tester) async {
+    await _pump(
+      tester,
+      _FakeApi({..._paid, 'plan_code': 'custom_yearly', 'kind': 'custom'}),
+    );
+    expect(find.text(membershipRenewLater), findsOneWidget);
+    expect(find.text('Continue to pay'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
+  });
+
+  testWidgets('live Custom hides the Guided switch', (tester) async {
+    await _pump(
+      tester,
+      _FakeApi({..._paid, 'plan_code': 'custom_monthly', 'kind': 'custom'}),
+    );
+    expect(find.text('Custom Plan'), findsOneWidget);
+    expect(find.text('Guided Plan'), findsNothing);
   });
 
   testWidgets('a failed load shows Retry and no pay bar', (tester) async {

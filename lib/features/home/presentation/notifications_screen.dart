@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -11,6 +13,8 @@ import '../../../core/widgets/async_body.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
+import '../../settings/domain/membership_pricing.dart';
+import '../../settings/presentation/membership_access.dart';
 import '../data/pocket_member_repository.dart';
 import 'member_data_controller.dart';
 
@@ -137,15 +141,15 @@ Map<String, dynamic>? _membershipNotice(
   final rawDays = _membership(dashboard, 'membership_days_left');
   final days = rawDays is num ? rawDays.toInt() : int.tryParse('$rawDays');
   final ended = _ended(dashboard);
-  if (!ended && (days == null || days < 0 || days > 15)) return null;
+  if (!ended && (days == null || days < 0 || days > 7)) return null;
   final expires =
       '${_membership(dashboard, 'membership_expires_at') ?? ''}'.trim();
   final kind = ended ? 'plan_ended' : 'renewal';
   if (backend.any((row) => _isFor(row, kind, expires))) return null;
 
   final member = memberProfileMap(dashboard?.profile ?? const {})['id'] ?? '';
-  // A new stage is a new id, so the notice is unread again at 7 and 3 days.
-  final stage = ended ? 'ended' : (days! > 7 ? '15' : (days > 3 ? '7' : '3'));
+  // A new stage is a new id, so the notice is unread again at 3 days.
+  final stage = ended ? 'ended' : (days! > 3 ? '7' : '3');
   final base = {
     'id': 'local-membership-$member-$expires-$stage',
     'local': true,
@@ -193,22 +197,27 @@ bool _isFor(Map<String, dynamic> row, String kind, String expires) =>
     _kind(row) == kind &&
     '${row['body'] ?? ''}'.contains(expires);
 
+/// The offer is not a plain page: the membership is checked before payment.
+const _customOffer = 'custom-offer';
+
 /// The button on a notice and the page it opens, if any.
 ({String? label, String? route}) _actionFor(
   Map<String, dynamic> item,
-  MemberDashboard? dashboard,
-) {
+  MemberDashboard? dashboard, {
+  required bool canRenew,
+}) {
   switch (_kind(item)) {
     case 'phone_off':
       return (label: 'Turn on', route: null);
     case 'plan_ended':
       return (
-        label: 'Renew',
+        // An old notice stays in the list after the member has renewed.
+        label: canRenew || _ended(dashboard) ? 'Renew' : null,
         route: item['local'] == true ? '/app/plan-ended' : '/app/membership',
       );
     case 'renewal':
       return (
-        label: item['auto_renew'] == true ? null : 'Renew',
+        label: canRenew && item['auto_renew'] != true ? 'Renew' : null,
         route: '/app/membership',
       );
     case 'custom_plan':
@@ -218,7 +227,7 @@ bool _isFor(Map<String, dynamic> row, String kind, String expires) =>
           _membership(dashboard, 'membership_kind') == 'custom';
       return hasCustom
           ? (label: 'Open Custom plans', route: '/app/custom-plans')
-          : (label: 'View offer', route: '/app/membership-change?custom=1');
+          : (label: 'View offer', route: _customOffer);
     default:
       return (label: null, route: null);
   }
@@ -248,6 +257,7 @@ class NotificationsScreen extends ConsumerWidget {
                   context,
                   ref.watch(notificationItemsProvider),
                   ref.watch(memberDashboardProvider).value,
+                  membershipCanRenew(ref.watch(membershipProvider).value),
                 ),
               ),
             ),
@@ -261,6 +271,7 @@ class NotificationsScreen extends ConsumerWidget {
     BuildContext context,
     List<Map<String, dynamic>> items,
     MemberDashboard? dashboard,
+    bool canRenew,
   ) {
     if (items.isEmpty) {
       return const Center(
@@ -277,7 +288,8 @@ class NotificationsScreen extends ConsumerWidget {
       itemBuilder: (context, index) {
         final item = items[index];
         final unread = _isUnread(item);
-        final (label: action, :route) = _actionFor(item, dashboard);
+        final (label: action, :route) =
+            _actionFor(item, dashboard, canRenew: canRenew);
         return Material(
           color: AppColors.card,
           clipBehavior: Clip.antiAlias,
@@ -336,7 +348,11 @@ class NotificationsScreen extends ConsumerWidget {
     if (_kind(item) == 'phone_off') return _turnOnPhone(context, container);
 
     // Open first: a slow or failed read call must not block the page.
-    if (route != null) context.push(route);
+    if (route == _customOffer) {
+      unawaited(openCustomOffer(context));
+    } else if (route != null) {
+      context.push(route);
+    }
     if (item['local'] == true) {
       final prefs = await SharedPreferences.getInstance();
       final read = {...?prefs.getStringList(_readNoticesKey), id}.toList();

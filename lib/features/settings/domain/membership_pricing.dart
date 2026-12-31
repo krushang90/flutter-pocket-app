@@ -1,3 +1,37 @@
+Map<String, dynamic>? membershipRow(Map<String, dynamic>? data) {
+  final membership = data?['membership'];
+  return membership is Map ? Map<String, dynamic>.from(membership) : null;
+}
+
+List<Map<String, dynamic>> membershipPlans(Map<String, dynamic>? data) {
+  return data?['plans'] is List
+      ? (data!['plans'] as List)
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList()
+      : const <Map<String, dynamic>>[];
+}
+
+bool membershipIsTrial(Map<String, dynamic>? row) {
+  return row?['is_trial'] == true || '${row?['status'] ?? ''}' == 'trial';
+}
+
+/// Shown when a running plan has nothing longer to move to.
+const membershipRenewLater = 'You can renew when 7 days or fewer remain.';
+
+// These flags sit at the top level of the response, not inside `membership`.
+bool membershipCanRenew(Map<String, dynamic>? data) =>
+    data?['can_renew'] == true;
+
+bool membershipNeedsCustomSetup(Map<String, dynamic>? data) =>
+    data?['needs_custom_setup'] == true;
+
+/// Custom is paid and still running. A trial does not count.
+bool membershipCustomActive(Map<String, dynamic>? data) {
+  final row = membershipRow(data);
+  return '${row?['kind'] ?? ''}' == 'custom' && membershipIsPaidActive(row);
+}
+
 /// One sellable plan from `GET /members/me/membership`.
 class MembershipPlanOption {
   const MembershipPlanOption({
@@ -53,7 +87,7 @@ class MembershipPlanOption {
 
 /// A paid plan that is still running, so not a trial and not ended.
 bool membershipIsPaidActive(Map<String, dynamic>? row, {DateTime? now}) {
-  if (row == null || row['is_trial'] == true) return false;
+  if (row == null || membershipIsTrial(row)) return false;
   if ('${row['status'] ?? ''}' != 'active') return false;
   final expires = DateTime.tryParse('${row['expires_at'] ?? ''}'.split('T').first);
   if (expires == null) return true;
@@ -61,22 +95,67 @@ bool membershipIsPaidActive(Map<String, dynamic>? row, {DateTime? now}) {
   return !expires.isBefore(DateTime(today.year, today.month, today.day));
 }
 
-/// The longest plan, except for a running paid plan, which starts on itself.
+/// The plans the backend accepts now. A running plan can only move from Guided
+/// to Custom or to a longer plan of its kind, until it can be renewed.
+List<MembershipPlanOption> membershipAllowedPlans(
+  Map<String, dynamic>? data,
+  List<MembershipPlanOption> plans,
+) {
+  final row = membershipRow(data);
+  if (!membershipIsPaidActive(row) || membershipCanRenew(data)) return plans;
+  final code = '${row!['plan_code'] ?? ''}';
+  final kind = '${row['kind'] ?? ''}' == 'custom' ? 'custom' : 'guided';
+  final days = _currentDays(row, plans);
+  return [
+    for (final plan in plans)
+      if (plan.code != code &&
+          (plan.kind == kind
+              ? plan.days > days
+              : plan.kind == 'custom' && data?['can_upgrade_to_custom'] == true))
+        plan,
+  ];
+}
+
+/// A plan that is no longer sold is not in the list, so use its dates.
+int _currentDays(Map<String, dynamic> row, List<MembershipPlanOption> plans) {
+  for (final plan in plans) {
+    if (plan.code == '${row['plan_code']}') return plan.days;
+  }
+  final start = DateTime.tryParse('${row['starts_at'] ?? ''}'.split('T').first);
+  final end = DateTime.tryParse('${row['expires_at'] ?? ''}'.split('T').first);
+  return start == null || end == null ? 0 : end.difference(start).inDays;
+}
+
+/// What the offer call needs, or null when this purchase takes no offer code:
+/// the backend allows codes on a new plan and on a renewal only.
+String? membershipOfferIntent(Map<String, dynamic>? data, String planCode) {
+  final row = membershipRow(data);
+  if (row == null || membershipIsTrial(row)) return 'new';
+  if (!membershipIsPaidActive(row)) return 'renew';
+  return membershipCanRenew(data) && '${row['plan_code']}' == planCode
+      ? 'renew'
+      : null;
+}
+
+/// The longest allowed plan, except for a running plan that can be renewed,
+/// which starts on itself.
 MembershipPlanOption? firstPlanSelection({
   required List<MembershipPlanOption> plans,
-  required Map<String, dynamic>? row,
+  required Map<String, dynamic>? data,
   required bool preferCustom,
 }) {
+  final row = membershipRow(data);
+  final allowed = membershipAllowedPlans(data, plans);
   if (!preferCustom && membershipIsPaidActive(row)) {
-    for (final plan in plans) {
+    for (final plan in allowed) {
       if (plan.code == '${row?['plan_code']}') return plan;
     }
   }
   // Renewing members stay on the kind they had.
   final kind =
       preferCustom || '${row?['kind']}' == 'custom' ? 'custom' : 'guided';
-  final matching = plans.where((p) => p.kind == kind).toList();
-  final pool = matching.isEmpty ? plans : matching;
+  final matching = allowed.where((p) => p.kind == kind).toList();
+  final pool = matching.isEmpty ? allowed : matching;
   if (pool.isEmpty) return null;
   return pool.reduce((a, b) => b.days > a.days ? b : a);
 }

@@ -530,13 +530,11 @@ class MemberApi {
   Future<Map<String, dynamic>> checkoutMembership({
     required String planCode,
     required String method,
-    String? intent,
     String? offerCode,
   }) =>
       _post(ApiEndpoints.membersMembershipCheckout, data: {
         'plan_code': planCode,
         'method': method,
-        if (intent != null && intent.isNotEmpty) 'intent': intent,
         if (offerCode != null && offerCode.isNotEmpty) 'offer_code': offerCode,
       });
 

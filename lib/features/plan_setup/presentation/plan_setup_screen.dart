@@ -3,7 +3,6 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/api_exception_mapper.dart';
-import '../../../core/network/member_api.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../app/tab_activation.dart';
@@ -14,6 +13,7 @@ import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../catalog/data/catalog_providers.dart';
 import '../../equipment/data/home_equipment_catalog.dart';
+import '../../settings/presentation/membership_access.dart';
 import '../data/equipment_draft_store.dart';
 import '../data/final9_prefs_store.dart';
 import '../data/home_profile_options.dart';
@@ -128,6 +128,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
     final path = _router?.state.uri.path;
     if (path == '/app/plan-setup' && _routePath != '/app/plan-setup') {
       _refreshCustomSavedCount();
+      ref.invalidate(membershipProvider);
       ref.read(equipmentListProvider.notifier).refresh();
       ref.read(memberDashboardProvider.notifier).refreshIfStale();
     }
@@ -379,6 +380,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _refreshCustomSavedCount();
+        ref.invalidate(membershipProvider);
         ref.read(equipmentListProvider.notifier).refresh();
         ref.read(memberDashboardProvider.notifier).refreshIfStale();
       });
@@ -450,6 +452,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
               const SizedBox(height: 14),
               _levelCard(level, nested),
               const SizedBox(height: 18),
+              CustomSetupCard(onReturn: _refreshCustomSavedCount),
               const PocketSectionLabel('YOUR PLAN', note: 'Tap any row to edit'),
               _RowsCard(
                 children: [
@@ -820,6 +823,37 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
       await _switchToGuided(planType);
       return;
     }
+    try {
+      final active = await ensureCustomMembership(
+        context,
+        confirm: _confirmUpgrade,
+      );
+      if (active == null || !mounted) return;
+      await _useCustomType();
+      if (!mounted) return;
+      final designed = await _countDesignedCustomPlans();
+      if (!mounted) return;
+      await context.push(
+        designed > 0
+            ? '/app/custom-plans'
+            : '/app/custom-setup?blank=1&name=${Uri.encodeComponent('Full Body')}',
+      );
+      if (mounted) _refreshCustomSavedCount();
+    } catch (e) {
+      if (mounted) showPocketNotice(context, memberFacingError(e), error: true);
+    }
+  }
+
+  Future<void> _useCustomType() async {
+    final prefs = ref.read(final9PrefsProvider).prefs;
+    if (prefs.planType != 'custom') _lastGuidedType = prefs.planType;
+    await ref
+        .read(final9PrefsProvider.notifier)
+        .patch(prefs.copyWith(planType: 'custom'));
+  }
+
+  Future<bool> _confirmUpgrade() async {
+    if (!mounted) return false;
     final upgrade = await showCanvasSheet<bool>(
       context: context,
       child: CanvasSheetBody(
@@ -842,34 +876,7 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
         ],
       ),
     );
-    if (upgrade != true || !mounted) return;
-    await context.push('/app/membership-change?custom=1');
-    if (!mounted) return;
-    final membership = await ref.read(memberApiProvider).fetchMembership();
-    if (!mounted) return;
-    final row = membership['membership'];
-    final kind = row is Map ? '${row['kind'] ?? ''}' : '';
-    final status = row is Map ? '${row['status'] ?? ''}' : '';
-    final customOk =
-        kind == 'custom' && (status == 'trial' || status == 'active');
-    if (!customOk) return;
-    if (planType != 'custom') {
-      _lastGuidedType = planType;
-    }
-    await ref.read(final9PrefsProvider.notifier).patch(
-          ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
-        );
-    if (!mounted) return;
-    final designed = await _countDesignedCustomPlans();
-    if (!mounted) return;
-    if (designed > 0) {
-      await context.push('/app/custom-plans');
-    } else {
-      await context.push(
-        '/app/custom-setup?blank=1&name=${Uri.encodeComponent('Full Body')}',
-      );
-    }
-    if (mounted) _refreshCustomSavedCount();
+    return upgrade == true;
   }
 
   Future<void> _pickPlanType(
@@ -1049,7 +1056,6 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
 
   Future<void> _pickDays(int day, String planType) async {
     if (planType != 'custom' && day != 5) {
-      setState(() => _days = day);
       final custom = await showCanvasSheet<bool>(
         context: context,
         child: CanvasSheetBody(
@@ -1072,31 +1078,21 @@ class _PlanSetupScreenState extends ConsumerState<PlanSetupScreen> {
           ],
         ),
       );
-      if (custom == true) {
+      if (custom != true || !mounted) return;
+      try {
+        final active = await ensureCustomMembership(context);
+        if (active == null || !mounted) return;
+        await _useCustomType();
         if (!mounted) return;
-        await context.push('/app/membership-change?custom=1');
-        if (!mounted) return;
-        final membership = await ref.read(memberApiProvider).fetchMembership();
-        if (!mounted) return;
-        final row = membership['membership'];
-        final kind = row is Map ? '${row['kind'] ?? ''}' : '';
-        final status = row is Map ? '${row['status'] ?? ''}' : '';
-        final customOk =
-            kind == 'custom' && (status == 'trial' || status == 'active');
-        if (!customOk) {
-          setState(() => _days = 5);
-          return;
-        }
-        await ref.read(final9PrefsProvider.notifier).patch(
-              ref.read(final9PrefsProvider).prefs.copyWith(planType: 'custom'),
-            );
+        setState(() => _days = day);
+        await context.push(
+          '/app/custom-setup?days=$day&name=${Uri.encodeComponent('Full Body')}',
+        );
+        if (mounted) _refreshCustomSavedCount();
+      } catch (e) {
         if (mounted) {
-          context.push(
-            '/app/custom-setup?days=$day&name=${Uri.encodeComponent('Full Body')}',
-          );
+          showPocketNotice(context, memberFacingError(e), error: true);
         }
-      } else if (mounted) {
-        setState(() => _days = 5);
       }
       return;
     }

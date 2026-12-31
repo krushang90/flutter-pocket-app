@@ -5,7 +5,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
-import '../../../core/network/member_api.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
@@ -17,6 +16,7 @@ import '../../equipment/presentation/equipment_group_card.dart';
 import '../../home/data/plan_generate_payload.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
+import '../../settings/presentation/membership_access.dart';
 import '../../workout/data/session_store.dart';
 import '../data/custom_plan_draft_store.dart';
 import '../data/equipment_draft_store.dart';
@@ -759,7 +759,9 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
 
   Future<void> _openSetup(String location) async {
     await context.push(location);
-    if (mounted) await _load();
+    if (!mounted) return;
+    ref.invalidate(membershipProvider);
+    await _load();
   }
 
   String _customPlanArea(Map<String, dynamic> plan) {
@@ -825,6 +827,7 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
         _plans = [..._plans];
         _plans[index] = _stubForPlan(plan);
       });
+      ref.invalidate(membershipProvider);
       showPocketNotice(context, '$name plan removed');
     } catch (e) {
       if (!mounted) return;
@@ -934,17 +937,7 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
 
   Future<void> _markActive(int index) async {
     try {
-      final membership = await ref.read(memberApiProvider).fetchMembership();
-      final row = membership['membership'];
-      final kind = row is Map ? '${row['kind'] ?? ''}' : '';
-      final status = row is Map ? '${row['status'] ?? ''}' : '';
-      final customOk =
-          kind == 'custom' && (status == 'trial' || status == 'active');
-      if (!customOk) {
-        if (!mounted) return;
-        await context.push('/app/membership-change?custom=1');
-        return;
-      }
+      if (await ensureCustomMembership(context) == null || !mounted) return;
       final plan = normalizeCustomPlanMap(
         Map<String, dynamic>.from(_plans[index]),
       );
@@ -994,6 +987,7 @@ class _CustomPlansScreenState extends ConsumerState<CustomPlansScreen> {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
                 children: [
+                  CustomSetupCard(onReturn: _load),
                   const Text(
                     'One saved plan per area. Use starts it as it is; Edit opens it; New starts blank.',
                     style: TextStyle(color: AppColors.muted, height: 1.35),
@@ -1162,6 +1156,9 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
   var _saving = false;
   String _baselineSnapshot = '';
 
+  /// The day count this page was opened for. It wins over a saved plan once.
+  late int? _wantedDays = widget.initialDays;
+
   @override
   void initState() {
     super.initState();
@@ -1248,7 +1245,9 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
   Future<void> _finishHydrate({int? days, Map<int, Set<String>>? picks}) async {
     if (!mounted) return;
     setState(() {
-      if (days != null) _days = _clampDays(days);
+      final wanted = _wantedDays ?? days;
+      _wantedDays = null;
+      if (wanted != null) _days = _clampDays(wanted);
       if (picks != null) {
         _applyPicksFromMap(picks);
       } else {
@@ -1939,6 +1938,7 @@ class _ReplaceConsentScreenState extends ConsumerState<ReplaceConsentScreen> {
       final custom = pending ?? await repo.loadActiveCustomPlan();
       if (custom != null) {
         await repo.saveCustomConsent(custom);
+        ref.invalidate(membershipProvider);
         final area =
             '${custom['custom_area'] ?? custom['area'] ?? 'full_body'}'.trim();
         await store.clear(area.isEmpty ? 'full_body' : area);

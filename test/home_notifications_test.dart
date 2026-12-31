@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pocket_app/core/network/member_api.dart';
 import 'package:pocket_app/core/storage/pocket_ui_store.dart';
 import 'package:pocket_app/features/home/data/pocket_member_repository.dart';
 import 'package:pocket_app/features/home/presentation/home_screen.dart';
@@ -51,6 +52,24 @@ Map<String, dynamic> _row(String kind, String body, {String id = 'b1'}) => {
       'body': body,
       'read_at': null,
     };
+
+class _FakeApi implements MemberApi {
+  _FakeApi(this.membership);
+
+  final Map<String, dynamic>? membership;
+
+  @override
+  Future<Map<String, dynamic>> fetchMembership() async =>
+      membership ?? (throw Exception('membership offline'));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+const _customActive = {
+  'membership': {'kind': 'custom', 'status': 'active'},
+  'needs_custom_setup': false,
+};
 
 class _FakeRepo implements PocketMemberRepository {
   _FakeRepo(this.rows, {this.fail = false});
@@ -125,6 +144,7 @@ Future<_FakeRepo> _pump(
   Size size = const Size(400, 1600),
   double scale = 1,
   String start = '/app/home',
+  Map<String, dynamic>? membership = const {'can_renew': false},
 }) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
@@ -134,6 +154,7 @@ Future<_FakeRepo> _pump(
     retry: (_, _) => null,
     overrides: [
       pocketMemberRepositoryProvider.overrideWithValue(repo),
+      memberApiProvider.overrideWithValue(_FakeApi(membership)),
       memberDashboardProvider.overrideWith(() => _FakeDashboard(dashboard)),
       final9PrefsProvider.overrideWith(_FakePrefs.new),
       pocketUiProvider.overrideWith(_FakeUi.new),
@@ -240,17 +261,17 @@ void main() {
           local: const LocalNoticeState(),
         );
 
-    test('shows from 15 days left, and is new again at 7 and 3', () {
-      expect(merge(_dash(days: 16)), isEmpty);
+    test('shows from 7 days left, and is new again at 3', () {
+      expect(merge(_dash(days: 15)), isEmpty);
+      expect(merge(_dash(days: 8)), isEmpty);
       expect(merge(_dash()), isEmpty);
       final ids = [
-        for (final days in [15, 8, 7, 4, 3, 0])
+        for (final days in [7, 4, 3, 0])
           merge(_dash(days: days)).single['id'],
       ];
       expect(ids[0], ids[1]);
       expect(ids[2], ids[3]);
-      expect(ids[4], ids[5]);
-      expect(ids.toSet(), hasLength(3));
+      expect(ids.toSet(), hasLength(2));
       expect(
         merge(_dash(days: 7)).single['body'],
         'Your plan ends on $_expires. 7 days left.',
@@ -391,12 +412,14 @@ void main() {
       WidgetTester tester,
       Map<String, dynamic> row, {
       MemberDashboard? dashboard,
+      Map<String, dynamic>? membership = const {'can_renew': false},
     }) =>
         _pump(
           tester,
           dashboard: dashboard ?? _dash(days: 20, kind: 'guided'),
           rows: [row],
           start: '/app/notifications',
+          membership: membership,
         );
 
     testWidgets('View offer opens the offer, Back returns', (tester) async {
@@ -449,12 +472,42 @@ void main() {
       expect(find.text('View offer'), findsOneWidget);
     });
 
+    testWidgets('View offer skips payment when Custom is active', (tester) async {
+      final repo = await open(tester, custom, membership: _customActive);
+      await _tap(tester, find.text('View offer'));
+      expect(find.text('CUSTOM PLANS'), findsOneWidget);
+      expect(repo.marked, ['b1']);
+    });
+
+    testWidgets('View offer says why when the check fails', (tester) async {
+      await open(tester, custom, membership: null);
+      // The notice closes by itself, so do not settle after this tap.
+      await tester.tap(find.text('View offer'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(find.text('Notifications'), findsOneWidget);
+      expect(find.textContaining('membership offline'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('no Renew label when can_renew is false', (tester) async {
+      await open(
+        tester,
+        _row('renewal', 'Your plan ends on $_expires. Renew.'),
+        dashboard: _dash(days: 3),
+      );
+      expect(find.text('Renew'), findsNothing);
+    });
+
     for (final fail in [false, true]) {
       testWidgets('Renew opens Membership, read fails: $fail', (tester) async {
         final repo = await open(
           tester,
           _row('renewal', 'Your plan ends on $_expires. Renew.'),
           dashboard: _dash(days: 3),
+          membership: const {'can_renew': true},
         );
         repo.failRead = fail;
         await _tap(tester, find.text('Renew'));

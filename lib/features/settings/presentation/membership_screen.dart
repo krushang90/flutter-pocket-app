@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/network/member_api.dart';
 import '../../../core/theme/app_colors.dart';
@@ -9,38 +10,13 @@ import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../domain/membership_pricing.dart';
-
-Map<String, dynamic>? membershipRow(Map<String, dynamic>? data) {
-  final membership = data?['membership'];
-  return membership is Map ? Map<String, dynamic>.from(membership) : null;
-}
-
-List<Map<String, dynamic>> membershipPlans(Map<String, dynamic>? data) {
-  return data?['plans'] is List
-      ? (data!['plans'] as List)
-          .whereType<Map>()
-          .map((e) => Map<String, dynamic>.from(e))
-          .toList()
-      : const <Map<String, dynamic>>[];
-}
+import 'membership_access.dart';
 
 String membershipPlanName(List<Map<String, dynamic>> plans, String? code) {
   for (final plan in plans) {
     if ('${plan['code']}' == '$code') return '${plan['name'] ?? code}';
   }
   return code ?? 'Plan';
-}
-
-bool membershipIsTrial(Map<String, dynamic>? row) {
-  return row?['is_trial'] == true || '${row?['status'] ?? ''}' == 'trial';
-}
-
-bool membershipHasCustom(Map<String, dynamic>? data) {
-  final row = membershipRow(data);
-  if (row == null) return false;
-  final status = '${row['status'] ?? ''}';
-  return '${row['kind'] ?? ''}' == 'custom' &&
-      (status == 'trial' || status == 'active');
 }
 
 class MembershipScreen extends ConsumerStatefulWidget {
@@ -93,9 +69,12 @@ class _MembershipScreenState extends ConsumerState<MembershipScreen> {
       if (off != true) return;
     }
     try {
-      final next = await ref.read(memberApiProvider).setMembershipAutoRenew(value);
+      final next = await ref
+          .read(memberApiProvider)
+          .setMembershipAutoRenew(value);
       if (!mounted) return;
       setState(() => _data = next);
+      ref.invalidate(membershipProvider);
     } catch (e) {
       if (!mounted) return;
       showPocketNotice(context, memberFacingError(e), error: true);
@@ -106,94 +85,125 @@ class _MembershipScreenState extends ConsumerState<MembershipScreen> {
   Widget build(BuildContext context) {
     final row = membershipRow(_data);
     final plans = membershipPlans(_data);
-    final kind = '${row?['kind'] ?? 'guided'}' == 'custom' ? 'Custom' : 'Guided';
+    final kind = '${row?['kind'] ?? 'guided'}' == 'custom'
+        ? 'Custom'
+        : 'Guided';
     final trial = membershipIsTrial(row);
     final expires = '${row?['expires_at'] ?? '—'}';
     final nextRenewal = row?['auto_renew'] == true ? expires : 'Off';
-    return Scaffold(
-      backgroundColor: AppColors.canvasGrey,
-      body: SafeArea(
-        child: Column(
-          children: [
-            const PocketNavHeader(title: 'Membership'),
-            Expanded(
-              child: _busy
-                  ? const Center(child: CircularProgressIndicator())
-                  : ListView(
-                      padding: const EdgeInsets.all(16),
-                      children: [
-                        if (_error != null)
-                          Text(_error!, style: const TextStyle(color: AppColors.muted)),
-                        if (row == null)
-                          const Text(
-                            'No membership is on this account yet.',
-                            style: TextStyle(color: AppColors.muted, height: 1.35),
-                          )
-                        else ...[
-                          Text(
-                            '$kind · ${membershipPlanName(plans, '${row['plan_code'] ?? ''}')}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 18,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            'Start ${row['starts_at'] ?? '—'} · Expiry $expires',
-                            style: const TextStyle(color: AppColors.muted),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Next renewal $nextRenewal',
-                            style: const TextStyle(color: AppColors.muted),
-                          ),
-                          if (trial) ...[
-                            const SizedBox(height: 12),
-                            PocketGhostButton(
-                              label: 'Free trial',
-                              onPressed: () => context.push('/app/membership-trial'),
-                            ),
-                          ],
-                          const SizedBox(height: 16),
-                          SwitchListTile(
-                            contentPadding: EdgeInsets.zero,
-                            title: const Text('Auto-renew'),
-                            value: row['auto_renew'] == true,
-                            onChanged: _setAutoRenew,
-                          ),
-                          const SizedBox(height: 12),
-                          PocketPrimaryButton(
-                            label: 'Change plan',
-                            onPressed: () async {
-                              await context.push('/app/membership-change');
-                              if (mounted) _load();
-                            },
-                          ),
-                          const SizedBox(height: 8),
-                          PocketGhostButton(
-                            label: 'Renew',
-                            onPressed: () async {
-                              await context.push('/app/membership-change?intent=renew');
-                              if (mounted) _load();
-                            },
-                          ),
-                          const SizedBox(height: 16),
-                          const Text(
-                            'Payment history',
-                            style: TextStyle(
-                              color: AppColors.navy,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          ..._invoiceRows(),
-                        ],
+    final canChange = membershipAllowedPlans(
+      _data,
+      plans.map(MembershipPlanOption.fromMap).toList(),
+    ).isNotEmpty;
+    Future<void> open(Future<void> Function() page) async {
+      await page();
+      if (mounted) _load();
+    }
+
+    return MembershipPage(
+      title: 'Membership',
+      children: [
+        Expanded(
+          child: _busy
+              ? const Center(child: CircularProgressIndicator())
+              : ListView(
+                  padding: const EdgeInsets.all(16),
+                  children: [
+                    if (_error != null)
+                      Text(
+                        _error!,
+                        style: const TextStyle(color: AppColors.muted),
+                      ),
+                    if (row == null)
+                      const Text(
+                        'No membership is on this account yet.',
+                        style: TextStyle(color: AppColors.muted, height: 1.35),
+                      )
+                    else ...[
+                      Text(
+                        '$kind · ${membershipPlanName(plans, '${row['plan_code'] ?? ''}')}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 18,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Start ${row['starts_at'] ?? '—'} · Expiry $expires',
+                        style: const TextStyle(color: AppColors.muted),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'Next renewal $nextRenewal',
+                        style: const TextStyle(color: AppColors.muted),
+                      ),
+                      if (trial) ...[
+                        const SizedBox(height: 12),
+                        PocketGhostButton(
+                          label: 'Free trial',
+                          onPressed: () =>
+                              context.push('/app/membership-trial'),
+                        ),
                       ],
-                    ),
-            ),
-          ],
+                      const SizedBox(height: 16),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('Auto-renew'),
+                        value: row['auto_renew'] == true,
+                        onChanged: _setAutoRenew,
+                      ),
+                      const SizedBox(height: 12),
+                      if (membershipNeedsCustomSetup(_data))
+                        CustomSetupCard(data: _data, onReturn: _load)
+                      else if (membershipCustomActive(_data)) ...[
+                        PocketGhostButton(
+                          label: 'Set up Custom Plan',
+                          onPressed: () =>
+                              open(() => openCustomSetup(context, _data)),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                      if (canChange)
+                        PocketPrimaryButton(
+                          label: 'Change plan',
+                          onPressed: () => open(
+                            () => context.push('/app/membership-change'),
+                          ),
+                        )
+                      else
+                        const Text(
+                          membershipRenewLater,
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            height: 1.35,
+                          ),
+                        ),
+                      if (membershipCanRenew(_data)) ...[
+                        const SizedBox(height: 8),
+                        PocketGhostButton(
+                          label: 'Renew',
+                          onPressed: () => open(
+                            () => context.push('/app/membership-change'),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      const Text(
+                        'Payment history',
+                        style: TextStyle(
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      ..._invoiceRows(),
+                    ],
+                    const SizedBox(height: 16),
+                    const BackToHomeButton(),
+                  ],
+                ),
         ),
-      ),
+      ],
     );
   }
 
@@ -204,10 +214,7 @@ class _MembershipScreenState extends ConsumerState<MembershipScreen> {
         : const <Map<String, dynamic>>[];
     if (items.isEmpty) {
       return const [
-        Text(
-          'No payments yet.',
-          style: TextStyle(color: AppColors.muted),
-        ),
+        Text('No payments yet.', style: TextStyle(color: AppColors.muted)),
       ];
     }
     return [
@@ -258,64 +265,69 @@ class _MembershipTrialScreenState extends ConsumerState<MembershipTrialScreen> {
   @override
   Widget build(BuildContext context) {
     final row = membershipRow(_data);
-    return Scaffold(
-      backgroundColor: AppColors.canvasGrey,
-      body: SafeArea(
-        child: Column(
-          children: [
-            const PocketNavHeader(title: 'Membership free trial'),
-            Expanded(
-              child: _busy
-                  ? const Center(child: CircularProgressIndicator())
-                  : Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Your free trial ends on ${row?['expires_at'] ?? 'the trial date'}.',
-                            style: const TextStyle(
-                              color: AppColors.navy,
-                              fontSize: 22,
-                              fontWeight: FontWeight.w800,
-                              height: 1.3,
-                            ),
-                          ),
-                          const SizedBox(height: 12),
-                          const Text(
-                            'Guided is on during the trial. Custom Plan needs a Custom membership. Pay to keep your plan after the trial.',
-                            style: TextStyle(color: AppColors.muted, height: 1.35),
-                          ),
-                          const Spacer(),
-                          PocketPrimaryButton(
-                            label: 'Choose a plan',
-                            onPressed: () => context.push('/app/membership-change'),
-                          ),
-                        ],
+    return MembershipPage(
+      title: 'Membership free trial',
+      children: [
+        Expanded(
+          child: _busy
+              ? const Center(child: CircularProgressIndicator())
+              : Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Your free trial ends on ${row?['expires_at'] ?? 'the trial date'}.',
+                        style: const TextStyle(
+                          color: AppColors.navy,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          height: 1.3,
+                        ),
                       ),
-                    ),
-            ),
-          ],
+                      const SizedBox(height: 12),
+                      const Text(
+                        'Guided is on during the trial. Custom Plan needs a Custom membership. Pay to keep your plan after the trial.',
+                        style: TextStyle(color: AppColors.muted, height: 1.35),
+                      ),
+                      const Spacer(),
+                      PocketPrimaryButton(
+                        label: 'Choose a plan',
+                        onPressed: () => context.push('/app/membership-change'),
+                      ),
+                      const SizedBox(height: 8),
+                      const BackToHomeButton(),
+                    ],
+                  ),
+                ),
         ),
-      ),
+      ],
     );
   }
 }
 
 class MembershipChangeScreen extends ConsumerStatefulWidget {
-  const MembershipChangeScreen({super.key, this.intent, this.preferCustom = false});
+  const MembershipChangeScreen({
+    super.key,
+    this.preferCustom = false,
+    this.resume = false,
+  });
 
-  final String? intent;
   final bool preferCustom;
+
+  /// Opened by a Custom flow that waits for `true` after a Custom payment.
+  final bool resume;
 
   @override
   ConsumerState<MembershipChangeScreen> createState() =>
       _MembershipChangeScreenState();
 }
 
-class _MembershipChangeScreenState extends ConsumerState<MembershipChangeScreen> {
+class _MembershipChangeScreenState
+    extends ConsumerState<MembershipChangeScreen> {
   Map<String, dynamic>? _data;
   List<MembershipPlanOption> _plans = const [];
+  List<MembershipPlanOption> _allowed = const [];
   String? _error;
   MembershipPlanOption? _selected;
   final _offer = TextEditingController();
@@ -342,14 +354,16 @@ class _MembershipChangeScreenState extends ConsumerState<MembershipChangeScreen>
     try {
       final data = await ref.read(memberApiProvider).fetchMembership();
       if (!mounted) return;
-      final plans = membershipPlans(data).map(MembershipPlanOption.fromMap).toList()
-        ..sort((a, b) => b.days.compareTo(a.days));
+      final plans =
+          membershipPlans(data).map(MembershipPlanOption.fromMap).toList()
+            ..sort((a, b) => b.days.compareTo(a.days));
       setState(() {
         _data = data;
         _plans = plans;
+        _allowed = membershipAllowedPlans(data, plans);
         _selected = firstPlanSelection(
           plans: plans,
-          row: membershipRow(data),
+          data: data,
           preferCustom: widget.preferCustom,
         );
         _error = plans.isEmpty ? 'No plans to show yet. Try again.' : null;
@@ -388,7 +402,7 @@ class _MembershipChangeScreenState extends ConsumerState<MembershipChangeScreen>
   void _selectKind(String kind) {
     final current = _selected;
     if (current == null || current.kind == kind) return;
-    final options = _plans.where((p) => p.kind == kind).toList();
+    final options = _allowed.where((p) => p.kind == kind).toList();
     if (options.isEmpty) return;
     _select(
       options.firstWhere(
@@ -403,8 +417,8 @@ class _MembershipChangeScreenState extends ConsumerState<MembershipChangeScreen>
     final plan = _selected;
     if (code.isEmpty || plan == null || _applying) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    final renewing = widget.intent == 'renew';
-    if (!renewing && membershipIsPaidActive(membershipRow(_data))) {
+    final intent = membershipOfferIntent(_data, plan.code);
+    if (intent == null) {
       setState(() {
         _applied = null;
         _offerNote = 'Offer codes apply to new plans and renewals only.';
@@ -419,10 +433,12 @@ class _MembershipChangeScreenState extends ConsumerState<MembershipChangeScreen>
     bool stillWanted() =>
         _selected?.code == plan.code && _offer.text.trim() == code;
     try {
-      final priced = await ref.read(memberApiProvider).applyMembershipOffer(
+      final priced = await ref
+          .read(memberApiProvider)
+          .applyMembershipOffer(
             code: code,
             planCode: plan.code,
-            intent: renewing ? 'renew' : 'new',
+            intent: intent,
           );
       if (!mounted) return;
       final amount = num.tryParse('${priced['amount_inr'] ?? ''}');
@@ -445,64 +461,64 @@ class _MembershipChangeScreenState extends ConsumerState<MembershipChangeScreen>
     }
   }
 
-  void _continue(MembershipPlanOption plan) {
-    final intent = widget.intent ?? '';
+  Future<void> _continue(MembershipPlanOption plan) async {
     final offer = _applied?.code ?? '';
-    context.push(
+    // Paying for Guided does not finish a Custom flow.
+    final resume = widget.resume && plan.kind == 'custom';
+    final paid = await context.push<bool>(
       '/app/membership-pay?plan=${Uri.encodeComponent(plan.code)}'
-      '${intent.isEmpty ? '' : '&intent=${Uri.encodeComponent(intent)}'}'
+      '${resume ? '&resume=1' : ''}'
       '${offer.isEmpty ? '' : '&offer=${Uri.encodeComponent(offer)}'}',
     );
+    if (paid == true && mounted && context.canPop()) context.pop(true);
   }
 
   @override
   Widget build(BuildContext context) {
     final selected = _selected;
-    return Scaffold(
-      backgroundColor: AppColors.canvasGrey,
-      body: SafeArea(
-        bottom: false,
-        child: Column(
-          children: [
-            const PocketNavHeader(
-              title: 'Upgrade or change plan',
-              subtitle: 'All prices include GST',
-            ),
-            Expanded(
-              child: _busy
-                  ? const Center(child: CircularProgressIndicator())
-                  : _error != null || selected == null
-                      ? ListView(
-                          padding: const EdgeInsets.all(20),
-                          children: [
-                            Text(
-                              _error ?? 'No plans to show yet. Try again.',
-                              style: const TextStyle(
-                                color: AppColors.muted,
-                                height: 1.35,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            PocketGhostButton(label: 'Retry', onPressed: _retry),
-                          ],
-                        )
-                      : _body(selected),
-            ),
-            if (!_busy && _error == null && selected != null)
-              _PayBar(
-                name: selected.name,
-                amount: _applied?.amount ?? selected.price,
-                onContinue: () => _continue(selected),
-              ),
-          ],
+    final noChoice = _error == null && selected == null;
+    return MembershipPage(
+      title: 'Upgrade or change plan',
+      subtitle: 'All prices include GST',
+      bottomSafe: false,
+      children: [
+        Expanded(
+          child: _busy
+              ? const Center(child: CircularProgressIndicator())
+              : _error != null || selected == null
+              ? ListView(
+                  padding: const EdgeInsets.all(20),
+                  children: [
+                    Text(
+                      _error ?? membershipRenewLater,
+                      style: const TextStyle(
+                        color: AppColors.muted,
+                        height: 1.35,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (!noChoice) ...[
+                      PocketGhostButton(label: 'Retry', onPressed: _retry),
+                      const SizedBox(height: 8),
+                    ],
+                    const BackToHomeButton(),
+                  ],
+                )
+              : _body(selected),
         ),
-      ),
+        if (!_busy && _error == null && selected != null)
+          _PayBar(
+            name: selected.name,
+            amount: _applied?.amount ?? selected.price,
+            onContinue: () => _continue(selected),
+          ),
+      ],
     );
   }
 
   Widget _body(MembershipPlanOption selected) {
     final custom = selected.kind == 'custom';
-    final options = _plans.where((p) => p.kind == selected.kind).toList();
+    final options = _allowed.where((p) => p.kind == selected.kind).toList();
     final best = options.fold<int>(0, (top, p) {
       final save = p.savePercent(_plans);
       return save > top ? save : top;
@@ -510,7 +526,11 @@ class _MembershipChangeScreenState extends ConsumerState<MembershipChangeScreen>
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
       children: [
-        _PlanKindCard(custom: custom, onKind: _selectKind),
+        _PlanKindCard(
+          custom: custom,
+          kinds: {for (final plan in _allowed) plan.kind},
+          onKind: _selectKind,
+        ),
         const SizedBox(height: 18),
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -569,6 +589,8 @@ class _MembershipChangeScreenState extends ConsumerState<MembershipChangeScreen>
               ),
             ),
           ),
+        const SizedBox(height: 14),
+        const BackToHomeButton(),
       ],
     );
   }
@@ -576,9 +598,16 @@ class _MembershipChangeScreenState extends ConsumerState<MembershipChangeScreen>
 
 /// Navy card with the Guided / Custom switch and what each one gives.
 class _PlanKindCard extends StatelessWidget {
-  const _PlanKindCard({required this.custom, required this.onKind});
+  const _PlanKindCard({
+    required this.custom,
+    required this.kinds,
+    required this.onKind,
+  });
 
   final bool custom;
+
+  /// Kinds with at least one plan the member can buy now.
+  final Set<String> kinds;
   final ValueChanged<String> onKind;
 
   /// Text between stars is bold.
@@ -641,8 +670,10 @@ class _PlanKindCard extends StatelessWidget {
             ),
             child: Row(
               children: [
-                _tab('Guided Plan', 'guided', !custom),
-                _tab('Custom Plan', 'custom', custom),
+                if (kinds.contains('guided'))
+                  _tab('Guided Plan', 'guided', !custom),
+                if (kinds.contains('custom'))
+                  _tab('Custom Plan', 'custom', custom),
               ],
             ),
           ),
@@ -824,12 +855,18 @@ class _DurationCard extends StatelessWidget {
                       shape: BoxShape.circle,
                       color: selected ? AppColors.orange : AppColors.card,
                       border: Border.all(
-                        color: selected ? AppColors.orange : AppColors.calendarRest,
+                        color: selected
+                            ? AppColors.orange
+                            : AppColors.calendarRest,
                         width: 2,
                       ),
                     ),
                     child: selected
-                        ? const Icon(Icons.check, size: 16, color: AppColors.onOrange)
+                        ? const Icon(
+                            Icons.check,
+                            size: 16,
+                            color: AppColors.onOrange,
+                          )
                         : null,
                   ),
                 ],
@@ -937,7 +974,10 @@ class _OfferRow extends StatelessWidget {
               borderRadius: BorderRadius.circular(12),
               onTap: busy ? null : onApply,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 17, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 17,
+                  vertical: 10,
+                ),
                 child: busy
                     ? const SizedBox(
                         width: 18,
@@ -1072,16 +1112,19 @@ class MembershipPayScreen extends ConsumerStatefulWidget {
   const MembershipPayScreen({
     super.key,
     required this.planCode,
-    this.intent,
     this.offerCode,
+    this.resume = false,
   });
 
   final String planCode;
-  final String? intent;
   final String? offerCode;
 
+  /// Return `true` after payment instead of opening Payment done.
+  final bool resume;
+
   @override
-  ConsumerState<MembershipPayScreen> createState() => _MembershipPayScreenState();
+  ConsumerState<MembershipPayScreen> createState() =>
+      _MembershipPayScreenState();
 }
 
 class _MembershipPayScreenState extends ConsumerState<MembershipPayScreen> {
@@ -1096,10 +1139,11 @@ class _MembershipPayScreenState extends ConsumerState<MembershipPayScreen> {
       _error = null;
     });
     try {
-      final data = await ref.read(memberApiProvider).checkoutMembership(
+      final data = await ref
+          .read(memberApiProvider)
+          .checkoutMembership(
             planCode: widget.planCode,
             method: _method,
-            intent: widget.intent,
             offerCode: widget.offerCode,
           );
       if (!mounted) return;
@@ -1123,24 +1167,32 @@ class _MembershipPayScreenState extends ConsumerState<MembershipPayScreen> {
       await _startCheckout();
       return;
     }
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final container = ProviderScope.containerOf(context, listen: false);
     try {
       final sandbox = _checkout?['sandbox'] == true;
-      final paid = await ref.read(memberApiProvider).payMembership(
-            paymentId: paymentId,
-            sandbox: sandbox,
-          );
+      final paid = await ref
+          .read(memberApiProvider)
+          .payMembership(paymentId: paymentId, sandbox: sandbox);
+      container.invalidate(memberDashboardProvider);
+      container.invalidate(membershipProvider);
       if (!mounted) return;
-      ref.invalidate(memberDashboardProvider);
-      context.go(
-        '/app/membership-done',
-        extra: paid,
-      );
+      if (widget.resume && context.canPop()) {
+        showPocketNotice(context, 'Payment done. Custom is active.');
+        context.pop(true);
+        return;
+      }
+      context.go('/app/membership-done', extra: paid);
     } catch (e) {
       if (!mounted) return;
       setState(() {
         _error = memberFacingError(e);
         _busy = false;
+        // Refused, so the next try needs a new checkout.
+        if (e is ApiFailure && e.statusCode == 400) _checkout = null;
       });
     }
   }
@@ -1149,71 +1201,75 @@ class _MembershipPayScreenState extends ConsumerState<MembershipPayScreen> {
   Widget build(BuildContext context) {
     final payment = _checkout?['payment'];
     final amount = payment is Map ? payment['amount_inr'] : null;
-    return Scaffold(
-      backgroundColor: AppColors.canvasGrey,
-      body: SafeArea(
-        child: Column(
-          children: [
-            const PocketNavHeader(title: 'Payment'),
-            Expanded(
-              child: ListView(
-                padding: const EdgeInsets.all(16),
-                children: [
-                  Text(
-                    'Pay for ${widget.planCode.replaceAll('_', ' ')} with the store, UPI, or card.',
-                    style: const TextStyle(color: AppColors.muted, height: 1.35),
-                  ),
-                  const SizedBox(height: 12),
-                  for (final method in const [
-                    ('store', 'Store'),
-                    ('upi', 'UPI'),
-                    ('card', 'Card'),
-                  ])
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(method.$2),
-                      trailing: Icon(
-                        _method == method.$1
-                            ? Icons.radio_button_checked
-                            : Icons.radio_button_off,
-                        color: AppColors.navy,
-                      ),
-                      onTap: () => setState(() {
-                        _method = method.$1;
-                        _checkout = null;
-                      }),
-                    ),
-                  if (amount != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'Amount ₹$amount including GST.',
-                      style: const TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                  ],
-                  if (_error != null) ...[
-                    const SizedBox(height: 8),
-                    Text(_error!, style: const TextStyle(color: AppColors.muted)),
-                  ],
-                  const SizedBox(height: 16),
-                  PocketPrimaryButton(
-                    label: _checkout == null ? 'Continue' : 'Pay',
-                    busy: _busy,
-                    onPressed: _busy
-                        ? null
-                        : () {
-                            if (_checkout == null) {
-                              _startCheckout();
-                            } else {
-                              _pay();
-                            }
-                          },
-                  ),
-                ],
+    return MembershipPage(
+      title: 'Payment',
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(
+                'Pay for ${widget.planCode.replaceAll('_', ' ')} with the store, UPI, or card.',
+                style: const TextStyle(color: AppColors.muted, height: 1.35),
               ),
-            ),
-          ],
+              const SizedBox(height: 12),
+              for (final method in const [
+                ('store', 'Store'),
+                ('upi', 'UPI'),
+                ('card', 'Card'),
+              ])
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(method.$2),
+                  trailing: Icon(
+                    _method == method.$1
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off,
+                    color: AppColors.navy,
+                  ),
+                  onTap: () => setState(() {
+                    _method = method.$1;
+                    _checkout = null;
+                  }),
+                ),
+              if (amount != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Amount ₹$amount including GST.',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ],
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: const TextStyle(
+                    color: AppColors.danger,
+                    fontWeight: FontWeight.w600,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 16),
+              PocketPrimaryButton(
+                label: _checkout == null ? 'Continue' : 'Pay',
+                busy: _busy,
+                onPressed: _busy
+                    ? null
+                    : () {
+                        if (_checkout == null) {
+                          _startCheckout();
+                        } else {
+                          _pay();
+                        }
+                      },
+              ),
+              const SizedBox(height: 8),
+              const BackToHomeButton(),
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -1226,52 +1282,57 @@ class MembershipDoneScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final invoice = payload?['invoice'];
-    final invoiceMap =
-        invoice is Map ? Map<String, dynamic>.from(invoice) : const <String, dynamic>{};
+    final invoiceMap = invoice is Map
+        ? Map<String, dynamic>.from(invoice)
+        : const <String, dynamic>{};
     final membership = membershipRow(payload);
-    return Scaffold(
-      backgroundColor: AppColors.canvasGrey,
-      body: SafeArea(
-        child: Column(
-          children: [
-            const PocketNavHeader(title: 'Payment done'),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Payment done. Your membership is active.',
-                      style: TextStyle(
-                        color: AppColors.navy,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        height: 1.3,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'GST invoice ${invoiceMap['invoice_no'] ?? '—'} · ₹${invoiceMap['amount_inr'] ?? '—'} (GST ₹${invoiceMap['gst_inr'] ?? '—'}).',
-                      style: const TextStyle(color: AppColors.muted, height: 1.35),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Plan expiry ${membership?['expires_at'] ?? '—'}.',
-                      style: const TextStyle(color: AppColors.muted, height: 1.35),
-                    ),
-                    const Spacer(),
-                    PocketPrimaryButton(
-                      label: 'Back to membership',
-                      onPressed: () => context.go('/app/membership'),
-                    ),
-                  ],
+    return MembershipPage(
+      title: 'Payment done',
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Payment done. Your membership is active.',
+                  style: TextStyle(
+                    color: AppColors.navy,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                    height: 1.3,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 12),
+                Text(
+                  'GST invoice ${invoiceMap['invoice_no'] ?? '—'} · ₹${invoiceMap['amount_inr'] ?? '—'} (GST ₹${invoiceMap['gst_inr'] ?? '—'}).',
+                  style: const TextStyle(color: AppColors.muted, height: 1.35),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Plan expiry ${membership?['expires_at'] ?? '—'}.',
+                  style: const TextStyle(color: AppColors.muted, height: 1.35),
+                ),
+                const Spacer(),
+                if (membershipCustomActive(payload)) ...[
+                  PocketPrimaryButton(
+                    label: 'Set up Custom Plan',
+                    onPressed: () => openCustomSetup(context, payload),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+                PocketGhostButton(
+                  label: 'Back to membership',
+                  onPressed: () => context.go('/app/membership'),
+                ),
+                const SizedBox(height: 8),
+                const BackToHomeButton(),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -1279,50 +1340,50 @@ class MembershipDoneScreen extends StatelessWidget {
 class MembershipAutoRenewScreen extends StatelessWidget {
   const MembershipAutoRenewScreen({super.key});
 
+  void _close(BuildContext context, bool off) =>
+      context.canPop() ? context.pop(off) : context.go('/app/membership');
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.canvasGrey,
-      body: SafeArea(
-        child: Column(
-          children: [
-            const PocketNavHeader(title: 'Turn off auto-renew?'),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Turn off auto-renew?',
-                      style: TextStyle(
-                        color: AppColors.navy,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'Your plan stays until the expiry date. After that you will need to renew to start workouts.',
-                      style: TextStyle(color: AppColors.muted, height: 1.35),
-                    ),
-                    const Spacer(),
-                    PocketPrimaryButton(
-                      label: 'Turn off auto-renew',
-                      onPressed: () => Navigator.pop(context, true),
-                    ),
-                    const SizedBox(height: 8),
-                    PocketGhostButton(
-                      label: 'Keep auto-renew',
-                      onPressed: () => Navigator.pop(context, false),
-                    ),
-                  ],
+    return MembershipPage(
+      title: 'Turn off auto-renew?',
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Turn off auto-renew?',
+                  style: TextStyle(
+                    color: AppColors.navy,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-              ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Your plan stays until the expiry date. After that you will need to renew to start workouts.',
+                  style: TextStyle(color: AppColors.muted, height: 1.35),
+                ),
+                const Spacer(),
+                PocketPrimaryButton(
+                  label: 'Turn off auto-renew',
+                  onPressed: () => _close(context, true),
+                ),
+                const SizedBox(height: 8),
+                PocketGhostButton(
+                  label: 'Keep auto-renew',
+                  onPressed: () => _close(context, false),
+                ),
+                const SizedBox(height: 8),
+                const BackToHomeButton(),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

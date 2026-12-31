@@ -20,8 +20,8 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | H02 | `/app/muscle-focus` | `GET /members/me/progress` | `muscle_focus_daily` | — |
 | H03 | `/app/calendar-focus` | `GET /sessions/week` | week dots | — |
 | H04 | `/app/day-detail` | plan day + session history | exercise `figure_url` / `image_url` (not equipment stills) | `rest.body` on rest days |
-| H06 | `/app/notifications` | `GET /notifications`, `POST /notifications/:id/read` | `member_notifications` kept 30 days | unread bold; Renew → Membership; View offer → `/app/membership-change?custom=1`; active Custom members get Open Custom plans; the page opens before the read call |
-| H05 / H07 | `/app/notifications` | dashboard `membership_*`, OS notification permission | read keys on the phone | no Home cards. Plan ending in 15 days or less, plan ended, and phone notifications off are added by the app and count on the bell. **Turn on** asks permission, then opens phone settings; refused = read for 7 days |
+| H06 | `/app/notifications` | `GET /notifications`, `POST /notifications/:id/read` | `member_notifications` kept 30 days | unread bold; Renew → Membership, only with `can_renew`; View offer checks the membership, then opens T21 with Custom or the Custom pages; active Custom members get Open Custom plans; the page opens before the read call |
+| H05 / H07 | `/app/notifications` | dashboard `membership_*`, OS notification permission | read keys on the phone | no Home cards. Plan ending in 7 days or less, plan ended, and phone notifications off are added by the app and count on the bell. **Turn on** asks permission, then opens phone settings; refused = read for 7 days |
 | T09–T12 | `/app/help`, `/app/help-answer`, `/app/my-voice` | `GET /catalog/help`, `/catalog/voice-topics`, `POST /members/me/voice` | `help_*`, `my_voice_*` | latest Q&A `_3` |
 | W01 | `/app/workout` | today payload + `POST /sessions/start` | rest disables Start unless Rule 9 shift | Header shows live date, week strip, day, level, focus, muscles, minutes, sets, and kcal when present. Filter chips filter the live groups. Start workout sits at the bottom with live minutes. Start/resume lands here. Before start, rows tap to How to. During a session, Remaining rows open log/hold/cardio/Pro in any order. Cards show Done / Skipped / Remaining / Not done and a favourite heart except cardio. **Exit workout** or system back asks Pause or End. Finished rows tap to How to. Swap stays on the log screen. |
 | W02 | `/app/workout-medical` | `GET /members/me/injuries\|medical` | member ticks | **I'm ready** / **Update my health info** |
@@ -62,8 +62,8 @@ Out this round: partner-gym linking/classes, Superadmin panel, FCM / local devic
 | T15 | `/app/favourites` | `GET/PUT /members/me/favourites` | thumbs | Rule 21 |
 | T16 | `/app/reminders` | `GET/PUT /members/me/reminders` | `member_reminders` | times persist |
 | T17–T19 | legal / delete / restore | `app_content`, `POST /members/me/delete\|restore` | 30-day pause | `delete.body` |
-| T20 | `/app/membership` | `GET /members/me/membership` + invoices | `member_memberships`, `membership_invoices` | Guided/Custom, start, expiry, Auto-renew, Payment history |
-| T21 | `/app/membership-change` | `POST /members/me/membership/checkout\|offer` | 8 priced plans | Upgrade or change plan |
+| T20 | `/app/membership` | `GET /members/me/membership` + invoices | `member_memberships`, `membership_invoices` | Guided/Custom, start, expiry, Auto-renew, Payment history. Renew needs `can_renew`; Set up Custom Plan for Custom members; T20–T25 Back falls back to Home |
+| T21 | `/app/membership-change` | `POST /members/me/membership/checkout\|offer` | 8 priced plans | Upgrade or change plan; only plans the backend accepts now. `resume=1` returns to the Custom flow after payment |
 | T22 | `/app/membership-pay` | `POST /members/me/membership/pay` | `membership_payments` | Store, UPI, or card |
 | T23 | `/app/membership-done` | pay response invoice | `membership_invoices` | GST invoice |
 | T24 | `/app/membership-autorenew` | `PATCH /members/me/membership` | `auto_renew` | Turn off auto-renew? |
@@ -113,6 +113,10 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2026-12-31) — Membership and Custom flow
+- [x] Follow the new backend membership rules (`Pocketgym-app` `daeca64`): read `can_renew`, `can_upgrade_to_custom` and `needs_custom_setup`; offer only plans the backend accepts; show Renew only when `can_renew` is true. Every membership page can be left, with Home as the fallback. Plan Setup Custom, the day switch, Custom Use and View offer check the membership first and continue after payment. A Custom setup card shows until a plan is designed. Flutter only.
+- [x] `flutter analyze --no-pub`: 7 pre-existing infos, 0 errors. `flutter test --no-pub`: 206 passed, 4 skipped (image renders). x64 release build (still `0.1.25+26`) installed and launched on `emulator-5554`. The flows were checked in widget tests with a fake API, not with a live member; that the live API sends `can_renew` is not checked.
 
 ## This run (2026-12-31) — View offer button
 - [x] View offer in Notifications opens the Custom offer page at once, even when the read call is slow or fails. Active Custom members go to Custom plans. Flutter only.

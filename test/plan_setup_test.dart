@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pocket_app/core/network/member_api.dart';
 import 'package:pocket_app/core/theme/app_theme.dart';
 import 'package:pocket_app/core/widgets/pocket_canvas.dart';
 import 'package:pocket_app/features/catalog/data/catalog_repository.dart';
@@ -118,6 +119,14 @@ class _FakeCatalog implements CatalogRepository {
 
   @override
   Future<Map<String, String>> fetchContentMap() async => const {};
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeApi implements MemberApi {
+  @override
+  Future<Map<String, dynamic>> fetchMembership() async => {};
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -243,6 +252,7 @@ Future<_Env> _pump(
     retry: (_, _) => null,
     overrides: [
       catalogRepositoryProvider.overrideWithValue(_FakeCatalog()),
+      memberApiProvider.overrideWithValue(_FakeApi()),
       memberDashboardProvider
           .overrideWith(() => _FakeDashboard(level, days, place)),
       final9PrefsProvider.overrideWith(() => prefs),
