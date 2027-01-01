@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,13 +5,15 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/profile/height_units.dart';
 import '../../../core/profile/member_profile.dart';
-import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../address/data/places_provider.dart';
 import '../../address/presentation/place_fields.dart';
 import '../../auth/domain/auth_models.dart';
+import '../../auth/presentation/auth_controller.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/validation/field_validators.dart';
+import '../../../core/validation/input_formatters.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../home/data/pocket_member_repository.dart';
@@ -43,27 +44,12 @@ String reminderPreviewCopy({required int hour, required bool emojis}) {
   return '$greeting$sun · Time for your workout.';
 }
 
-String _plainBody(dynamic value, String fallback) {
-  final n = num.tryParse('${value ?? ''}');
-  if (n == null) return fallback;
-  return n == n.roundToDouble() ? '${n.round()}' : '$n';
-}
-
-class _PhoneSpaceFormatter extends TextInputFormatter {
-  const _PhoneSpaceFormatter();
-
-  @override
-  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
-    final digits = newValue.text.replaceAll(RegExp(r'\D'), '');
-    final clipped = digits.length > 10 ? digits.substring(0, 10) : digits;
-    final text = clipped.length <= 5
-        ? clipped
-        : '${clipped.substring(0, 5)} ${clipped.substring(5)}';
-    return TextEditingValue(
-      text: text,
-      selection: TextSelection.collapsed(offset: text.length),
-    );
-  }
+void _showSaveError(BuildContext context, Object error) {
+  showPocketNotice(
+    context,
+    memberFacingError(error, 'Could not save. Try again.'),
+    error: true,
+  );
 }
 
 class _SettingsScaffold extends StatelessWidget {
@@ -117,6 +103,7 @@ class NameEditScreen extends ConsumerStatefulWidget {
 class _NameEditScreenState extends ConsumerState<NameEditScreen> {
   late final TextEditingController _name;
   var _busy = false;
+  var _showError = false;
 
   @override
   void initState() {
@@ -141,8 +128,9 @@ class _NameEditScreenState extends ConsumerState<NameEditScreen> {
         busy: _busy,
         onPressed: () async {
           final name = _name.text.trim();
-          if (name.isEmpty) {
-            showPocketNotice(context, 'Enter your name.');
+          if (nameError(name) != null) {
+            setState(() => _showError = true);
+            scrollToFirstError(context);
             return;
           }
           setState(() => _busy = true);
@@ -152,7 +140,8 @@ class _NameEditScreenState extends ConsumerState<NameEditScreen> {
             });
             await ref.read(memberDashboardProvider.notifier).refresh();
             if (context.mounted) context.pop();
-          } catch (_) {
+          } catch (e) {
+            if (context.mounted) _showSaveError(context, e);
           } finally {
             if (mounted) setState(() => _busy = false);
           }
@@ -165,6 +154,12 @@ class _NameEditScreenState extends ConsumerState<NameEditScreen> {
           PocketTextField(
             controller: _name,
             hint: 'Rahul Sharma',
+            errorText: _showError ? nameError(_name.text) : null,
+            keyboardType: TextInputType.name,
+            textCapitalization: TextCapitalization.words,
+            autofillHints: const [AutofillHints.name],
+            inputFormatters: nameInputFormatters,
+            onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 8),
           const Text(
@@ -192,6 +187,16 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
   var _state = '';
   var _city = '';
   var _busy = false;
+  var _showErrors = false;
+
+  Map<AddressField, String> get _errors => addressFormErrors(
+        house: _house.text,
+        area: _area.text,
+        country: _country,
+        state: _state,
+        city: _city,
+        postal: _pin.text,
+      );
 
   Map<String, dynamic> _nested() {
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
@@ -257,17 +262,16 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final errors = _showErrors ? _errors : const <AddressField, String>{};
     return _SettingsScaffold(
       title: 'Address',
       action: PocketPrimaryButton(
         label: 'Save',
         busy: _busy,
         onPressed: () async {
-          if (_house.text.trim().isEmpty ||
-              _state.trim().isEmpty ||
-              _city.trim().isEmpty ||
-              _pin.text.trim().length != 6) {
-            showPocketNotice(context, 'Full address is required.');
+          if (_errors.isNotEmpty) {
+            setState(() => _showErrors = true);
+            scrollToFirstError(context);
             return;
           }
           setState(() => _busy = true);
@@ -287,9 +291,7 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
             await ref.read(memberDashboardProvider.notifier).refresh();
             if (context.mounted) context.pop();
           } catch (e) {
-            if (context.mounted) {
-              showPocketNotice(context, memberFacingError(e), error: true);
-            }
+            if (context.mounted) _showSaveError(context, e);
           } finally {
             if (mounted) setState(() => _busy = false);
           }
@@ -313,15 +315,30 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
           ),
           const SizedBox(height: 14),
           const PocketFieldLabel('House / flat, street'),
-          PocketTextField(controller: _house, hint: '12, MG Road'),
+          PocketTextField(
+            controller: _house,
+            hint: '12, MG Road',
+            errorText: errors[AddressField.house],
+            textCapitalization: TextCapitalization.words,
+            inputFormatters: houseInputFormatters,
+            onChanged: (_) => setState(() {}),
+          ),
           const SizedBox(height: 12),
           const PocketFieldLabel('Area'),
-          PocketTextField(controller: _area, hint: 'Shivajinagar'),
+          PocketTextField(
+            controller: _area,
+            hint: 'Shivajinagar',
+            errorText: errors[AddressField.area],
+            textCapitalization: TextCapitalization.words,
+            inputFormatters: areaInputFormatters,
+            onChanged: (_) => setState(() {}),
+          ),
           const SizedBox(height: 12),
           PlaceFields(
             country: _country,
             state: _state,
             city: _city,
+            errors: errors,
             onChanged: (place) => setState(() {
               _country = place.country;
               _state = place.state;
@@ -329,11 +346,17 @@ class _AddressEditScreenState extends ConsumerState<AddressEditScreen> {
             }),
           ),
           const SizedBox(height: 12),
-          const PocketFieldLabel('PIN code'),
+          PocketFieldLabel(postalLabel(_country)),
           PocketTextField(
             controller: _pin,
-            hint: '411005',
-            keyboardType: TextInputType.number,
+            hint: isIndia(_country) ? '411005' : null,
+            errorText: errors[AddressField.postal],
+            keyboardType: postalDigits(_country) == null
+                ? TextInputType.text
+                : TextInputType.number,
+            textCapitalization: TextCapitalization.characters,
+            inputFormatters: postalInputFormatters(_country),
+            onChanged: (_) => setState(() {}),
           ),
         ],
       ),
@@ -351,7 +374,11 @@ class ChangeMobileScreen extends ConsumerStatefulWidget {
 class _ChangeMobileScreenState extends ConsumerState<ChangeMobileScreen> {
   final _phone = TextEditingController();
   var _code = '';
-  var _sent = false;
+  var _busy = false;
+  var _showErrors = false;
+
+  /// Number the OTP went to. A different number needs a new OTP.
+  String? _sentTo;
 
   @override
   void dispose() {
@@ -359,41 +386,63 @@ class _ChangeMobileScreenState extends ConsumerState<ChangeMobileScreen> {
     super.dispose();
   }
 
+  String? get _phoneError {
+    final nested =
+        memberProfileMap(ref.read(memberDashboardProvider).value?.profile ?? {});
+    final current =
+        nested['phone'] ?? nested['mobile'] ?? ref.read(authControllerProvider).phone;
+    return newPhoneError(_phone.text, current: '${current ?? ''}');
+  }
+
+  void _phoneChanged() {
+    setState(() {
+      if (_sentTo == null || _sentTo == digitsOf(_phone.text)) return;
+      _sentTo = null;
+      _code = '';
+      _showErrors = false;
+    });
+  }
+
+  Future<void> _submit() async {
+    final sent = _sentTo != null;
+    if (_phoneError != null || (sent && otpError(_code) != null)) {
+      setState(() => _showErrors = true);
+      scrollToFirstError(context);
+      return;
+    }
+    final phone = digitsOf(_phone.text);
+    final api = ref.read(pocketMemberRepositoryProvider).memberApi;
+    setState(() {
+      _busy = true;
+      _showErrors = false;
+    });
+    try {
+      if (!sent) {
+        await api.requestPhoneChange(phone);
+        if (mounted && digitsOf(_phone.text) == phone) {
+          setState(() => _sentTo = phone);
+        }
+        return;
+      }
+      await api.verifyPhoneChange(phone: phone, code: _code);
+      await ref.read(memberDashboardProvider.notifier).refresh();
+      if (mounted) context.pop();
+    } catch (e) {
+      if (mounted) _showSaveError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final sent = _sentTo != null;
     return _SettingsScaffold(
       title: 'Change mobile',
       action: PocketPrimaryButton(
-        label: 'Verify and save',
-        onPressed: () async {
-          final phone = _phone.text.replaceAll(RegExp(r'\D'), '');
-          if (!_sent) {
-            if (phone.length != 10) {
-              showPocketNotice(context, 'Enter a 10-digit mobile number.');
-              return;
-            }
-            try {
-              await ref
-                  .read(pocketMemberRepositoryProvider)
-                  .memberApi
-                  .requestPhoneChange(phone);
-              if (mounted) setState(() => _sent = true);
-            } catch (e) {
-              if (mounted) showPocketNotice(this.context, '$e');
-            }
-            return;
-          }
-          try {
-            await ref.read(pocketMemberRepositoryProvider).memberApi.verifyPhoneChange(
-                  phone: phone,
-                  code: _code,
-                );
-            await ref.read(memberDashboardProvider.notifier).refresh();
-            if (mounted) this.context.pop();
-          } catch (e) {
-            if (mounted) showPocketNotice(this.context, '$e');
-          }
-        },
+        label: sent ? 'Verify and save' : 'Send OTP',
+        busy: _busy,
+        onPressed: _submit,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -402,16 +451,23 @@ class _ChangeMobileScreenState extends ConsumerState<ChangeMobileScreen> {
           PocketTextField(
             controller: _phone,
             hint: '98765 11111',
+            errorText: _showErrors ? _phoneError : null,
             keyboardType: TextInputType.phone,
-            inputFormatters: const [_PhoneSpaceFormatter()],
+            inputFormatters: const [PhoneInputFormatter(spaced: true)],
+            onChanged: (_) => _phoneChanged(),
           ),
           const SizedBox(height: 8),
           const Text(
             "We'll send an OTP to the new number. After it's verified, only the new number logs in.",
             style: TextStyle(color: AppColors.muted, height: 1.35),
           ),
-          const SizedBox(height: 16),
-          PocketOtpBoxes(onChanged: (value) => setState(() => _code = value)),
+          if (sent) ...[
+            const SizedBox(height: 16),
+            PocketOtpBoxes(
+              errorText: _showErrors ? otpError(_code) : null,
+              onChanged: (value) => setState(() => _code = value),
+            ),
+          ],
         ],
       ),
     );
@@ -428,8 +484,11 @@ class EmailEditScreen extends ConsumerStatefulWidget {
 class _EmailEditScreenState extends ConsumerState<EmailEditScreen> {
   late final TextEditingController _email;
   var _busy = false;
-  var _sent = false;
   var _code = '';
+  var _showErrors = false;
+
+  /// Email the code went to. A different email needs a new code.
+  String? _sentTo;
 
   @override
   void initState() {
@@ -446,37 +505,55 @@ class _EmailEditScreenState extends ConsumerState<EmailEditScreen> {
     super.dispose();
   }
 
+  void _emailChanged() {
+    setState(() {
+      if (_sentTo == null || _sentTo == _email.text.trim()) return;
+      _sentTo = null;
+      _code = '';
+      _showErrors = false;
+    });
+  }
+
+  Future<void> _submit() async {
+    final sent = _sentTo != null;
+    final email = _email.text.trim();
+    if (emailError(email) != null || (sent && otpError(_code) != null)) {
+      setState(() => _showErrors = true);
+      scrollToFirstError(context);
+      return;
+    }
+    final api = ref.read(pocketMemberRepositoryProvider).memberApi;
+    setState(() {
+      _busy = true;
+      _showErrors = false;
+    });
+    try {
+      if (!sent) {
+        await api.requestEmailChange(email);
+        if (mounted && _email.text.trim() == email) {
+          setState(() => _sentTo = email);
+        }
+        return;
+      }
+      await api.verifyEmailChange(email: email, code: _code);
+      await ref.read(memberDashboardProvider.notifier).refresh();
+      if (mounted) context.pop();
+    } catch (e) {
+      if (mounted) _showSaveError(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final sent = _sentTo != null;
     return _SettingsScaffold(
       title: 'Email',
       action: PocketPrimaryButton(
-        label: _sent ? 'Verify and save' : 'Send verification',
+        label: sent ? 'Verify and save' : 'Send verification',
         busy: _busy,
-        onPressed: () async {
-          setState(() => _busy = true);
-          try {
-            final email = _email.text.trim();
-            if (!_sent) {
-              await ref
-                  .read(pocketMemberRepositoryProvider)
-                  .memberApi
-                  .requestEmailChange(email);
-              if (mounted) setState(() => _sent = true);
-            } else {
-              await ref.read(pocketMemberRepositoryProvider).memberApi.verifyEmailChange(
-                    email: email,
-                    code: _code,
-                  );
-              await ref.read(memberDashboardProvider.notifier).refresh();
-              if (mounted) this.context.pop();
-            }
-          } on ApiFailure catch (e) {
-            if (mounted) showPocketNotice(this.context, e.message);
-          } finally {
-            if (mounted) setState(() => _busy = false);
-          }
-        },
+        onPressed: _submit,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -504,20 +581,27 @@ class _EmailEditScreenState extends ConsumerState<EmailEditScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          const PocketFieldLabel('Email (optional)'),
+          const PocketFieldLabel('Email'),
           PocketTextField(
             controller: _email,
             hint: 'you@email.com',
+            errorText: _showErrors ? emailError(_email.text) : null,
             keyboardType: TextInputType.emailAddress,
+            autofillHints: const [AutofillHints.email],
+            inputFormatters: emailInputFormatters,
+            onChanged: (_) => _emailChanged(),
           ),
           const SizedBox(height: 8),
           const Text(
             "We'll send a code or link. The new email is saved only once it's verified; until then your old one stays.",
             style: TextStyle(color: AppColors.muted, height: 1.35),
           ),
-          if (_sent) ...[
+          if (sent) ...[
             const SizedBox(height: 16),
-            PocketOtpBoxes(onChanged: (value) => setState(() => _code = value)),
+            PocketOtpBoxes(
+              errorText: _showErrors ? otpError(_code) : null,
+              onChanged: (value) => setState(() => _code = value),
+            ),
           ],
         ],
       ),
@@ -535,6 +619,7 @@ class DobEditScreen extends ConsumerStatefulWidget {
 class _DobEditScreenState extends ConsumerState<DobEditScreen> {
   var _iso = '';
   var _busy = false;
+  var _showError = false;
 
   @override
   void initState() {
@@ -554,8 +639,9 @@ class _DobEditScreenState extends ConsumerState<DobEditScreen> {
         busy: _busy,
         onPressed: () async {
           final iso = parseDobInput(_iso);
-          if (iso == null) {
-            showPocketNotice(context, 'Select a valid date of birth.');
+          if (iso == null || dobError(iso) != null) {
+            setState(() => _showError = true);
+            scrollToFirstError(context);
             return;
           }
           setState(() => _busy = true);
@@ -580,7 +666,8 @@ class _DobEditScreenState extends ConsumerState<DobEditScreen> {
             }
             await ref.read(memberDashboardProvider.notifier).refresh();
             if (context.mounted) context.pop();
-          } on ApiFailure catch (_) {
+          } catch (e) {
+            if (context.mounted) _showSaveError(context, e);
           } finally {
             if (mounted) setState(() => _busy = false);
           }
@@ -592,6 +679,7 @@ class _DobEditScreenState extends ConsumerState<DobEditScreen> {
           const PocketFieldLabel('Date of birth'),
           PocketDobField(
             iso: _iso,
+            errorText: _showError ? dobError(_iso) : null,
             onPicked: (iso) => setState(() => _iso = iso),
           ),
           const SizedBox(height: 8),
@@ -621,14 +709,15 @@ class GenderEditScreen extends ConsumerStatefulWidget {
 }
 
 class _GenderEditScreenState extends ConsumerState<GenderEditScreen> {
+  /// Empty until one is saved or chosen.
   late String _gender;
+  var _busy = false;
+  var _showError = false;
 
   @override
   void initState() {
     super.initState();
-    final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
-    final nested = memberProfileMap(profile);
-    _gender = '${nested['gender'] ?? 'male'}'.toLowerCase();
+    _gender = memberGender(ref.read(memberDashboardProvider).value?.profile);
   }
 
   @override
@@ -637,17 +726,29 @@ class _GenderEditScreenState extends ConsumerState<GenderEditScreen> {
       title: 'Gender',
       action: PocketPrimaryButton(
         label: 'Save',
+        busy: _busy,
         onPressed: () async {
+          if (_gender.isEmpty) {
+            setState(() => _showError = true);
+            scrollToFirstError(context);
+            return;
+          }
+          setState(() => _busy = true);
           try {
             await ref.read(pocketMemberRepositoryProvider).updateProfile({
               'gender': _gender,
             });
             await ref.read(memberDashboardProvider.notifier).refresh();
-          } catch (_) {}
-          if (context.mounted) context.pop();
+            if (context.mounted) context.pop();
+          } catch (e) {
+            if (context.mounted) _showSaveError(context, e);
+          } finally {
+            if (mounted) setState(() => _busy = false);
+          }
         },
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final option in const [
             ('male', 'Male'),
@@ -660,6 +761,10 @@ class _GenderEditScreenState extends ConsumerState<GenderEditScreen> {
               selected: _gender == option.$1,
               onTap: () => setState(() => _gender = option.$1),
             ),
+          if (_showError && _gender.isEmpty) ...[
+            const PocketFieldError('Choose a gender.'),
+            const SizedBox(height: 12),
+          ],
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(14),
@@ -693,19 +798,38 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
   /// Always cm. The fields only show it in the chosen unit.
   var _heightCm = 0.0;
   late final TextEditingController _weight;
+
+  /// Always kg, like [_heightCm]. Null when the field has no number.
+  double? _weightKg;
   String _weightUnit = 'kg';
   String _heightUnit = 'cm';
   var _busy = false;
+  var _showErrors = false;
+
+  String? get _weightError {
+    final kg = _weightKg;
+    return weightError(
+      kg == null ? null : weightFromKg(kg, _weightUnit),
+      unit: _weightUnit,
+    );
+  }
 
   @override
   void initState() {
     super.initState();
     final profile = ref.read(memberDashboardProvider).value?.profile ?? {};
     final nested = memberProfileMap(profile);
-    _height = TextEditingController(text: _plainBody(nested['height_cm'], ''));
-    _heightCm = double.tryParse(_height.text) ?? 0;
-    _weight = TextEditingController(text: _plainBody(nested['weight_kg'], ''));
+    _heightCm = parseNumber('${nested['height_cm'] ?? ''}') ?? 0;
+    _height = TextEditingController(
+      text: _heightCm <= 0 ? '' : '${_heightCm.round()}',
+    );
     _weightUnit = ref.read(final9PrefsProvider).prefs.weightUnit;
+    // The profile is always in kg; the field shows the chosen unit.
+    final kg = parseNumber('${nested['weight_kg'] ?? ''}') ?? 0;
+    _weightKg = kg <= 0 ? null : kg;
+    _weight = TextEditingController(
+      text: kg <= 0 ? '' : formatOneDecimal(weightFromKg(kg, _weightUnit)),
+    );
   }
 
   @override
@@ -715,6 +839,21 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
     _inches.dispose();
     _weight.dispose();
     super.dispose();
+  }
+
+  void _setWeightUnit(String unit) {
+    if (_weightUnit == unit) return;
+    setState(() {
+      _weight.text = convertWeightText(_weight.text, _weightUnit, unit);
+      _weightUnit = unit;
+    });
+  }
+
+  void _readWeight(String text) {
+    final value = parseNumber(text);
+    setState(() {
+      _weightKg = value == null ? null : weightToKg(value, _weightUnit);
+    });
   }
 
   void _setHeightUnit(String unit) {
@@ -732,31 +871,31 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
   void _readHeight() {
     setState(() {
       _heightCm = _heightUnit == 'ft'
-          ? cmFromFeetInches(
-              double.tryParse(_feet.text) ?? 0,
-              double.tryParse(_inches.text) ?? 0,
-            )
-          : double.tryParse(_height.text) ?? 0;
+          ? cmFromFeetInchesText(_feet.text, _inches.text)
+          : parseNumber(_height.text) ?? 0;
     });
   }
 
   @override
   Widget build(BuildContext context) {
+    final heightError = _showErrors ? heightCmError(_heightCm) : null;
+    final imperialErrors = heightError == null
+        ? (feet: null, inches: null)
+        : feetInchesErrors(_feet.text, _inches.text);
     return _SettingsScaffold(
       title: 'My Body',
       action: PocketPrimaryButton(
         label: 'Save',
         busy: _busy,
         onPressed: () async {
+          if (_weightError != null || heightCmError(_heightCm) != null) {
+            setState(() => _showErrors = true);
+            scrollToFirstError(context);
+            return;
+          }
+          final weightKg = _weightKg!;
           setState(() => _busy = true);
           try {
-            final weightRaw = double.tryParse(_weight.text) ?? 0;
-            final weightKg = _weightUnit == 'lb' ? weightRaw / 2.2 : weightRaw;
-            if (!isValidHeightCm(_heightCm) || weightKg < 20) {
-              if (mounted) setState(() => _busy = false);
-              showPocketNotice(context, 'Check height and weight.');
-              return;
-            }
             await ref.read(pocketMemberRepositoryProvider).updateProfile({
               'height_cm': _heightCm,
               'weight_kg': weightKg,
@@ -768,7 +907,8 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
                 );
             await ref.read(memberDashboardProvider.notifier).refresh();
             if (context.mounted) context.pop();
-          } catch (_) {
+          } catch (e) {
+            if (context.mounted) _showSaveError(context, e);
           } finally {
             if (mounted) setState(() => _busy = false);
           }
@@ -785,7 +925,7 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
                 child: PocketPill(
                   label: 'kg',
                   selected: _weightUnit == 'kg',
-                  onTap: () => setState(() => _weightUnit = 'kg'),
+                  onTap: () => _setWeightUnit('kg'),
                 ),
               ),
               const SizedBox(width: 8),
@@ -793,7 +933,7 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
                 child: PocketPill(
                   label: 'lb',
                   selected: _weightUnit == 'lb',
-                  onTap: () => setState(() => _weightUnit = 'lb'),
+                  onTap: () => _setWeightUnit('lb'),
                 ),
               ),
             ],
@@ -802,8 +942,10 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
           const PocketFieldLabel('Body weight'),
           PocketTextField(
             controller: _weight,
-            keyboardType: TextInputType.number,
-            onChanged: (_) => setState(() {}),
+            errorText: _showErrors ? _weightError : null,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: weightInputFormatters,
+            onChanged: _readWeight,
           ),
           const Text(
             'Asked again every 10 workouts',
@@ -835,11 +977,14 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
           const PocketFieldLabel('Height'),
           if (_heightUnit == 'ft')
             Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   child: PocketTextField(
                     controller: _feet,
                     hint: 'ft',
+                    errorText: imperialErrors.feet,
+                    inputFormatters: [NumberInputFormatter(digits: 1)],
                     keyboardType: TextInputType.number,
                     onChanged: (_) => _readHeight(),
                   ),
@@ -849,6 +994,8 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
                   child: PocketTextField(
                     controller: _inches,
                     hint: 'in',
+                    errorText: imperialErrors.inches,
+                    inputFormatters: [NumberInputFormatter(digits: 2)],
                     keyboardType: TextInputType.number,
                     onChanged: (_) => _readHeight(),
                   ),
@@ -858,6 +1005,8 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
           else
             PocketTextField(
               controller: _height,
+              errorText: heightError,
+              inputFormatters: [NumberInputFormatter(digits: 3)],
               keyboardType: TextInputType.number,
               onChanged: (_) => _readHeight(),
             ),
@@ -874,7 +1023,7 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
                 const Text('BMI', style: TextStyle(color: AppColors.muted, fontWeight: FontWeight.w700)),
                 const Spacer(),
                 Text(
-                  _bmi().toStringAsFixed(1),
+                  bmiText(_weightKg, _heightCm),
                   style: const TextStyle(
                     color: AppColors.navy,
                     fontWeight: FontWeight.w800,
@@ -887,14 +1036,6 @@ class _MyBodyScreenState extends ConsumerState<MyBodyScreen> {
         ],
       ),
     );
-  }
-
-  double _bmi() {
-    final weightRaw = double.tryParse(_weight.text) ?? 0;
-    final weightKg = _weightUnit == 'lb' ? weightRaw / 2.2 : weightRaw;
-    final h = _heightCm / 100;
-    if (h <= 0) return 0;
-    return weightKg / (h * h);
   }
 }
 

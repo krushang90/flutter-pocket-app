@@ -1,5 +1,29 @@
 # CHANGELOG
 
+## 2027-01-01 — Phone Back works like the app's back button
+- **What:** The phone's Back (button and swipe) runs the same action as the top-left back button on every screen that has one (`PocketBackScope`, used by `PocketNavHeader`). Signup goes one step back and keeps the answers, its first step and OTP go to Login, and exercise screens go to the workout list. The Email tab on Login goes to the Mobile tab. Workout, Plan Setup and Settings tabs go to Home; Home closes the app. An open sheet closes first.
+- **Fixed:** Back closed the app from signup, OTP, the tabs and pages with nothing below them.
+- **Why:** Client request.
+- **Risk:** Medium. Touches Back on every screen. Screens without a back button (Workout done, Workout paused, weight check, rating, plan building in signup) are unchanged. Tabs, My Body, Name, My Equipment, an exercise screen and the Exit workout sheet were checked with Android's Back on the emulator using sample data; Login was checked in the real app. Signup, OTP and the unsaved My Equipment sheet were checked in tests only. Not in a `dist` APK yet.
+
+## 2027-01-01 — BMI and empty profile data
+- **What:** Signup and My Body share one BMI calculation, which shows `–` when weight or height is missing or impossible. My Body, Name, Address, Date of birth, Gender and Email open only after the profile has loaded, with a loader, or an error and Retry. Switching kg / lb converts the typed number. Signup starts with empty weight and height instead of 70 / 170. Live workout kcal uses the member's weight, or 70 kg when there is none; kcal sent by the server still wins.
+- **Fixed:** Forms opened before the profile loaded stayed empty. A missing gender was shown as Male; it now shows `—` in Settings and must be chosen before saving.
+- **Why:** Client request.
+- **Risk:** Medium. Touches signup, six Settings forms and the live kcal number. Signup drafts saved earlier keep their 70 / 170. Signup still starts with Male selected. Not in an APK yet and not tried on a device.
+
+## 2027-01-01 — Field validation on all forms
+- **What:** One set of rules (`lib/core/validation/`) for Login, email login, signup, both guardian sheets, Settings (Name, Address, Date of birth, My Body, Email, Change mobile, Delete account), the three body-weight forms, workout sets, My Voice and the offer code. Errors show in red at the field, all together on the first press, and the form scrolls to the first one. Fields block characters they can't use. New mobile numbers must start with 6-9; sign-in still takes any 10 digits. Minimum age 13. Postal codes follow the country.
+- **Changed flow:** Change mobile and Email show the OTP boxes only after the code is sent, and a changed number or email needs a new code. Delete account stops with a message if the OTP can't be sent. Name, Date of birth, Gender, My Body and the weight forms stay open with a message when saving fails. Signup checks every step again before it submits and returns to the first bad one.
+- **Fixed:** Cleared weight or height in signup silently kept the old value. My Body showed kg with an `lb` label, so each save divided the weight by 2.2 again. Typing `12.5` in a workout set lost the decimal point. An empty or bad weight in the popups closed them without saving. An address over 240 characters was cut silently.
+- **Why:** Client request.
+- **Risk:** Medium. Touches every form. Members under 13 or with an older address that breaks a rule must correct it the next time they edit that form. Not in an APK yet and not tried on a device. Known, not changed: a planned range such as `10-12` left as it is gets logged as 0 reps.
+
+## 2026-12-31 — APK 0.1.28
+- **What:** Release APK `0.1.28+29` with the Nest Rule 14 / 15 swap and skip changes below, pointed at beige `https://pocketgym-app-beige.vercel.app/api`.
+- **Why:** The 0.1.27 APKs were built before these changes.
+- **Risk:** Medium, from the swap changes: swap has not been tried against the live backend with this APK. Signed with the debug key, so for direct sharing only. The arm64 file has no 32-bit app code; 32-bit phones need the all-ABI file. On the emulator the first launch after install stayed white or loading for about 40 s before Home; this was not compared with 0.1.27.
+
 ## 2026-12-31 — Nest Rule 14 / 15 swap API
 - **What:** Log, hold and cardio share one Nest swap flow (`workout_swap_flow.dart`): reason, Nest list, swap, reload, then the log, hold or cardio screen for the new exercise. Cardio no longer uses the local machine picker. Swap and Skip close after the first logged set; Pro and Floor show no Swap. Refused and empty swaps show the Nest message. The 3-skip offer opens only when Nest returns `offer_swap: true` for Equipment or Core, and an accepted offer opens the new exercise today. Exercise type comes from Nest `plan_block` and `is_hold` before the name.
 - **Fixed:** The hold screen used each value in `hold_set_seconds` as a list position, which fails for values like 45. Its first timer started at 28 s instead of the target. A missing session-exercise id could fall back to another row. `dontShowAgainIds` stored session-exercise ids, was written before the swap succeeded, and loaded whole rows as text.

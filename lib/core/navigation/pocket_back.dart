@@ -12,3 +12,21 @@ void pocketBack(
     context.go(fallback);
   }
 }
+
+/// Makes the phone's Back (button or swipe) run the same [onBack] as the
+/// back button on the screen.
+class PocketBackScope extends StatelessWidget {
+  const PocketBackScope({super.key, required this.onBack, required this.child});
+
+  final VoidCallback onBack;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) onBack();
+    },
+    child: child,
+  );
+}

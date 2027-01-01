@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -6,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/profile/height_units.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/validation/field_validators.dart';
+import '../../../core/validation/input_formatters.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../address/presentation/place_fields.dart';
@@ -17,6 +18,7 @@ import '../../equipment/presentation/equipment_category_list.dart';
 import '../../plan_setup/data/home_profile_options.dart';
 import '../domain/signup_draft.dart';
 import 'equipment_step.dart';
+import 'guardian_consent_sheet.dart';
 import 'signup_controller.dart';
 
 class SignupFlowScreen extends ConsumerStatefulWidget {
@@ -27,8 +29,10 @@ class SignupFlowScreen extends ConsumerStatefulWidget {
 }
 
 class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
-
   final _scroll = ScrollController();
+
+  /// Step whose field errors are on screen, after Next found a problem.
+  SignupStepId? _errorsFor;
 
   @override
   void initState() {
@@ -55,12 +59,12 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
     final draft = ref.read(signupControllerProvider);
     final error = draft.validateCurrent();
     if (error != null) {
-      showPocketNotice(context, error);
+      _showStepError(draft.current, error);
       return;
     }
     if (draft.current == SignupStepId.about && draft.isMinor && !draft.guardianConsent) {
       final agreed = await _guardianSheet(draft);
-      if (agreed != true) return;
+      if (!agreed) return;
     }
     if (draft.current == SignupStepId.injuries) {
       if (draft.medicalProblems.any((m) => m.toLowerCase() == 'other')) {
@@ -85,7 +89,17 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
       controller.set((d) => d.safetyAck = true);
     }
     if (!controller.isLast) {
+      setState(() => _errorsFor = null);
       controller.goNext();
+      return;
+    }
+    // An older saved draft can hold answers that are not allowed any more.
+    final steps = draft.steps;
+    for (var i = 0; i < steps.length; i++) {
+      final problem = draft.validateStep(steps[i]);
+      if (problem == null) continue;
+      controller.set((d) => d.stepIndex = i);
+      _showStepError(steps[i], problem);
       return;
     }
     final ok = await ref
@@ -97,57 +111,29 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
     }
   }
 
-  Future<bool?> _guardianSheet(SignupDraft draft) {
-    final name = TextEditingController(text: draft.guardianName);
-    var agreed = draft.guardianConsent;
-    return showCanvasSheet<bool>(
-      context: context,
-      child: StatefulBuilder(
-        builder: (context, setSheet) {
-          return CanvasSheetBody(
-            title: 'Parent / guardian consent',
-            children: [
-              const Text(
-                'This member is under 18. A parent or guardian must agree before they can use Pocket.',
-                style: TextStyle(color: AppColors.muted, height: 1.35),
-              ),
-              const SizedBox(height: 14),
-              const PocketFieldLabel("Guardian's full name"),
-              PocketTextField(
-                controller: name,
-                hint: 'Anil Sharma',
-                onChanged: (_) => setSheet(() {}),
-              ),
-              const SizedBox(height: 12),
-              PocketCheckRow(
-                label:
-                    'I am the parent / guardian and agree to the above for this member.',
-                value: agreed,
-                onChanged: (v) => setSheet(() => agreed = v),
-              ),
-              const SizedBox(height: 14),
-              PocketPrimaryButton(
-                label: 'Agree and continue',
-                onPressed: agreed && name.text.trim().length >= 2
-                    ? () {
-                        ref.read(signupControllerProvider.notifier).set((d) {
-                          d.guardianName = name.text.trim();
-                          d.guardianConsent = true;
-                        });
-                        Navigator.pop(context, true);
-                      }
-                    : null,
-              ),
-              const SizedBox(height: 10),
-              const Text(
-                'No tick: sign-up stops (answers kept).',
-                style: TextStyle(color: AppColors.muted, fontSize: 13),
-              ),
-            ],
-          );
-        },
-      ),
+  Future<bool> _guardianSheet(SignupDraft draft) async {
+    final name = await showGuardianConsentSheet(
+      context,
+      name: draft.guardianName,
+      agreed: draft.guardianConsent,
     );
+    if (name == null || !mounted) return false;
+    ref.read(signupControllerProvider.notifier).set((d) {
+      d.guardianName = name;
+      d.guardianConsent = true;
+    });
+    return true;
+  }
+
+  /// Field errors show on the step itself, other problems as a notice.
+  void _showStepError(SignupStepId step, String message) {
+    setState(() => _errorsFor = step);
+    if (const {SignupStepId.about, SignupStepId.address, SignupStepId.body}
+        .contains(step)) {
+      scrollToFirstError(context);
+    } else {
+      showPocketNotice(context, message);
+    }
   }
 
   Future<bool?> _doctorSheet(SignupDraft draft) {
@@ -239,6 +225,7 @@ class _SignupFlowScreenState extends ConsumerState<SignupFlowScreen> {
                 children: [
                   _StepBody(
                     draft: draft,
+                    showErrors: _errorsFor == step,
                   ),
                   if (auth.error != null) ...[
                     const SizedBox(height: 12),
@@ -333,9 +320,11 @@ String _navTitle(SignupStepId step, SignupDraft draft) {
 class _StepBody extends ConsumerWidget {
   const _StepBody({
     required this.draft,
+    required this.showErrors,
   });
 
   final SignupDraft draft;
+  final bool showErrors;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -371,9 +360,9 @@ class _StepBody extends ConsumerWidget {
           ],
         );
       case SignupStepId.about:
-        return _AboutBody(draft: draft);
+        return _AboutBody(draft: draft, showErrors: showErrors);
       case SignupStepId.address:
-        return _AddressBody(draft: draft);
+        return _AddressBody(draft: draft, showErrors: showErrors);
       case SignupStepId.experience:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -584,7 +573,7 @@ class _StepBody extends ConsumerWidget {
       case SignupStepId.injuries:
         return _HealthBody(draft: draft);
       case SignupStepId.body:
-        return _BodyMetrics(draft: draft);
+        return _BodyMetrics(draft: draft, showErrors: showErrors);
       case SignupStepId.duration:
         final optionsAsync = ref.watch(catalogOptionsProvider);
         final chips = sessionChipsFor(
@@ -693,9 +682,10 @@ class _StepBody extends ConsumerWidget {
 }
 
 class _AboutBody extends ConsumerStatefulWidget {
-  const _AboutBody({required this.draft});
+  const _AboutBody({required this.draft, required this.showErrors});
 
   final SignupDraft draft;
+  final bool showErrors;
 
   @override
   ConsumerState<_AboutBody> createState() => _AboutBodyState();
@@ -752,12 +742,18 @@ class _AboutBodyState extends ConsumerState<_AboutBody> {
         PocketTextField(
           controller: _name,
           hint: 'Rahul Sharma',
+          errorText: widget.showErrors ? draft.nameFieldError : null,
+          keyboardType: TextInputType.name,
+          textCapitalization: TextCapitalization.words,
+          autofillHints: const [AutofillHints.name],
+          inputFormatters: nameInputFormatters,
           onChanged: (v) => set((d) => d.fullName = v),
         ),
         const SizedBox(height: 12),
         const PocketFieldLabel('Date of birth'),
         PocketDobField(
           iso: draft.dateOfBirth,
+          errorText: widget.showErrors ? draft.dobFieldError : null,
           onPicked: (iso) {
             set((d) => d.dateOfBirth = iso);
             _showGender();
@@ -823,7 +819,10 @@ class _AboutBodyState extends ConsumerState<_AboutBody> {
         PocketTextField(
           controller: _email,
           hint: 'name@example.com',
+          errorText: widget.showErrors ? draft.emailFieldError : null,
           keyboardType: TextInputType.emailAddress,
+          autofillHints: const [AutofillHints.email],
+          inputFormatters: emailInputFormatters,
           onChanged: (v) => set((d) => d.email = v),
         ),
         const SizedBox(height: 8),
@@ -837,9 +836,10 @@ class _AboutBodyState extends ConsumerState<_AboutBody> {
 }
 
 class _AddressBody extends ConsumerStatefulWidget {
-  const _AddressBody({required this.draft});
+  const _AddressBody({required this.draft, required this.showErrors});
 
   final SignupDraft draft;
+  final bool showErrors;
 
   @override
   ConsumerState<_AddressBody> createState() => _AddressBodyState();
@@ -869,6 +869,10 @@ class _AddressBodyState extends ConsumerState<_AddressBody> {
   @override
   Widget build(BuildContext context) {
     final set = ref.read(signupControllerProvider.notifier).set;
+    final country = widget.draft.country;
+    final errors = widget.showErrors
+        ? widget.draft.addressFieldErrors
+        : const <AddressField, String>{};
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -890,6 +894,9 @@ class _AddressBodyState extends ConsumerState<_AddressBody> {
         PocketTextField(
           controller: _house,
           hint: '12, MG Road',
+          errorText: errors[AddressField.house],
+          textCapitalization: TextCapitalization.words,
+          inputFormatters: houseInputFormatters,
           onChanged: (v) => set((d) => d.buildingName = v),
         ),
         const SizedBox(height: 12),
@@ -897,6 +904,9 @@ class _AddressBodyState extends ConsumerState<_AddressBody> {
         PocketTextField(
           controller: _area,
           hint: 'Shivajinagar',
+          errorText: errors[AddressField.area],
+          textCapitalization: TextCapitalization.words,
+          inputFormatters: areaInputFormatters,
           onChanged: (v) => set((d) => d.area = v),
         ),
         const SizedBox(height: 12),
@@ -904,6 +914,7 @@ class _AddressBodyState extends ConsumerState<_AddressBody> {
           country: widget.draft.country,
           state: widget.draft.stateName,
           city: widget.draft.city,
+          errors: errors,
           onChanged: (place) => set((d) {
             d.country = place.country;
             d.stateName = place.state;
@@ -911,15 +922,16 @@ class _AddressBodyState extends ConsumerState<_AddressBody> {
           }),
         ),
         const SizedBox(height: 12),
-        const PocketFieldLabel('PIN code'),
+        PocketFieldLabel(postalLabel(country)),
         PocketTextField(
           controller: _pin,
-          hint: '411005',
-          keyboardType: TextInputType.number,
-          inputFormatters: [
-            FilteringTextInputFormatter.digitsOnly,
-            LengthLimitingTextInputFormatter(6),
-          ],
+          hint: isIndia(country) ? '411005' : null,
+          errorText: errors[AddressField.postal],
+          keyboardType: postalDigits(country) == null
+              ? TextInputType.text
+              : TextInputType.number,
+          textCapitalization: TextCapitalization.characters,
+          inputFormatters: postalInputFormatters(country),
           onChanged: (v) => set((d) => d.postalCode = v),
         ),
       ],
@@ -1060,9 +1072,10 @@ class _HealthBody extends ConsumerWidget {
 }
 
 class _BodyMetrics extends ConsumerStatefulWidget {
-  const _BodyMetrics({required this.draft});
+  const _BodyMetrics({required this.draft, required this.showErrors});
 
   final SignupDraft draft;
+  final bool showErrors;
 
   @override
   ConsumerState<_BodyMetrics> createState() => _BodyMetricsState();
@@ -1078,9 +1091,9 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
   void initState() {
     super.initState();
     _weight = TextEditingController(
-      text: widget.draft.weightKg == widget.draft.weightKg.roundToDouble()
-          ? '${widget.draft.weightKg.round()}'
-          : '${widget.draft.weightKg}',
+      text: widget.draft.weightKg <= 0
+          ? ''
+          : formatOneDecimal(widget.draft.weightKg),
     );
     _height = TextEditingController();
     _feet = TextEditingController();
@@ -1089,10 +1102,22 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
   }
 
   void _fillHeight(double cm) {
+    final blank = cm <= 0;
     final imperial = feetInchesFromCm(cm);
-    _height.text = '${cm.round()}';
-    _feet.text = '${imperial.feet}';
-    _inches.text = '${imperial.inches}';
+    _height.text = blank ? '' : '${cm.round()}';
+    _feet.text = blank ? '' : '${imperial.feet}';
+    _inches.text = blank ? '' : '${imperial.inches}';
+  }
+
+  void _setWeightUnit(String unit) {
+    final from = ref.read(signupControllerProvider).weightUnit;
+    if (from == unit) return;
+    _weight.text = convertWeightText(_weight.text, from, unit);
+    // The draft keeps the exact value, so the BMI does not move.
+    ref.read(signupControllerProvider.notifier).set((d) {
+      d.weightKg = weightFromKg(d.weightKgStored, unit);
+      d.weightUnit = unit;
+    });
   }
 
   void _setHeightUnit(String unit) {
@@ -1116,11 +1141,9 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
   void _syncHeight() {
     final set = ref.read(signupControllerProvider.notifier).set;
     if (ref.read(signupControllerProvider).heightUnit == 'ft') {
-      final feet = double.tryParse(_feet.text) ?? 0;
-      final inches = double.tryParse(_inches.text) ?? 0;
-      set((d) => d.heightCm = cmFromFeetInches(feet, inches));
+      set((d) => d.heightCm = cmFromFeetInchesText(_feet.text, _inches.text));
     } else {
-      set((d) => d.heightCm = double.tryParse(_height.text) ?? d.heightCm);
+      set((d) => d.heightCm = parseNumber(_height.text) ?? 0);
     }
   }
 
@@ -1128,6 +1151,10 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
   Widget build(BuildContext context) {
     final draft = ref.watch(signupControllerProvider);
     final set = ref.read(signupControllerProvider.notifier).set;
+    final showErrors = widget.showErrors;
+    final imperialErrors = showErrors && draft.heightFieldError != null
+        ? feetInchesErrors(_feet.text, _inches.text)
+        : (feet: null, inches: null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -1151,7 +1178,7 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
               child: PocketPill(
                 label: 'kg',
                 selected: draft.weightUnit == 'kg',
-                onTap: () => set((d) => d.weightUnit = 'kg'),
+                onTap: () => _setWeightUnit('kg'),
               ),
             ),
             const SizedBox(width: 8),
@@ -1159,7 +1186,7 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
               child: PocketPill(
                 label: 'lb',
                 selected: draft.weightUnit == 'lb',
-                onTap: () => set((d) => d.weightUnit = 'lb'),
+                onTap: () => _setWeightUnit('lb'),
               ),
             ),
           ],
@@ -1168,8 +1195,10 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
         const PocketFieldLabel('Body weight'),
         PocketTextField(
           controller: _weight,
-          keyboardType: TextInputType.number,
-          onChanged: (v) => set((d) => d.weightKg = double.tryParse(v) ?? d.weightKg),
+          errorText: showErrors ? draft.weightFieldError : null,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: weightInputFormatters,
+          onChanged: (v) => set((d) => d.weightKg = parseNumber(v) ?? 0),
         ),
         const SizedBox(height: 14),
         Row(
@@ -1195,11 +1224,14 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
         const PocketFieldLabel('Height'),
         if (draft.heightUnit == 'ft')
           Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: PocketTextField(
                   controller: _feet,
                   hint: 'ft',
+                  errorText: imperialErrors.feet,
+                  inputFormatters: [NumberInputFormatter(digits: 1)],
                   keyboardType: TextInputType.number,
                   onChanged: (_) => _syncHeight(),
                 ),
@@ -1209,6 +1241,8 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
                 child: PocketTextField(
                   controller: _inches,
                   hint: 'in',
+                  errorText: imperialErrors.inches,
+                  inputFormatters: [NumberInputFormatter(digits: 2)],
                   keyboardType: TextInputType.number,
                   onChanged: (_) => _syncHeight(),
                 ),
@@ -1218,6 +1252,8 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
         else
           PocketTextField(
             controller: _height,
+            errorText: showErrors ? draft.heightFieldError : null,
+            inputFormatters: [NumberInputFormatter(digits: 3)],
             keyboardType: TextInputType.number,
             onChanged: (_) => _syncHeight(),
           ),
@@ -1237,7 +1273,7 @@ class _BodyMetricsState extends ConsumerState<_BodyMetrics> {
               ),
               const Spacer(),
               Text(
-                draft.bmi.toStringAsFixed(1),
+                bmiText(draft.weightKgStored, draft.heightCmStored),
                 style: const TextStyle(
                   color: AppColors.navy,
                   fontSize: 28,

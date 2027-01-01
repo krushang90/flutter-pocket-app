@@ -6,7 +6,7 @@ import '../core/widgets/pocket_canvas.dart';
 import 'module_registry.dart';
 import 'tab_activation.dart';
 
-class ShellScaffold extends StatelessWidget {
+class ShellScaffold extends StatefulWidget {
   const ShellScaffold({
     super.key,
     required this.navigationShell,
@@ -17,7 +17,14 @@ class ShellScaffold extends StatelessWidget {
   final List<ModuleTab> tabs;
 
   @override
+  State<ShellScaffold> createState() => _ShellScaffoldState();
+}
+
+class _ShellScaffoldState extends State<ShellScaffold> {
+  @override
   Widget build(BuildContext context) {
+    final navigationShell = widget.navigationShell;
+    final tabs = widget.tabs;
     if (tabs.isEmpty) {
       return const Scaffold(
         body: Center(child: Text('No modules enabled')),
@@ -26,16 +33,37 @@ class ShellScaffold extends StatelessWidget {
 
     final index = navigationShell.currentIndex.clamp(0, tabs.length - 1);
     final currentPath = tabs[index].path;
+    final home = tabs.indexWhere((tab) => tab.path == '/app/home');
+    // A sheet left open on Home must still get Back. Without this the phone is
+    // told that nothing handles it, and closes the app.
+    final homeSheetOpen = home >= 0 &&
+        (navigationShell.route.branches[home].navigatorKey.currentState
+                ?.canPop() ??
+            false);
 
     return TabShellScope(
       currentPath: currentPath,
-      child: Scaffold(
-        backgroundColor: AppColors.canvasGrey,
-        body: navigationShell,
-        bottomNavigationBar: PocketShellTabs(
-          selectedIndex: index,
-          tabs: tabs,
-          onSelected: (i) => navigationShell.goBranch(i),
+      // The phone's Back goes to Home first and closes the app from there.
+      child: PopScope(
+        canPop: home < 0 || (index == home && !homeSheetOpen),
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) navigationShell.goBranch(home);
+        },
+        child: Scaffold(
+          backgroundColor: AppColors.canvasGrey,
+          // Sent when a sheet opens or closes inside a tab.
+          body: NotificationListener<NavigationNotification>(
+            onNotification: (_) {
+              if (mounted) setState(() {});
+              return false;
+            },
+            child: navigationShell,
+          ),
+          bottomNavigationBar: PocketShellTabs(
+            selectedIndex: index,
+            tabs: tabs,
+            onSelected: (i) => navigationShell.goBranch(i),
+          ),
         ),
       ),
     );

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../widgets/field_error.dart';
 import 'app_colors.dart';
 
 abstract final class AppTheme {
@@ -87,6 +88,16 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(PocketSpacing.radius),
           borderSide: const BorderSide(color: AppColors.orange, width: 1.5),
         ),
+        errorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(PocketSpacing.radius),
+          borderSide: const BorderSide(color: AppColors.danger),
+        ),
+        focusedErrorBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(PocketSpacing.radius),
+          borderSide: const BorderSide(color: AppColors.danger, width: 1.5),
+        ),
+        errorStyle: PocketFieldError.style,
+        errorMaxLines: 3,
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: AppColors.card,

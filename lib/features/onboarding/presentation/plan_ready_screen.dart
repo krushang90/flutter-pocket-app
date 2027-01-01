@@ -163,28 +163,21 @@ class _PlanReadyScreenState extends ConsumerState<PlanReadyScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final ready = _status == PlanReadyStatus.ready;
     void edit() => _leave('/app/plan-setup');
-    return PopScope(
-      canPop: !ready,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) edit();
+    return PlanReadyView(
+      status: _status,
+      dashboard: _dashboard,
+      fallbackMinutes: ref.watch(final9PrefsProvider).prefs.sessionMinutes,
+      title: 'Your plan is ready!',
+      error: _error,
+      signupStep: true,
+      primaryLabel: 'Start my plan',
+      // Not awaited: the button would spin behind the reminder sheet.
+      onPrimary: () {
+        _leave(authStatusRoute(AuthStatus.authenticated));
       },
-      child: PlanReadyView(
-        status: _status,
-        dashboard: _dashboard,
-        fallbackMinutes: ref.watch(final9PrefsProvider).prefs.sessionMinutes,
-        title: 'Your plan is ready!',
-        error: _error,
-        signupStep: true,
-        primaryLabel: 'Start my plan',
-        // Not awaited: the button would spin behind the reminder sheet.
-        onPrimary: () {
-          _leave(authStatusRoute(AuthStatus.authenticated));
-        },
-        onEdit: edit,
-        onRetry: _build,
-      ),
+      onEdit: edit,
+      onRetry: _build,
     );
   }
 }

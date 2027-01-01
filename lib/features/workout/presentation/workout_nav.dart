@@ -347,13 +347,7 @@ class _WorkoutRestScreenState extends ConsumerState<WorkoutRestScreen> {
     final left = rest?.remainingSec() ?? 0;
     final total = rest?.totalSec ?? exerciseRestSecondsDefault;
     final progress = total <= 0 ? 0.0 : (left / total).clamp(0.0, 1.0);
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (didPop) return;
-        returnToWorkoutList(context);
-      },
-      child: Scaffold(
+    return Scaffold(
       backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
         child: Column(
@@ -469,7 +463,6 @@ class _WorkoutRestScreenState extends ConsumerState<WorkoutRestScreen> {
           ],
         ),
       ),
-    ),
     );
   }
 }

@@ -7,12 +7,56 @@ import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/validation/field_validators.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../home/data/pocket_member_repository.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
+
+/// Returns the 6-digit OTP, or null when closed.
+class _DeleteOtpSheet extends StatefulWidget {
+  const _DeleteOtpSheet();
+
+  @override
+  State<_DeleteOtpSheet> createState() => _DeleteOtpSheetState();
+}
+
+class _DeleteOtpSheetState extends State<_DeleteOtpSheet> {
+  var _code = '';
+  var _showError = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return CanvasSheetBody(
+      title: 'Confirm with OTP',
+      children: [
+        const Text(
+          'Enter the OTP sent to your mobile to delete this account.',
+          style: TextStyle(color: AppColors.muted, height: 1.35),
+        ),
+        const SizedBox(height: 12),
+        PocketOtpBoxes(
+          errorText: _showError ? otpError(_code) : null,
+          onChanged: (value) => setState(() => _code = value),
+        ),
+        const SizedBox(height: 14),
+        PocketPrimaryButton(
+          label: 'Delete account',
+          onPressed: () {
+            if (otpError(_code) != null) {
+              setState(() => _showError = true);
+              scrollToFirstError(context);
+              return;
+            }
+            Navigator.pop(context, _code);
+          },
+        ),
+      ],
+    );
+  }
+}
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -25,7 +69,7 @@ class SettingsScreen extends ConsumerWidget {
     final phone = formatPhoneLabel('${nested['phone'] ?? nested['mobile'] ?? ref.watch(authControllerProvider).phone ?? ''}');
     final email = '${nested['email'] ?? ''}'.trim();
     final dob = '${nested['date_of_birth'] ?? nested['dob'] ?? ''}';
-    final gender = '${nested['gender'] ?? 'male'}';
+    final gender = memberGender(profile);
     final city = '${nested['address_line'] ?? nested['city'] ?? nested['address']?['city'] ?? ''}';
     final weight = nested['weight_kg'];
     final height = nested['height_cm'];
@@ -261,45 +305,33 @@ class SettingsScreen extends ConsumerWidget {
                   await ref
                       .read(pocketMemberRepositoryProvider)
                       .memberApi
-                      .requestMemberOtp(phone.replaceAll(RegExp(r'\D'), ''));
-                } catch (_) {}
-                final otp = TextEditingController();
-                final confirmed = await showCanvasSheet<bool>(
-                  context: context,
-                  child: CanvasSheetBody(
-                    title: 'Confirm with OTP',
-                    children: [
-                      const Text(
-                        'Enter the OTP sent to your mobile to delete this account.',
-                        style: TextStyle(color: AppColors.muted, height: 1.35),
-                      ),
-                      const SizedBox(height: 12),
-                      PocketTextField(
-                        controller: otp,
-                        keyboardType: TextInputType.number,
-                        hint: '123456',
-                      ),
-                      const SizedBox(height: 14),
-                      PocketPrimaryButton(
-                        label: 'Delete account',
-                        onPressed: () => Navigator.pop(context, true),
-                      ),
-                    ],
-                  ),
-                );
-                if (confirmed != true) {
-                  otp.dispose();
-                  return;
+                      .requestMemberOtp(digitsOf(phone));
+                } catch (e) {
+                  // The demo account has no server to send an OTP.
+                  if (!ref.read(authControllerProvider).isMock) {
+                    if (context.mounted) {
+                      showPocketNotice(
+                        context,
+                        memberFacingError(e, 'Could not send the OTP. Try again.'),
+                        error: true,
+                      );
+                    }
+                    return;
+                  }
                 }
+                if (!context.mounted) return;
+                final code = await showCanvasSheet<String>(
+                  context: context,
+                  child: const _DeleteOtpSheet(),
+                );
+                if (code == null) return;
                 String deletionDate = '';
                 try {
                   final deleted = await ref
                       .read(pocketMemberRepositoryProvider)
-                      .deleteAccount(code: otp.text.trim());
+                      .deleteAccount(code: code);
                   deletionDate = '${deleted['deletion_scheduled_at'] ?? ''}';
-                  otp.dispose();
                 } catch (e) {
-                  otp.dispose();
                   if (context.mounted) {
                     showPocketNotice(
                       context,
@@ -447,6 +479,7 @@ String _genderLabel(String gender) {
     'female' => 'Female',
     'other' => 'Other',
     'prefer_not' => 'Prefer not to say',
-    _ => 'Male',
+    'male' => 'Male',
+    _ => '—',
   };
 }

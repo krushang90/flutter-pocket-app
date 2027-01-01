@@ -90,8 +90,8 @@ Future<T> _blocking<T>(BuildContext context, Future<T> Function() call) async {
   }
 }
 
-/// Header and system Back both leave the page, and go Home when nothing is
-/// under it (after `context.go`).
+/// Back leaves the page, and goes Home when nothing is under it (after
+/// `context.go`).
 class MembershipPage extends StatelessWidget {
   const MembershipPage({
     super.key,
@@ -109,21 +109,15 @@ class MembershipPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     void back() => pocketBack(context, fallback: '/app/home');
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) back();
-      },
-      child: Scaffold(
-        backgroundColor: AppColors.canvasGrey,
-        body: SafeArea(
-          bottom: bottomSafe,
-          child: Column(
-            children: [
-              PocketNavHeader(title: title, subtitle: subtitle, onBack: back),
-              ...children,
-            ],
-          ),
+    return Scaffold(
+      backgroundColor: AppColors.canvasGrey,
+      body: SafeArea(
+        bottom: bottomSafe,
+        child: Column(
+          children: [
+            PocketNavHeader(title: title, subtitle: subtitle, onBack: back),
+            ...children,
+          ],
         ),
       ),
     );

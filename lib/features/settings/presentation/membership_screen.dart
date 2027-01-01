@@ -6,6 +6,8 @@ import '../../../core/network/api_client.dart';
 import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/network/member_api.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/validation/field_validators.dart';
+import '../../../core/validation/input_formatters.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../home/presentation/member_data_controller.dart';
@@ -415,7 +417,16 @@ class _MembershipChangeScreenState
   Future<void> _applyOffer() async {
     final code = _offer.text.trim();
     final plan = _selected;
-    if (code.isEmpty || plan == null || _applying) return;
+    if (_applying) return;
+    final problem = offerCodeError(code);
+    if (problem != null) {
+      setState(() {
+        _applied = null;
+        _offerNote = problem;
+      });
+      return;
+    }
+    if (plan == null) return;
     FocusManager.instance.primaryFocus?.unfocus();
     final intent = membershipOfferIntent(_data, plan.code);
     if (intent == null) {
@@ -574,6 +585,7 @@ class _MembershipChangeScreenState
         _OfferRow(
           controller: _offer,
           busy: _applying,
+          invalid: _offerNote != null && _applied == null,
           onChanged: (_) => setState(_clearOffer),
           onApply: _applyOffer,
         ),
@@ -913,12 +925,14 @@ class _OfferRow extends StatelessWidget {
   const _OfferRow({
     required this.controller,
     required this.busy,
+    required this.invalid,
     required this.onChanged,
     required this.onApply,
   });
 
   final TextEditingController controller;
   final bool busy;
+  final bool invalid;
   final ValueChanged<String> onChanged;
   final VoidCallback onApply;
 
@@ -929,7 +943,9 @@ class _OfferRow extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.card,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(
+          color: invalid ? AppColors.danger : AppColors.border,
+        ),
       ),
       child: Row(
         children: [
@@ -940,7 +956,7 @@ class _OfferRow extends StatelessWidget {
               controller: controller,
               onChanged: onChanged,
               onSubmitted: (_) => onApply(),
-              maxLength: 40,
+              inputFormatters: offerInputFormatters,
               autocorrect: false,
               textCapitalization: TextCapitalization.characters,
               textInputAction: TextInputAction.done,

@@ -114,6 +114,21 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
 
+## This run (2027-01-01) — Phone Back works like the app's back button
+- [x] The phone's Back (button and swipe) does what the top-left back button does on every screen that has one, through `PocketBackScope` in `PocketNavHeader`. Signup goes one step back, OTP and email login go to Login, exercise screens go to the workout list. Workout, Plan Setup and Settings tabs go to Home; Home closes the app. Open sheets close first. Flutter only; no release APK in this round. Analyze: 6 infos, 0 errors. Tests: 293 passed, 4 skipped. Checked with Android's Back on the emulator with sample data; signup and OTP in tests only.
+
+## This run (2027-01-01) — BMI and empty profile data
+- [x] One BMI calculation that shows `–` when weight or height is missing. Profile forms open only after the profile has loaded. kg / lb converts the number. Signup starts with empty weight and height. A missing gender is not shown as Male. Live workout kcal uses the member's weight. Flutter only; no APK in this round. Analyze: 6 infos, 0 errors. Tests: 278 passed, 4 skipped.
+
+## This run (2027-01-01) — Field validation on all forms
+- [x] One set of rules in `lib/core/validation/`, used by Login, signup, Settings, the weight popups, workout sets, My Voice and the offer code. Errors show under the field. New mobile numbers start with 6-9; sign-in takes any 10 digits. Minimum age 13. Flutter only; no APK in this round. Analyze: 6 infos, 0 errors. Tests: 268 passed, 4 skipped.
+- [ ] Try the forms on a device once the next APK is built.
+
+## This run (2026-12-31) — APK 0.1.28
+- [x] Bump to `0.1.28+29`, build the all-ABI and arm64 release APKs for the beige API, check them, install on the emulator, then move the 0.1.27 APKs to the Recycle Bin.
+- [x] Built `dist/pocket-member-beige-0.1.28.apk` (all ABIs, emulator and 32-bit phones) and `dist/pocket-member-beige-0.1.28-arm64.apk` (64-bit phones only). Same signing certificate as 0.1.27, beige API URL found in both. The all-ABI file is installed and launched (`versionCode` 29) on `emulator-5554`; login was kept, Home loaded, no crash in the log. No phone was in `adb devices`, so the arm64 file was not run on a device. Analyze and tests were not re-run for this version bump.
+- [ ] Live swap check once backend `960062c` is live on beige.
+
 ## This run (2026-12-31) — Nest Rule 14 / 15 swap API
 - [x] Log, hold and cardio use one Nest swap flow: reason, `GET swap-options`, list, `POST swap`, reload `GET /sessions/today`, then the screen for the new exercise. The row is found by its session-exercise id. Nest messages show as they are.
 - [x] Swap and Skip close after the first logged set. Pro and Floor have no Swap. The 3-skip offer follows Nest `offer_swap` only; after it the app calls `redo` and opens the new exercise today.

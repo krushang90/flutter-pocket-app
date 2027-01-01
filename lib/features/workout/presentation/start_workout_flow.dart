@@ -8,8 +8,10 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../home/data/pocket_member_repository.dart';
+import '../../home/presentation/body_weight_sheet.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../home/presentation/miss_day_prompt.dart';
+import '../../onboarding/presentation/guardian_consent_sheet.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../plan_setup/data/medical_copy.dart';
 import 'workout_session_controller.dart';
@@ -62,52 +64,8 @@ Future<void> _runMemberStartWorkoutInner({
       age--;
     }
     if (age < 18 && !ui.guardianConsent) {
-      final name = TextEditingController();
-      var agreed = false;
-      final ok = await showCanvasSheet<bool>(
-        context: context,
-        child: StatefulBuilder(
-          builder: (context, setSheet) {
-            return CanvasSheetBody(
-              title: 'Parent / guardian consent',
-              children: [
-                const Text(
-                  'This member is under 18. A parent or guardian must agree before they can use Pocket.',
-                  style: TextStyle(color: AppColors.muted, height: 1.35),
-                ),
-                const SizedBox(height: 14),
-                const PocketFieldLabel("Guardian's full name"),
-                PocketTextField(
-                  controller: name,
-                  hint: 'Anil Sharma',
-                  onChanged: (_) => setSheet(() {}),
-                ),
-                const SizedBox(height: 12),
-                PocketCheckRow(
-                  label:
-                      'I am the parent / guardian and agree to the above for this member.',
-                  value: agreed,
-                  onChanged: (v) => setSheet(() => agreed = v),
-                ),
-                const SizedBox(height: 14),
-                PocketPrimaryButton(
-                  label: 'Agree and continue',
-                  onPressed: agreed && name.text.trim().length >= 2
-                      ? () => Navigator.pop(context, true)
-                      : null,
-                ),
-                const SizedBox(height: 10),
-                const Text(
-                  'No tick: sign-up stops (answers kept).',
-                  style: TextStyle(color: AppColors.muted, fontSize: 13),
-                ),
-              ],
-            );
-          },
-        ),
-      );
-      name.dispose();
-      if (ok != true || !context.mounted) return;
+      final guardian = await showGuardianConsentSheet(context);
+      if (guardian == null || !context.mounted) return;
       await ref.read(pocketUiProvider.notifier).patch(
             ui.copyWith(guardianConsent: true),
           );
@@ -373,35 +331,12 @@ Future<void> _confirmReturnEquipmentAndWeight(
     ),
   );
   if (!context.mounted) return;
-  final weight = TextEditingController();
-  await showCanvasSheet<void>(
-    context: context,
-    child: CanvasSheetBody(
-      title: 'Confirm body weight',
-      children: [
-        const PocketFieldLabel('Body weight (kg)'),
-        PocketTextField(
-          controller: weight,
-          keyboardType: TextInputType.number,
-        ),
-        const SizedBox(height: 14),
-        PocketPrimaryButton(
-          label: 'Confirm',
-          onPressed: () async {
-            final nav = Navigator.of(context);
-            final value = double.tryParse(weight.text.trim());
-            if (value != null && value > 0) {
-              try {
-                await ref.read(pocketMemberRepositoryProvider).updateProfile({
-                  'weight_kg': value,
-                });
-              } catch (_) {}
-            }
-            if (nav.canPop()) nav.pop();
-          },
-        ),
-      ],
-    ),
+  await showBodyWeightSheet(
+    context,
+    title: 'Confirm body weight',
+    action: 'Confirm',
+    onSave: (kg) => ref
+        .read(pocketMemberRepositoryProvider)
+        .updateProfile({'weight_kg': kg}),
   );
-  weight.dispose();
 }

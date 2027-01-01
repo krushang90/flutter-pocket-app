@@ -1,11 +1,17 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../features/plan_setup/data/home_profile_options.dart';
+import '../navigation/pocket_back.dart';
 import '../theme/app_colors.dart';
+import '../validation/field_validators.dart';
+import 'field_error.dart';
+
+export 'field_error.dart';
 
 int signupPercent(int step) => ((step / 15) * 100).round();
 
@@ -292,16 +298,16 @@ Future<DateTime?> pickDateOfBirth(
   DateTime? initial,
 }) {
   final now = DateTime.now();
-  final today = DateTime(now.year, now.month, now.day);
+  final last = latestBirthDate(now);
   var start = initial ?? DateTime(now.year - 25, now.month, now.day);
-  if (start.isAfter(today)) start = today;
+  if (start.isAfter(last)) start = last;
   final first = DateTime(now.year - 100);
   if (start.isBefore(first)) start = first;
   return showDatePicker(
     context: context,
     initialDate: start,
     firstDate: first,
-    lastDate: today,
+    lastDate: last,
     helpText: 'Date of birth',
     builder: (context, child) {
       return Theme(
@@ -325,11 +331,13 @@ class PocketDobField extends StatelessWidget {
     required this.iso,
     required this.onPicked,
     this.hint = 'Select date of birth',
+    this.errorText,
   });
 
   final String iso;
   final ValueChanged<String> onPicked;
   final String hint;
+  final String? errorText;
 
   @override
   Widget build(BuildContext context) {
@@ -351,6 +359,7 @@ class PocketDobField extends StatelessWidget {
       child: InputDecorator(
         decoration: InputDecoration(
           hintText: hint,
+          errorText: errorText,
           suffixIcon: const Icon(Icons.calendar_today_outlined, color: AppColors.navy),
         ),
         child: Text(
@@ -397,6 +406,9 @@ class PocketNavHeader extends StatelessWidget {
 
   final String title;
   final String? subtitle;
+
+  /// Also runs on the phone's Back while [showBack] is true, so a screen with
+  /// this header needs no [PopScope] of its own.
   final VoidCallback? onBack;
   final bool showBack;
 
@@ -405,7 +417,8 @@ class PocketNavHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    final back = onBack;
+    final header = Padding(
       padding: const EdgeInsets.fromLTRB(8, 4, 16, 0),
       child: SizedBox(
         height: 48,
@@ -461,6 +474,8 @@ class PocketNavHeader extends StatelessWidget {
         ),
       ),
     );
+    if (!showBack || back == null) return header;
+    return PocketBackScope(onBack: back, child: header);
   }
 
   static const _titleStyle = TextStyle(
@@ -923,6 +938,38 @@ class PocketFieldLabel extends StatelessWidget {
   }
 }
 
+/// Spreads [children] over the screen height, and scrolls when the keyboard,
+/// an error or large text leaves too little room.
+class PocketFillScroll extends StatelessWidget {
+  const PocketFillScroll({
+    super.key,
+    required this.padding,
+    required this.children,
+  });
+
+  final EdgeInsets padding;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        padding: padding,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            minHeight: math.max(0, constraints.maxHeight - padding.vertical),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: children,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class PocketTextField extends StatelessWidget {
   const PocketTextField({
     super.key,
@@ -933,10 +980,20 @@ class PocketTextField extends StatelessWidget {
     this.onChanged,
     this.maxLines = 1,
     this.maxLength,
+    this.errorText,
+    this.focusNode,
+    this.textInputAction,
+    this.textCapitalization = TextCapitalization.none,
+    this.autofillHints,
   });
 
   final TextEditingController controller;
   final String? hint;
+  final String? errorText;
+  final FocusNode? focusNode;
+  final TextInputAction? textInputAction;
+  final TextCapitalization textCapitalization;
+  final Iterable<String>? autofillHints;
   final TextInputType? keyboardType;
   final List<TextInputFormatter>? inputFormatters;
   final ValueChanged<String>? onChanged;
@@ -952,9 +1009,14 @@ class PocketTextField extends StatelessWidget {
       onChanged: onChanged,
       maxLines: maxLines,
       maxLength: maxLength,
+      focusNode: focusNode,
+      textInputAction: textInputAction,
+      textCapitalization: textCapitalization,
+      autofillHints: autofillHints,
       style: const TextStyle(color: AppColors.navy, fontWeight: FontWeight.w600),
       decoration: InputDecoration(
         hintText: hint,
+        errorText: errorText,
         hintStyle: const TextStyle(color: AppColors.muted, fontWeight: FontWeight.w500),
         counterText: '',
       ),
@@ -1286,9 +1348,11 @@ class PocketSelectField extends StatelessWidget {
     required this.value,
     required this.onTap,
     this.placeholder = false,
+    this.errorText,
   });
 
   final String value;
+  final String? errorText;
 
   /// Null disables the field.
   final VoidCallback? onTap;
@@ -1299,11 +1363,13 @@ class PocketSelectField extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final muted = placeholder || onTap == null;
-    return Material(
+    final field = Material(
       color: onTap == null ? AppColors.canvasGrey : AppColors.card,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(
+          color: errorText == null ? AppColors.border : AppColors.danger,
+        ),
       ),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
@@ -1332,6 +1398,11 @@ class PocketSelectField extends StatelessWidget {
           ),
         ),
       ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [field, PocketFieldError(errorText)],
     );
   }
 }
@@ -1481,10 +1552,12 @@ class PocketOtpBoxes extends StatefulWidget {
     super.key,
     required this.onChanged,
     this.initial = '',
+    this.errorText,
   });
 
   final ValueChanged<String> onChanged;
   final String initial;
+  final String? errorText;
 
   @override
   State<PocketOtpBoxes> createState() => _PocketOtpBoxesState();
@@ -1526,7 +1599,7 @@ class _PocketOtpBoxesState extends State<PocketOtpBoxes> {
   @override
   Widget build(BuildContext context) {
     final code = _controller.text;
-    return GestureDetector(
+    final boxes = GestureDetector(
       onTap: () => _focus.requestFocus(),
       child: Stack(
         alignment: Alignment.center,
@@ -1544,10 +1617,12 @@ class _PocketOtpBoxesState extends State<PocketOtpBoxes> {
                       color: AppColors.card,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(
-                        color: (_focus.hasFocus && i == code.length) ||
-                                i < code.length
-                            ? AppColors.orange
-                            : AppColors.border,
+                        color: widget.errorText != null
+                            ? AppColors.danger
+                            : (_focus.hasFocus && i == code.length) ||
+                                    i < code.length
+                                ? AppColors.orange
+                                : AppColors.border,
                         width: _focus.hasFocus && i == code.length ? 1.6 : 1.4,
                       ),
                     ),
@@ -1590,6 +1665,11 @@ class _PocketOtpBoxesState extends State<PocketOtpBoxes> {
           ),
         ],
       ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [boxes, PocketFieldError(widget.errorText)],
     );
   }
 }

@@ -500,134 +500,125 @@ class _MyEquipmentScreenState extends ConsumerState<MyEquipmentScreen> {
     final total = groups.fold<int>(0, (sum, group) => sum + group.items.length);
     final picked = visibleEquipmentCount(_selected);
     final showList = !_loading && _loadError == null && _place != 'none';
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        if (await _confirmLeave() && context.mounted) {
-          pocketBack(context, fallback: '/app/plan-setup');
-        }
-      },
-      child: Scaffold(
-        backgroundColor: AppColors.canvasGrey,
-        body: SafeArea(
-          child: Column(
-            children: [
-              PocketNavHeader(
-                title: 'My Equipment',
-                subtitle: trainingPlaceLabel(_place),
-                trailing: showList ? PocketCountPill('$picked / $total') : null,
-                onBack: () async {
-                  if (await _confirmLeave() && context.mounted) {
-                    pocketBack(context, fallback: '/app/plan-setup');
-                  }
-                },
+    return Scaffold(
+      backgroundColor: AppColors.canvasGrey,
+      body: SafeArea(
+        child: Column(
+          children: [
+            PocketNavHeader(
+              title: 'My Equipment',
+              subtitle: trainingPlaceLabel(_place),
+              trailing: showList ? PocketCountPill('$picked / $total') : null,
+              onBack: () async {
+                if (await _confirmLeave() && context.mounted) {
+                  pocketBack(context, fallback: '/app/plan-setup');
+                }
+              },
+            ),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(24, 4, 20, 10),
+              child: const Text.rich(
+                TextSpan(
+                  text: 'Nothing changes until you tap ',
+                  children: [
+                    TextSpan(
+                      text: 'Save changes',
+                      style: TextStyle(
+                        color: AppColors.navy,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    TextSpan(text: '.'),
+                  ],
+                ),
+                style: TextStyle(
+                  color: AppColors.muted,
+                  fontSize: 13,
+                  height: 1.35,
+                ),
               ),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.fromLTRB(24, 4, 20, 10),
-                child: const Text.rich(
-                  TextSpan(
-                    text: 'Nothing changes until you tap ',
+            ),
+            if (_loading)
+              const Expanded(
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_loadError != null)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      TextSpan(
-                        text: 'Save changes',
-                        style: TextStyle(
-                          color: AppColors.navy,
-                          fontWeight: FontWeight.w800,
+                      Text(
+                        _loadError!,
+                        style: const TextStyle(
+                          color: AppColors.muted,
+                          height: 1.35,
                         ),
                       ),
-                      TextSpan(text: '.'),
+                      const SizedBox(height: 12),
+                      PocketPrimaryButton(
+                        label: 'Try again',
+                        onPressed: () {
+                          _asked = false;
+                          _askSaved();
+                        },
+                      ),
                     ],
                   ),
-                  style: TextStyle(
-                    color: AppColors.muted,
-                    fontSize: 13,
-                    height: 1.35,
-                  ),
                 ),
-              ),
-              if (_loading)
-                const Expanded(
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (_loadError != null)
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          _loadError!,
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            height: 1.35,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        PocketPrimaryButton(
-                          label: 'Try again',
-                          onPressed: () {
-                            _asked = false;
-                            _askSaved();
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else
-              Expanded(
-                child: _place == 'none'
-                    ? const Center(
-                        child: Padding(
-                          padding: EdgeInsets.all(16),
-                          child: Text(
-                            'No equipment is needed for this place. Outdoor walk / run stays on. Always on in the without-equipment plan.',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: AppColors.muted, height: 1.35),
-                          ),
-                        ),
-                      )
-                    : SingleChildScrollView(
-                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                        child: Column(
-                          children: [
-                            for (final (i, group) in groups.indexed)
-                              EquipmentGroupCard(
-                                key: ValueKey('equipment-${group.id}'),
-                                group: group,
-                                initiallyOpen: i == 0,
-                                isPicked: (item) =>
-                                    _isLocked(item) ||
-                                    _selected.contains(item.id),
-                                isLocked: _isLocked,
-                                onToggle: _toggle,
-                                onSelectAll: () => _selectGroup(group.items),
-                                onUnselectAll: () =>
-                                    _unselectGroup(group.items),
-                                onImageTap: (item) =>
-                                    showEquipmentImagePopup(context, item),
-                              ),
-                            _outdoorCard(prefs),
-                          ],
+              )
+            else
+            Expanded(
+              child: _place == 'none'
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text(
+                          'No equipment is needed for this place. Outdoor walk / run stays on. Always on in the without-equipment plan.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: AppColors.muted, height: 1.35),
                         ),
                       ),
+                    )
+                  : SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                      child: Column(
+                        children: [
+                          for (final (i, group) in groups.indexed)
+                            EquipmentGroupCard(
+                              key: ValueKey('equipment-${group.id}'),
+                              group: group,
+                              initiallyOpen: i == 0,
+                              isPicked: (item) =>
+                                  _isLocked(item) ||
+                                  _selected.contains(item.id),
+                              isLocked: _isLocked,
+                              onToggle: _toggle,
+                              onSelectAll: () => _selectGroup(group.items),
+                              onUnselectAll: () =>
+                                  _unselectGroup(group.items),
+                              onImageTap: (item) =>
+                                  showEquipmentImagePopup(context, item),
+                            ),
+                          _outdoorCard(prefs),
+                        ],
+                      ),
+                    ),
+            ),
+            PocketBottomBar(
+              child: PocketPrimaryButton(
+                label: showList
+                    ? 'Save changes ($picked ${picked == 1 ? 'item' : 'items'})'
+                    : 'Save changes',
+                busy: _saving,
+                onPressed: (_saving || _loading || _loadError != null)
+                    ? null
+                    : _save,
               ),
-              PocketBottomBar(
-                child: PocketPrimaryButton(
-                  label: showList
-                      ? 'Save changes ($picked ${picked == 1 ? 'item' : 'items'})'
-                      : 'Save changes',
-                  busy: _saving,
-                  onPressed: (_saving || _loading || _loadError != null)
-                      ? null
-                      : _save,
-                ),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -1668,241 +1659,234 @@ class _CustomSetupScreenState extends ConsumerState<CustomSetupScreen> {
         ref.watch(final9PrefsProvider).prefs.goal.toLowerCase().contains('fat')
         ? 2
         : 3;
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        await _onBackAttempt();
-      },
-      child: Scaffold(
-        backgroundColor: AppColors.canvasGrey,
-        body: SafeArea(
-          child: Column(
-            children: [
-              PocketNavHeader(
-                title: '$_planName · Custom',
-                onBack: () => _onBackAttempt(),
-              ),
-              Expanded(
-                child: !_loaded
-                    ? const Center(
-                        child: CircularProgressIndicator(
-                          color: AppColors.orange,
+    return Scaffold(
+      backgroundColor: AppColors.canvasGrey,
+      body: SafeArea(
+        child: Column(
+          children: [
+            PocketNavHeader(
+              title: '$_planName · Custom',
+              onBack: () => _onBackAttempt(),
+            ),
+            Expanded(
+              child: !_loaded
+                  ? const Center(
+                      child: CircularProgressIndicator(
+                        color: AppColors.orange,
+                      ),
+                    )
+                  : ListView(
+                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                      children: [
+                        const Text(
+                          'DAYS A WEEK',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            fontWeight: FontWeight.w800,
+                            fontSize: 12,
+                          ),
                         ),
-                      )
-                    : ListView(
-                        padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
-                        children: [
-                          const Text(
-                            'DAYS A WEEK',
-                            style: TextStyle(
-                              color: AppColors.muted,
-                              fontWeight: FontWeight.w800,
-                              fontSize: 12,
-                            ),
-                          ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            for (final day in const [3, 4, 5, 6, 7])
+                              Expanded(
+                                child: Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: PocketPill(
+                                    label: '$day',
+                                    selected: _days == day,
+                                    onTap: () {
+                                      setState(() {
+                                        _days = day;
+                                        for (var d = 1; d <= _days; d++) {
+                                          _picks.putIfAbsent(
+                                            d,
+                                            () => <String>{},
+                                          );
+                                        }
+                                        _picks.removeWhere(
+                                          (key, _) => key > _days,
+                                        );
+                                      });
+                                      _persistDraft();
+                                    },
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                        if (_days == 7) ...[
                           const SizedBox(height: 8),
-                          Row(
-                            children: [
-                              for (final day in const [3, 4, 5, 6, 7])
-                                Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.only(right: 6),
-                                    child: PocketPill(
-                                      label: '$day',
-                                      selected: _days == day,
-                                      onTap: () {
-                                        setState(() {
-                                          _days = day;
-                                          for (var d = 1; d <= _days; d++) {
-                                            _picks.putIfAbsent(
-                                              d,
-                                              () => <String>{},
-                                            );
-                                          }
-                                          _picks.removeWhere(
-                                            (key, _) => key > _days,
-                                          );
-                                        });
-                                        _persistDraft();
-                                      },
-                                    ),
-                                  ),
-                                ),
-                            ],
+                          const Text(
+                            "No rest day: missed workouts can't be moved.",
+                            style: TextStyle(
+                              color: AppColors.orange,
+                              fontWeight: FontWeight.w700,
+                              height: 1.35,
+                            ),
                           ),
-                          if (_days == 7) ...[
-                            const SizedBox(height: 8),
-                            const Text(
-                              "No rest day: missed workouts can't be moved.",
-                              style: TextStyle(
-                                color: AppColors.orange,
-                                fontWeight: FontWeight.w700,
-                                height: 1.35,
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 12),
-                          for (var day = 1; day <= _days; day++) ...[
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        'On Day $day',
-                                        style: const TextStyle(
-                                          color: AppColors.navy,
-                                          fontWeight: FontWeight.w800,
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      '${(_picks[day] ?? {}).length} of $maxPicks picks',
-                                      style: const TextStyle(
-                                        color: AppColors.muted,
-                                        fontSize: 12,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
-                                  children: [
-                                    for (final muscle
-                                        in _picks[day] ?? const <String>{})
-                                      PocketPill(
-                                        label: '$muscle ×',
-                                        selected: true,
-                                        onTap: () {
-                                          setState(
-                                            () => _picks[day]?.remove(muscle),
-                                          );
-                                          _persistDraft();
-                                        },
-                                      ),
-                                    if ((_picks[day] ?? const <String>{})
-                                            .length <
-                                        maxPicks)
-                                      PocketPill(
-                                        label: '+ Add',
-                                        selected: false,
-                                        accent: true,
-                                        onTap: () =>
-                                            _openMusclePicker(day, maxPicks),
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                              ],
-                            ),
-                          ],
-                          for (final clash in _clashCards()) ...[
-                            Container(
-                              width: double.infinity,
-                              margin: const EdgeInsets.only(bottom: 8),
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: AppColors.card,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: AppColors.orange),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                        ],
+                        const SizedBox(height: 12),
+                        for (var day = 1; day <= _days; day++) ...[
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
                                 children: [
-                                  Text(
-                                    clash.text,
-                                    style: const TextStyle(
-                                      color: AppColors.navy,
-                                      height: 1.35,
+                                  Expanded(
+                                    child: Text(
+                                      'On Day $day',
+                                      style: const TextStyle(
+                                        color: AppColors.navy,
+                                        fontWeight: FontWeight.w800,
+                                      ),
                                     ),
                                   ),
-                                  const SizedBox(height: 8),
-                                  Wrap(
-                                    spacing: 8,
-                                    children: [
-                                      PocketPill(
-                                        label: 'Remove from Day ${clash.other}',
-                                        selected: false,
-                                        onTap: () {
-                                          setState(
-                                            () => _picks[clash.other]?.remove(
-                                              clash.label,
-                                            ),
-                                          );
-                                          _persistDraft();
-                                        },
-                                      ),
-                                      PocketPill(
-                                        label: 'Remove from Day ${clash.day}',
-                                        selected: false,
-                                        onTap: () {
-                                          setState(
-                                            () => _picks[clash.day]?.remove(
-                                              clash.label,
-                                            ),
-                                          );
-                                          _persistDraft();
-                                        },
-                                      ),
-                                    ],
+                                  Text(
+                                    '${(_picks[day] ?? {}).length} of $maxPicks picks',
+                                    style: const TextStyle(
+                                      color: AppColors.muted,
+                                      fontSize: 12,
+                                    ),
                                   ),
                                 ],
                               ),
-                            ),
-                          ],
-                          for (final hint in _skipHints()) ...[
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Text(
-                                hint,
-                                style: const TextStyle(
-                                  color: AppColors.muted,
-                                  height: 1.35,
-                                ),
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final muscle
+                                      in _picks[day] ?? const <String>{})
+                                    PocketPill(
+                                      label: '$muscle ×',
+                                      selected: true,
+                                      onTap: () {
+                                        setState(
+                                          () => _picks[day]?.remove(muscle),
+                                        );
+                                        _persistDraft();
+                                      },
+                                    ),
+                                  if ((_picks[day] ?? const <String>{})
+                                          .length <
+                                      maxPicks)
+                                    PocketPill(
+                                      label: '+ Add',
+                                      selected: false,
+                                      accent: true,
+                                      onTap: () =>
+                                          _openMusclePicker(day, maxPicks),
+                                    ),
+                                ],
                               ),
-                            ),
-                          ],
+                              const SizedBox(height: 8),
+                            ],
+                          ),
+                        ],
+                        for (final clash in _clashCards()) ...[
                           Container(
                             width: double.infinity,
+                            margin: const EdgeInsets.only(bottom: 8),
                             padding: const EdgeInsets.all(12),
                             decoration: BoxDecoration(
-                              color: AppColors.canvasGrey,
+                              color: AppColors.card,
                               borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: AppColors.orange),
                             ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  clash.text,
+                                  style: const TextStyle(
+                                    color: AppColors.navy,
+                                    height: 1.35,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  children: [
+                                    PocketPill(
+                                      label: 'Remove from Day ${clash.other}',
+                                      selected: false,
+                                      onTap: () {
+                                        setState(
+                                          () => _picks[clash.other]?.remove(
+                                            clash.label,
+                                          ),
+                                        );
+                                        _persistDraft();
+                                      },
+                                    ),
+                                    PocketPill(
+                                      label: 'Remove from Day ${clash.day}',
+                                      selected: false,
+                                      onTap: () {
+                                        setState(
+                                          () => _picks[clash.day]?.remove(
+                                            clash.label,
+                                          ),
+                                        );
+                                        _persistDraft();
+                                      },
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                        for (final hint in _skipHints()) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
                             child: Text(
-                              _weekBarCopy(),
+                              hint,
                               style: const TextStyle(
                                 color: AppColors.muted,
                                 height: 1.35,
                               ),
                             ),
                           ),
-                          const SizedBox(height: 8),
-                          const Text(
-                            'Greyed-out muscles would clash with the day before or after. The app never picks for you.',
-                            style: TextStyle(
+                        ],
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.canvasGrey,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Text(
+                            _weekBarCopy(),
+                            style: const TextStyle(
                               color: AppColors.muted,
                               height: 1.35,
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Greyed-out muscles would clash with the day before or after. The app never picks for you.',
+                          style: TextStyle(
+                            color: AppColors.muted,
+                            height: 1.35,
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              child: PocketPrimaryButton(
+                label: 'Save plan',
+                busy: _saving,
+                onPressed: _saving ? null : _save,
               ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-                child: PocketPrimaryButton(
-                  label: 'Save plan',
-                  busy: _saving,
-                  onPressed: _saving ? null : _save,
-                ),
-              ),
-              const PocketMemberTabs(selected: 2),
-            ],
-          ),
+            ),
+            const PocketMemberTabs(selected: 2),
+          ],
         ),
       ),
     );
@@ -2627,29 +2611,23 @@ class _NewPlanReadyScreenState extends ConsumerState<NewPlanReadyScreen> {
   @override
   Widget build(BuildContext context) {
     void toSetup() => context.go('/app/plan-setup');
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) toSetup();
-      },
-      child: PlanReadyView(
-        status: _error != null
-            ? PlanReadyStatus.failed
-            : _ok
-            ? PlanReadyStatus.ready
-            : PlanReadyStatus.building,
-        dashboard: _dashboard,
-        fallbackMinutes: ref.watch(final9PrefsProvider).prefs.sessionMinutes,
-        title: 'Your new plan is ready!',
-        note: 'Built from your latest Plan Setup. At least 60% of exercises are new from your 2nd plan on.',
-        error: _error,
-        primaryLabel: 'Go to Home',
-        onPrimary: () => context.go('/app/home'),
-        onEdit: toSetup,
-        onRetry: _generate,
-        onBackToSetup: toSetup,
-        tabs: const PocketMemberTabs(selected: 2),
-      ),
+    return PlanReadyView(
+      status: _error != null
+          ? PlanReadyStatus.failed
+          : _ok
+          ? PlanReadyStatus.ready
+          : PlanReadyStatus.building,
+      dashboard: _dashboard,
+      fallbackMinutes: ref.watch(final9PrefsProvider).prefs.sessionMinutes,
+      title: 'Your new plan is ready!',
+      note: 'Built from your latest Plan Setup. At least 60% of exercises are new from your 2nd plan on.',
+      error: _error,
+      primaryLabel: 'Go to Home',
+      onPrimary: () => context.go('/app/home'),
+      onEdit: toSetup,
+      onRetry: _generate,
+      onBackToSetup: toSetup,
+      tabs: const PocketMemberTabs(selected: 2),
     );
   }
 }

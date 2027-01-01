@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../../../core/profile/height_units.dart';
+import '../../../core/validation/field_validators.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../auth/domain/auth_models.dart';
 import '../../plan_setup/data/home_profile_options.dart';
@@ -56,8 +56,8 @@ class SignupDraft {
     this.emailSkipped = false,
     this.emailVerified = false,
     this.emailOtp = '',
-    this.heightCm = 170,
-    this.weightKg = 70,
+    this.heightCm = 0,
+    this.weightKg = 0,
     this.weightUnit = 'kg',
     this.heightUnit = 'cm',
     this.sessionMinutes = 60,
@@ -99,6 +99,7 @@ class SignupDraft {
   bool emailSkipped;
   bool emailVerified;
   String emailOtp;
+  /// 0 until the member fills it in. [weightKg] is in [weightUnit].
   double heightCm;
   double weightKg;
   String weightUnit;
@@ -179,15 +180,32 @@ class SignupDraft {
     return list[index];
   }
 
-  String? validateCurrent() {
-    switch (current) {
+  String? get nameFieldError => nameError(fullName);
+  String? get dobFieldError => dobError(dateOfBirth);
+  String? get emailFieldError => emailError(email, required: false);
+  String? get weightFieldError => weightError(weightKg, unit: weightUnit);
+  String? get heightFieldError => heightCmError(heightCm);
+
+  Map<AddressField, String> get addressFieldErrors => addressFormErrors(
+        blockNo: blockNo,
+        house: buildingName,
+        area: area,
+        country: country.trim().isEmpty ? 'India' : country,
+        state: stateName,
+        city: city,
+        postal: postalCode,
+      );
+
+  String? validateCurrent() => validateStep(current);
+
+  /// First problem on [step], or null when it is complete.
+  String? validateStep(SignupStepId step) {
+    switch (step) {
       case SignupStepId.platform:
         return platformConsent ? null : 'Accept platform consent to continue.';
       case SignupStepId.about:
-        if (fullName.trim().length < 2) return 'Enter your name.';
-        if (DateTime.tryParse(dateOfBirth) == null) {
-          return 'Enter a valid date of birth.';
-        }
+        final error = nameFieldError ?? dobFieldError ?? emailFieldError;
+        if (error != null) return error;
         if (!const {'male', 'female', 'other', 'prefer_not'}.contains(gender)) {
           return 'Choose a gender.';
         }
@@ -195,15 +213,7 @@ class SignupDraft {
       case SignupStepId.guardian:
         return guardianConsent ? null : 'A guardian must consent.';
       case SignupStepId.address:
-        if (buildingName.trim().isEmpty ||
-            area.trim().isEmpty ||
-            city.trim().isEmpty ||
-            postalCode.trim().isEmpty ||
-            stateName.trim().isEmpty ||
-            country.trim().isEmpty) {
-          return 'Full address is required.';
-        }
-        return null;
+        return addressFieldErrors.values.firstOrNull;
       case SignupStepId.injuries:
         if (medicalProblems.any((m) => m.toLowerCase() == 'other')) {
           return 'Please consult your doctor or physio';
@@ -228,10 +238,7 @@ class SignupDraft {
       case SignupStepId.safety:
         return safetyAck ? null : 'Read and accept the safety warning.';
       case SignupStepId.body:
-        if (!isValidHeightCm(heightCmStored) || weightKgStored < 20) {
-          return 'Check height and weight.';
-        }
-        return null;
+        return weightFieldError ?? heightFieldError;
       default:
         return null;
     }
@@ -359,8 +366,8 @@ class SignupDraft {
       medicalNone: json['medicalNone'] == true,
       emailSkipped: json['emailSkipped'] == true,
       emailVerified: json['emailVerified'] == true,
-      heightCm: (json['heightCm'] as num?)?.toDouble() ?? 170,
-      weightKg: (json['weightKg'] as num?)?.toDouble() ?? 70,
+      heightCm: (json['heightCm'] as num?)?.toDouble() ?? 0,
+      weightKg: (json['weightKg'] as num?)?.toDouble() ?? 0,
       weightUnit: '${json['weightUnit'] ?? 'kg'}',
       heightUnit: '${json['heightUnit'] ?? 'cm'}',
       sessionMinutes: (json['sessionMinutes'] as num?)?.toInt() ?? 60,

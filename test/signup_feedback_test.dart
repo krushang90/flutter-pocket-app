@@ -116,7 +116,7 @@ void main() {
     });
 
     testWidgets('signup shows the right BMI after picking feet', (tester) async {
-      final draft = SignupDraft();
+      final draft = SignupDraft(weightKg: 70, heightCm: 170);
       draft.stepIndex = draft.steps.indexOf(SignupStepId.body);
       final container =
           await _pump(tester, const SignupFlowScreen(), draft: draft);

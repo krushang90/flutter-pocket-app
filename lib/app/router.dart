@@ -20,6 +20,7 @@ import '../features/plan_setup/presentation/plan_flow_screens.dart';
 import '../features/plan_setup/presentation/plan_setup_screen.dart';
 import '../features/settings/presentation/help_screen.dart';
 import '../features/settings/presentation/my_voice_screen.dart';
+import '../features/settings/presentation/profile_gate.dart';
 import '../features/settings/presentation/settings_flow_screens.dart';
 import '../features/settings/presentation/membership_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
@@ -298,11 +299,17 @@ GoRouter createAppRouter(Ref ref) {
       ),
       GoRoute(
         path: '/app/name',
-        builder: (context, state) => const NameEditScreen(),
+        builder: (context, state) => const ProfileGate(
+          title: 'Name',
+          child: NameEditScreen(),
+        ),
       ),
       GoRoute(
         path: '/app/address',
-        builder: (context, state) => const AddressEditScreen(),
+        builder: (context, state) => const ProfileGate(
+          title: 'Address',
+          child: AddressEditScreen(),
+        ),
       ),
       GoRoute(
         path: '/app/change-mobile',
@@ -310,19 +317,32 @@ GoRouter createAppRouter(Ref ref) {
       ),
       GoRoute(
         path: '/app/email',
-        builder: (context, state) => const EmailEditScreen(),
+        builder: (context, state) => const ProfileGate(
+          title: 'Email',
+          child: EmailEditScreen(),
+        ),
       ),
       GoRoute(
         path: '/app/dob',
-        builder: (context, state) => const DobEditScreen(),
+        builder: (context, state) => const ProfileGate(
+          title: 'Date of birth',
+          child: DobEditScreen(),
+        ),
       ),
       GoRoute(
         path: '/app/gender',
-        builder: (context, state) => const GenderEditScreen(),
+        builder: (context, state) => const ProfileGate(
+          title: 'Gender',
+          child: GenderEditScreen(),
+        ),
       ),
       GoRoute(
         path: '/app/my-body',
-        builder: (context, state) => const MyBodyScreen(),
+        builder: (context, state) => const ProfileGate(
+          title: 'My Body',
+          needsPrefs: true,
+          child: MyBodyScreen(),
+        ),
       ),
       GoRoute(
         path: '/app/dont-show',

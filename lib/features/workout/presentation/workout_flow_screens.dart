@@ -6,9 +6,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/profile/member_profile.dart';
 import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/validation/field_validators.dart';
+import '../../../core/validation/input_formatters.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_network_image.dart';
 import '../../../core/widgets/pocket_notice.dart';
@@ -40,7 +43,11 @@ Future<void> _changeSetCount(
 Map<String, dynamic>? _currentExercise(WorkoutSessionUi ui) =>
     ui.session?.currentExercise;
 
-int _exerciseKcal(Map<String, dynamic>? exercise) {
+/// Saved body weight. Nest also counts with 70 kg when there is none.
+double _burnWeightKg(WidgetRef ref) =>
+    memberWeightKg(ref.watch(memberDashboardProvider).value?.profile) ?? 70;
+
+int _exerciseKcal(Map<String, dynamic>? exercise, double weightKg) {
   if (exercise == null) return 8;
   final n = exercise['kcal'] ?? exercise['calories'] ?? exercise['cal'];
   if (n is num && n > 0) return n.round();
@@ -52,11 +59,10 @@ int _exerciseKcal(Map<String, dynamic>? exercise) {
       : (double.tryParse('$seconds') ?? 0) / 60;
   if (minutes <= 0) return 0;
   const met = 5.0;
-  const weightKg = 70.0;
   return ((met * 3.5 * weightKg) / 200 * minutes).round().clamp(1, 999);
 }
 
-List<(String, int)> _liveBurnRows(ActiveSession? session) {
+List<(String, int)> _liveBurnRows(ActiveSession? session, double weightKg) {
   var equipment = 0;
   var core = 0;
   var floor = 0;
@@ -66,7 +72,7 @@ List<(String, int)> _liveBurnRows(ActiveSession? session) {
   for (final id in session?.exerciseIds ?? const <String>[]) {
     if (session?.outcomes[id] != ExerciseOutcome.completed) continue;
     final exercise = session?.exercisesById[id];
-    final kcal = _exerciseKcal(exercise);
+    final kcal = _exerciseKcal(exercise, weightKg);
     if (workoutIsCardio(exercise)) {
       cardio += kcal;
     } else if (workoutIsPro(exercise)) {
@@ -96,7 +102,7 @@ List<(String, int)> _liveBurnRows(ActiveSession? session) {
   ];
 }
 
-List<(String, double, int)> _liveMuscleRows(ActiveSession? session) {
+List<(String, double, int)> _liveMuscleRows(ActiveSession? session, double weightKg) {
   final kcalByMuscle = <String, int>{};
   var total = 0;
   for (final id in session?.exerciseIds ?? const <String>[]) {
@@ -107,7 +113,7 @@ List<(String, double, int)> _liveMuscleRows(ActiveSession? session) {
     final label = muscle.isEmpty
         ? 'Other'
         : '${muscle[0].toUpperCase()}${muscle.substring(1)}';
-    final kcal = _exerciseKcal(exercise);
+    final kcal = _exerciseKcal(exercise, weightKg);
     kcalByMuscle[label] = (kcalByMuscle[label] ?? 0) + kcal;
     total += kcal;
   }
@@ -124,12 +130,12 @@ List<(String, double, int)> _liveMuscleRows(ActiveSession? session) {
   ];
 }
 
-int _sessionKcal(ActiveSession? session) {
+int _sessionKcal(ActiveSession? session, double weightKg) {
   if (session == null) return 0;
   var total = 0;
   for (final id in session.exerciseIds) {
     if (session.outcomes[id] == ExerciseOutcome.completed) {
-      total += _exerciseKcal(session.exercisesById[id]);
+      total += _exerciseKcal(session.exercisesById[id], weightKg);
     }
   }
   return total;
@@ -476,6 +482,36 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
   final _reps = <int, TextEditingController>{};
   final _kg = <int, TextEditingController>{};
 
+  /// Sets that show their error: edited after Done, or refused by a button.
+  final _checked = <int>{};
+
+  ({String? reps, String? kg}) _setErrors(int i) {
+    final session = ref.read(workoutSessionProvider).session;
+    final exercise = session?.byExerciseId[session.currentId];
+    if (exercise == null || i >= exercise.sets.length) {
+      return (reps: null, kg: null);
+    }
+    final set = exercise.sets[i];
+    return (
+      reps: repsError(set.reps, target: exercise.targetReps),
+      kg: setWeightError(set.weightKg),
+    );
+  }
+
+  /// True when every set in [indexes] can be saved. Otherwise shows why not.
+  bool _setsValid(Iterable<int> indexes) {
+    final bad = [
+      for (final i in indexes)
+        if (_setErrors(i) case (:final reps, :final kg)
+            when reps != null || kg != null)
+          i,
+    ];
+    if (bad.isEmpty) return true;
+    setState(() => _checked.addAll(bad));
+    scrollToFirstError(context);
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -511,7 +547,8 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
           : set.weightKg! % 1 == 0
               ? set.weightKg!.toInt().toString()
               : '${set.weightKg}';
-      if (kg.text != next) kg.text = next;
+      // Keeps "12." while "12.5" is being typed.
+      if (parseNumber(kg.text) != set.weightKg) kg.text = next;
     }
   }
 
@@ -594,10 +631,13 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               padding: const EdgeInsets.fromLTRB(4, 4, 12, 0),
               child: Row(
                 children: [
-                  PocketSquareButton(
-                    icon: Icons.chevron_left,
-                    onTap: () => returnToWorkoutList(context),
-                    semanticLabel: 'Back',
+                  PocketBackScope(
+                    onBack: () => returnToWorkoutList(context),
+                    child: PocketSquareButton(
+                      icon: Icons.chevron_left,
+                      onTap: () => returnToWorkoutList(context),
+                      semanticLabel: 'Back',
+                    ),
                   ),
                   Expanded(
                     child: Column(
@@ -612,7 +652,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                           ),
                         ),
                         Text(
-                          '≈ ${_sessionKcal(ui.session)} kcal so far',
+                          '≈ ${_sessionKcal(ui.session, _burnWeightKg(ref))} kcal so far',
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: AppColors.orange,
@@ -790,7 +830,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                               ),
                             ),
                             Text(
-                              '≈ ${_exerciseKcal(exercise)} kcal this move',
+                              '≈ ${_exerciseKcal(exercise, _burnWeightKg(ref))} kcal this move',
                               style: const TextStyle(
                                 color: AppColors.muted,
                                 fontSize: 12,
@@ -930,6 +970,15 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                     busy: _completing,
                     onPressed: () async {
                       if (_completing) return;
+                      // Done sets were checked when they were ticked.
+                      if (!_setsValid([
+                        for (var i = 0; i < sets.length; i++)
+                          if (sets[i].status != SetStatus.done ||
+                              _checked.contains(i))
+                            i,
+                      ])) {
+                        return;
+                      }
                       setState(() => _completing = true);
                       try {
                       await ref
@@ -981,9 +1030,11 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
         : current
             ? AppColors.peach
             : AppColors.chipGrey;
-    return Padding(
-      padding: const EdgeInsets.only(top: 8),
-      child: Row(
+    final errors =
+        _checked.contains(i) ? _setErrors(i) : (reps: null, kg: null);
+    final repsAccent = errors.reps == null ? accent : AppColors.danger;
+    final kgAccent = errors.kg == null ? accent : AppColors.danger;
+    final row = Row(
         children: [
           SizedBox(
             width: 28,
@@ -1004,20 +1055,22 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               controller: _reps[i],
               textAlign: TextAlign.center,
               keyboardType: TextInputType.number,
+              inputFormatters: [NumberInputFormatter(digits: 3)],
               decoration: InputDecoration(
                 hintText: '',
                 filled: true,
                 fillColor: boxFill,
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: accent),
+                  borderSide: BorderSide(color: repsAccent),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: accent, width: 1.5),
+                  borderSide: BorderSide(color: repsAccent, width: 1.5),
                 ),
               ),
               onChanged: (v) {
+                if (done) _checked.add(i);
                 ref.read(workoutSessionProvider.notifier).updateSetReps(i, v);
                 _syncCopiedSets();
               },
@@ -1028,7 +1081,9 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
             child: TextField(
               controller: _kg[i],
               textAlign: TextAlign.center,
-              keyboardType: TextInputType.number,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: setWeightInputFormatters,
               decoration: InputDecoration(
                 hintText: '',
                 suffixText: 'kg',
@@ -1041,17 +1096,18 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
                 fillColor: boxFill,
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: accent),
+                  borderSide: BorderSide(color: kgAccent),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide(color: accent, width: 1.5),
+                  borderSide: BorderSide(color: kgAccent, width: 1.5),
                 ),
               ),
               onChanged: (v) {
+                if (done) _checked.add(i);
                 ref
                     .read(workoutSessionProvider.notifier)
-                    .updateSetWeight(i, double.tryParse(v));
+                    .updateSetWeight(i, parseNumber(v));
                 _syncCopiedSets();
               },
             ),
@@ -1061,6 +1117,7 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
             onTap: done || _completing
                 ? null
                 : () async {
+                    if (!_setsValid([i])) return;
                     setState(() => _completing = true);
                     try {
                       final kind = await ref
@@ -1106,6 +1163,16 @@ class _WorkoutLogScreenState extends ConsumerState<WorkoutLogScreen> {
               ),
             ),
           ),
+        ],
+      );
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          row,
+          PocketFieldError(errors.reps),
+          PocketFieldError(errors.kg),
         ],
       ),
     );
@@ -1220,9 +1287,12 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
               padding: const EdgeInsets.fromLTRB(4, 4, 12, 0),
               child: Row(
                 children: [
-                  IconButton(
-                    onPressed: () => returnToWorkoutList(context),
-                    icon: const Icon(Icons.chevron_left, color: AppColors.navy, size: 28),
+                  PocketBackScope(
+                    onBack: () => returnToWorkoutList(context),
+                    child: IconButton(
+                      onPressed: () => returnToWorkoutList(context),
+                      icon: const Icon(Icons.chevron_left, color: AppColors.navy, size: 28),
+                    ),
                   ),
                   Expanded(
                     child: Text.rich(
@@ -1235,7 +1305,7 @@ class _WorkoutHoldScreenState extends ConsumerState<WorkoutHoldScreen> {
                         children: [
                           TextSpan(text: '${_progressLine(ui.session)} · hold  '),
                           TextSpan(
-                            text: '≈ ${_sessionKcal(ui.session)} kcal so far',
+                            text: '≈ ${_sessionKcal(ui.session, _burnWeightKg(ref))} kcal so far',
                             style: const TextStyle(
                               color: AppColors.orange,
                               fontWeight: FontWeight.w800,
@@ -2460,7 +2530,8 @@ class WorkoutSummaryScreen extends ConsumerWidget {
         .where((id) => session?.outcomes[id] == ExerciseOutcome.completed)
         .length;
     final total = strengthIds.length;
-    final kcal = _sessionKcal(session);
+    final weightKg = _burnWeightKg(ref);
+    final kcal = _sessionKcal(session, weightKg);
     final burn = kcal;
     final minutes = ref.watch(final9PrefsProvider).prefs.sessionMinutes;
     return Scaffold(
@@ -2529,7 +2600,7 @@ class WorkoutSummaryScreen extends ConsumerWidget {
                           ],
                         ),
                         const SizedBox(height: 8),
-                        for (final row in _liveBurnRows(session))
+                        for (final row in _liveBurnRows(session, weightKg))
                           _BurnRow(label: row.$1, value: '≈ ${row.$2} kcal'),
                       ],
                     ),
@@ -2554,7 +2625,7 @@ class WorkoutSummaryScreen extends ConsumerWidget {
                           ),
                         ),
                         const SizedBox(height: 10),
-                        for (final row in _liveMuscleRows(session))
+                        for (final row in _liveMuscleRows(session, weightKg))
                           _MuscleBar(
                             label: row.$1,
                             value: row.$2,
@@ -2691,6 +2762,8 @@ class WorkoutWeightScreen extends ConsumerStatefulWidget {
 
 class _WorkoutWeightScreenState extends ConsumerState<WorkoutWeightScreen> {
   final _weight = TextEditingController();
+  var _showError = false;
+  var _busy = false;
 
   @override
   void initState() {
@@ -2703,9 +2776,8 @@ class _WorkoutWeightScreenState extends ConsumerState<WorkoutWeightScreen> {
               ? Map<String, dynamic>.from(profile['profile'] as Map)
               : profile;
       final w = nested['weight_kg'] ?? profile['weight_kg'];
-      if (w != null && '$w'.trim().isNotEmpty && mounted) {
-        _weight.text = '$w';
-      }
+      final kg = parseNumber('${w ?? ''}');
+      if (kg != null && mounted) _weight.text = formatOneDecimal(kg);
     });
   }
 
@@ -2729,9 +2801,19 @@ class _WorkoutWeightScreenState extends ConsumerState<WorkoutWeightScreen> {
           ),
           const SizedBox(height: 12),
           const PocketFieldLabel('Body weight (kg)'),
-          PocketTextField(controller: _weight, keyboardType: TextInputType.number),
+          PocketTextField(
+            controller: _weight,
+            errorText: _showError ? weightTextError(_weight.text) : null,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            inputFormatters: weightInputFormatters,
+            onChanged: (_) => setState(() {}),
+          ),
           const SizedBox(height: 12),
-          PocketPrimaryButton(label: 'Update', onPressed: () => _save(update: true)),
+          PocketPrimaryButton(
+            label: 'Update',
+            busy: _busy,
+            onPressed: () => _save(update: true),
+          ),
           const SizedBox(height: 8),
           PocketGhostButton(label: 'Same as before', onPressed: () => _save(update: false)),
           TextButton(
@@ -2750,27 +2832,46 @@ class _WorkoutWeightScreenState extends ConsumerState<WorkoutWeightScreen> {
   }
 
   Future<void> _save({required bool update}) async {
+    if (_busy) return;
     final ui = ref.read(pocketUiProvider);
-    final value = double.tryParse(_weight.text);
-    if (update && value != null) {
-      try {
-        await ref.read(pocketMemberRepositoryProvider).updateProfile({'weight_kg': value});
-      } catch (_) {}
-      await ref.read(pocketUiProvider.notifier).patch(
-            ui.copyWith(
-              lastWeightKg: value,
-              lastWeightCheckCount: ui.countedWorkouts,
-              weightCheckLaters: 0,
-            ),
-          );
-    } else {
+    if (!update) {
       await ref.read(pocketUiProvider.notifier).patch(
             ui.copyWith(
               lastWeightCheckCount: ui.countedWorkouts,
               weightCheckLaters: 0,
             ),
           );
+      if (mounted) _next();
+      return;
     }
+    if (weightTextError(_weight.text) != null) {
+      setState(() => _showError = true);
+      scrollToFirstError(context);
+      return;
+    }
+    final value = parseNumber(_weight.text)!;
+    setState(() => _busy = true);
+    try {
+      await ref
+          .read(pocketMemberRepositoryProvider)
+          .updateProfile({'weight_kg': value});
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy = false);
+      showPocketNotice(
+        context,
+        memberFacingError(e, 'Could not save. Try again.'),
+        error: true,
+      );
+      return;
+    }
+    await ref.read(pocketUiProvider.notifier).patch(
+          ui.copyWith(
+            lastWeightKg: value,
+            lastWeightCheckCount: ui.countedWorkouts,
+            weightCheckLaters: 0,
+          ),
+        );
     if (mounted) _next();
   }
 
@@ -2924,6 +3025,12 @@ class _WorkoutBodyMapScreenState extends ConsumerState<WorkoutBodyMapScreen> {
     );
     final liveFigure =
         '${exercise?['figure_url'] ?? ''}'.trim().startsWith('http');
+    void back() => pocketBack(
+      context,
+      fallback: ref.read(workoutSessionProvider).session == null
+          ? '/app/workout'
+          : '/app/workout-log',
+    );
     return Scaffold(
       backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
@@ -2933,15 +3040,13 @@ class _WorkoutBodyMapScreenState extends ConsumerState<WorkoutBodyMapScreen> {
               padding: const EdgeInsets.fromLTRB(4, 4, 12, 0),
               child: Row(
                 children: [
-                  PocketSquareButton(
-                    icon: Icons.chevron_left,
-                    onTap: () => pocketBack(
-                      context,
-                      fallback: ref.read(workoutSessionProvider).session == null
-                          ? '/app/workout'
-                          : '/app/workout-log',
+                  PocketBackScope(
+                    onBack: back,
+                    child: PocketSquareButton(
+                      icon: Icons.chevron_left,
+                      onTap: back,
+                      semanticLabel: 'Back',
                     ),
-                    semanticLabel: 'Back',
                   ),
                   const Expanded(
                     child: Column(

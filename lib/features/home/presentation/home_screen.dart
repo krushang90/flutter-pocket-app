@@ -19,6 +19,7 @@ import '../../plan_setup/data/home_profile_options.dart';
 import '../../workout/domain/exercise_view.dart';
 import '../../workout/presentation/start_workout_flow.dart';
 import '../../workout/presentation/workout_session_controller.dart';
+import 'body_weight_sheet.dart';
 import 'member_data_controller.dart';
 import 'miss_day_prompt.dart';
 import 'notifications_screen.dart';
@@ -369,38 +370,17 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ),
     );
     if (!mounted) return;
-    final weight = TextEditingController();
-    await showCanvasSheet<void>(
-      context: context,
-      child: CanvasSheetBody(
-        title: 'Quick weight check',
-        children: [
-          const PocketFieldLabel('Body weight (kg)'),
-          PocketTextField(
-            controller: weight,
-            keyboardType: TextInputType.number,
-          ),
-          const SizedBox(height: 14),
-          PocketPrimaryButton(
-            label: 'Update',
-            onPressed: () async {
-              final nav = Navigator.of(context);
-              final value = double.tryParse(weight.text.trim());
-              if (value != null && value > 0) {
-                try {
-                  await ref.read(pocketMemberRepositoryProvider).updateProfile({
-                    'weight_kg': value,
-                  });
-                  await ref.read(memberDashboardProvider.notifier).refresh();
-                } catch (_) {}
-              }
-              if (nav.canPop()) nav.pop();
-            },
-          ),
-        ],
-      ),
+    await showBodyWeightSheet(
+      context,
+      title: 'Quick weight check',
+      action: 'Update',
+      onSave: (kg) async {
+        await ref
+            .read(pocketMemberRepositoryProvider)
+            .updateProfile({'weight_kg': kg});
+        await ref.read(memberDashboardProvider.notifier).refresh();
+      },
     );
-    weight.dispose();
   }
 
   @override

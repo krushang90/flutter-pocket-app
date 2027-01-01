@@ -1,3 +1,5 @@
+import '../../../core/validation/field_validators.dart';
+
 class AuthUser {
   const AuthUser({
     required this.id,
@@ -204,18 +206,39 @@ String joinAddressLine({
   String state = '',
   String country = '',
 }) {
-  final joined = [
-    if (blockNo.trim().isNotEmpty) blockNo.trim(),
-    if (buildingName.trim().isNotEmpty) buildingName.trim(),
-    if (area.trim().isNotEmpty) area.trim(),
-    if (city.trim().isNotEmpty) city.trim(),
-    if (postalCode.trim().isNotEmpty) postalCode.trim(),
-    if (state.trim().isNotEmpty) state.trim(),
-    if (country.trim().isNotEmpty) country.trim(),
-  ].join(', ');
-  if (joined.length <= 240) return joined;
-  return joined.substring(0, 240);
+  final joined = _addressParts(
+    [blockNo, buildingName, area, city, postalCode, state, country],
+  );
+  if (joined.length <= maxAddressLineLength) return joined;
+  return joined.substring(0, maxAddressLineLength);
 }
+
+String _addressParts(List<String> parts) => [
+      for (final part in parts)
+        if (part.trim().isNotEmpty) part.trim(),
+    ].join(', ');
+
+/// Field errors for an address form, including a line too long to save.
+Map<AddressField, String> addressFormErrors({
+  String blockNo = '',
+  required String house,
+  required String area,
+  required String country,
+  required String state,
+  required String city,
+  required String postal,
+}) =>
+    addressErrors(
+      house: house,
+      area: area,
+      country: country,
+      state: state,
+      city: city,
+      postal: postal,
+      joinedLength: _addressParts(
+        [blockNo, house, area, city, postal, state, country],
+      ).length,
+    );
 
 class ParsedAddress {
   const ParsedAddress({
@@ -280,8 +303,13 @@ ParsedAddress parseSavedAddress({
   }
   var nextPin = filledPin;
   var nextState = state.trim();
-  final pinIndex =
-      parts.lastIndexWhere((p) => RegExp(r'^\d{4,6}$').hasMatch(p));
+  // House, area and city come first, so other formats only count after them.
+  var pinIndex = parts.lastIndexWhere(
+    (p) => matchesPostalFormat(p, nextCountry),
+  );
+  if (pinIndex < 3) {
+    pinIndex = parts.lastIndexWhere((p) => RegExp(r'^\d{4,6}$').hasMatch(p));
+  }
   // The first part is the house, even when it is only a number.
   if (pinIndex > 0) {
     nextPin = parts[pinIndex];

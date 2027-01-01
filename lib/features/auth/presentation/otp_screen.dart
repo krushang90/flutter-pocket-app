@@ -99,8 +99,9 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
             PocketNavHeader(
               title: 'Verify',
               subtitle: 'Step 2 of 15',
+              // Not null: that would let the phone's Back close the app.
               onBack: auth.busy
-                  ? null
+                  ? () {}
                   : () async {
                       await ref
                           .read(authControllerProvider.notifier)

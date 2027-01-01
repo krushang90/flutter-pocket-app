@@ -4,8 +4,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/navigation/pocket_back.dart';
+import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/theme/app_colors.dart';
+import '../../../core/validation/field_validators.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../home/data/pocket_member_repository.dart';
@@ -26,6 +28,7 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
   String? _screenshotName;
   var _includeInfo = true;
   var _busy = false;
+  var _showErrors = false;
   String? _error;
 
   @override
@@ -51,7 +54,7 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
         }
       });
     } catch (e) {
-      if (mounted) setState(() => _error = '$e');
+      if (mounted) setState(() => _error = memberFacingError(e));
     }
   }
 
@@ -69,17 +72,11 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
 
   Future<void> _send() async {
     final message = _message.text.trim();
-    if (_topic == null) {
-      setState(() => _error = 'Pick a topic');
-      showPocketNotice(context, 'Pick a topic');
+    if (_topic == null || messageError(message) != null) {
+      setState(() => _showErrors = true);
+      scrollToFirstError(context);
       return;
     }
-    if (message.isEmpty) {
-      setState(() => _error = 'Enter your message');
-      showPocketNotice(context, 'Enter your message');
-      return;
-    }
-    if (message.length > 1000) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -95,8 +92,9 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
       context.go('/app/my-voice-sent');
     } catch (e) {
       if (mounted) {
-        setState(() => _error = '$e');
-        showPocketNotice(context, '$e');
+        final text = memberFacingError(e, 'Could not send. Try again.');
+        setState(() => _error = text);
+        showPocketNotice(context, text, error: true);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -115,176 +113,186 @@ class _MyVoiceScreenState extends ConsumerState<MyVoiceScreen> {
               onBack: () => pocketBack(context, fallback: '/app/help'),
             ),
             Expanded(
-              child: ListView(
+              // Not a lazy list: an error above the button must exist to scroll to.
+              child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                children: [
-                  const Text(
-                    'Tell us your question and our team will reply.',
-                    style: TextStyle(
-                      color: AppColors.muted,
-                      height: 1.35,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'WHAT IS IT ABOUT?',
-                    style: TextStyle(
-                      color: AppColors.muted,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 12,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  if (_topics.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(bottom: 12),
-                      child: Text(
-                        'Topics load from Pocket. Retry if this stays empty.',
-                        style: TextStyle(color: AppColors.muted),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Tell us your question and our team will reply.',
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        height: 1.35,
                       ),
                     ),
-                  for (final topic in _topics)
-                    InkWell(
-                      onTap: () => setState(() {
-                        _topic = '${topic['title'] ?? topic['code']}';
-                        _topicCode = '${topic['code'] ?? _topic}';
-                      }),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 7),
-                        child: Row(
-                          children: [
-                            Icon(
-                              _topic == '${topic['title'] ?? topic['code']}'
-                                  ? Icons.radio_button_checked
-                                  : Icons.radio_button_unchecked,
-                              color: _topic == '${topic['title'] ?? topic['code']}'
-                                  ? AppColors.orange
-                                  : AppColors.muted,
-                              size: 22,
-                            ),
-                            const SizedBox(width: 12),
-                            Text(
-                              '${topic['title'] ?? topic['code']}',
-                              style: const TextStyle(
-                                color: AppColors.navy,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'WHAT IS IT ABOUT?',
+                      style: TextStyle(
+                        color: AppColors.muted,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12,
                       ),
                     ),
-                  const PocketFieldLabel('Your message'),
-                  PocketTextField(
-                    controller: _message,
-                    hint: () {
-                      for (final topic in _topics) {
-                        if ('${topic['title'] ?? topic['code']}' == _topic) {
-                          final hint = '${topic['hint'] ?? ''}'.trim();
-                          if (hint.isNotEmpty) return hint;
-                        }
-                      }
-                      return 'Describe the issue';
-                    }(),
-                    maxLines: 4,
-                    maxLength: 1000,
-                    onChanged: (_) => setState(() {}),
-                  ),
-                  const Text(
-                    'Required · up to 1000 characters',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12),
-                  ),
-                  const SizedBox(height: 12),
-                  InkWell(
-                    onTap: _pickShot,
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 22,
-                          height: 22,
-                          decoration: BoxDecoration(
-                            color: _screenshotName == null ? AppColors.transparent : AppColors.orange,
-                            borderRadius: BorderRadius.circular(4),
-                            border: Border.all(
-                              color: _screenshotName == null ? AppColors.border : AppColors.orange,
-                            ),
-                          ),
-                          child: _screenshotName == null
-                              ? null
-                              : const Icon(Icons.check, size: 16, color: AppColors.onOrange),
+                    const SizedBox(height: 8),
+                    if (_topics.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 12),
+                        child: Text(
+                          'Topics load from Pocket. Retry if this stays empty.',
+                          style: TextStyle(color: AppColors.muted),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                      ),
+                    for (final topic in _topics)
+                      InkWell(
+                        onTap: () => setState(() {
+                          _topic = '${topic['title'] ?? topic['code']}';
+                          _topicCode = '${topic['code'] ?? _topic}';
+                        }),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 7),
+                          child: Row(
                             children: [
+                              Icon(
+                                _topic == '${topic['title'] ?? topic['code']}'
+                                    ? Icons.radio_button_checked
+                                    : Icons.radio_button_unchecked,
+                                color: _topic == '${topic['title'] ?? topic['code']}'
+                                    ? AppColors.orange
+                                    : AppColors.muted,
+                                size: 22,
+                              ),
+                              const SizedBox(width: 12),
                               Text(
-                                _screenshotName == null
-                                    ? 'Add a screenshot'
-                                    : 'Screenshot: $_screenshotName',
+                                '${topic['title'] ?? topic['code']}',
                                 style: const TextStyle(
                                   color: AppColors.navy,
-                                  fontWeight: FontWeight.w700,
+                                  fontWeight: FontWeight.w600,
                                 ),
-                              ),
-                              const Text(
-                                'Optional, 1 picture',
-                                style: TextStyle(color: AppColors.muted, fontSize: 12),
                               ),
                             ],
                           ),
                         ),
-                      ],
+                      ),
+                    PocketFieldError(
+                      _showErrors && _topic == null ? 'Pick a topic.' : null,
                     ),
-                  ),
-                  InkWell(
-                    onTap: () => setState(() => _includeInfo = !_includeInfo),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
+                    const PocketFieldLabel('Your message'),
+                    PocketTextField(
+                      controller: _message,
+                      errorText:
+                          _showErrors ? messageError(_message.text) : null,
+                      textCapitalization: TextCapitalization.sentences,
+                      hint: () {
+                        for (final topic in _topics) {
+                          if ('${topic['title'] ?? topic['code']}' == _topic) {
+                            final hint = '${topic['hint'] ?? ''}'.trim();
+                            if (hint.isNotEmpty) return hint;
+                          }
+                        }
+                        return 'Describe the issue';
+                      }(),
+                      maxLines: 4,
+                      maxLength: maxMessageLength,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const Text(
+                      'Required · up to 1000 characters',
+                      style: TextStyle(color: AppColors.muted, fontSize: 12),
+                    ),
+                    const SizedBox(height: 12),
+                    InkWell(
+                      onTap: _pickShot,
                       child: Row(
                         children: [
                           Container(
                             width: 22,
                             height: 22,
                             decoration: BoxDecoration(
-                              color: _includeInfo ? AppColors.orange : AppColors.transparent,
+                              color: _screenshotName == null ? AppColors.transparent : AppColors.orange,
                               borderRadius: BorderRadius.circular(4),
                               border: Border.all(
-                                color: _includeInfo ? AppColors.orange : AppColors.border,
+                                color: _screenshotName == null ? AppColors.border : AppColors.orange,
                               ),
                             ),
-                            child: _includeInfo
-                                ? const Icon(Icons.check, size: 16, color: AppColors.onOrange)
-                                : null,
+                            child: _screenshotName == null
+                                ? null
+                                : const Icon(Icons.check, size: 16, color: AppColors.onOrange),
                           ),
                           const SizedBox(width: 10),
-                          const Expanded(
-                            child: Text(
-                              'Include app version and phone model',
-                              style: TextStyle(
-                                color: AppColors.navy,
-                                fontWeight: FontWeight.w600,
-                              ),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _screenshotName == null
+                                      ? 'Add a screenshot'
+                                      : 'Screenshot: $_screenshotName',
+                                  style: const TextStyle(
+                                    color: AppColors.navy,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const Text(
+                                  'Optional, 1 picture',
+                                  style: TextStyle(color: AppColors.muted, fontSize: 12),
+                                ),
+                              ],
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                  if (_error != null)
-                    Text(_error!, style: const TextStyle(color: AppColors.danger)),
-                  const SizedBox(height: 8),
-                  PocketPrimaryButton(
-                    label: 'Submit',
-                    busy: _busy,
-                    onPressed: _send,
-                  ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    '"Pick a topic" or "Enter your message" shows if one is missing. Goes to the Pocket team, never to the store.',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
-                  ),
-                ],
+                    InkWell(
+                      onTap: () => setState(() => _includeInfo = !_includeInfo),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                color: _includeInfo ? AppColors.orange : AppColors.transparent,
+                                borderRadius: BorderRadius.circular(4),
+                                border: Border.all(
+                                  color: _includeInfo ? AppColors.orange : AppColors.border,
+                                ),
+                              ),
+                              child: _includeInfo
+                                  ? const Icon(Icons.check, size: 16, color: AppColors.onOrange)
+                                  : null,
+                            ),
+                            const SizedBox(width: 10),
+                            const Expanded(
+                              child: Text(
+                                'Include app version and phone model',
+                                style: TextStyle(
+                                  color: AppColors.navy,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (_error != null)
+                      Text(_error!, style: const TextStyle(color: AppColors.danger)),
+                    const SizedBox(height: 8),
+                    PocketPrimaryButton(
+                      label: 'Submit',
+                      busy: _busy,
+                      onPressed: _send,
+                    ),
+                    const SizedBox(height: 10),
+                    const Text(
+                      '"Pick a topic" or "Enter your message" shows if one is missing. Goes to the Pocket team, never to the store.',
+                      style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
+                    ),
+                  ],
+                ),
               ),
             ),
             const PocketMemberTabs(selected: 0),

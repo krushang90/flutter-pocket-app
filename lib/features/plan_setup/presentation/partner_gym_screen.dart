@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../core/navigation/pocket_back.dart';
 import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/network/catalog_api.dart';
 import '../../../core/network/member_api.dart';
@@ -70,7 +71,10 @@ class _PartnerGymScreenState extends ConsumerState<PartnerGymScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            const PocketNavHeader(title: 'Select my gym'),
+            PocketNavHeader(
+              title: 'Select my gym',
+              onBack: () => pocketBack(context, fallback: '/app/plan-setup'),
+            ),
             Expanded(
               child: _busy
                   ? const Center(child: CircularProgressIndicator())

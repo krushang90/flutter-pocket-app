@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/theme/app_colors.dart';
+import '../../../core/validation/field_validators.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../catalog/data/catalog_providers.dart';
 import '../data/places_provider.dart';
@@ -18,12 +19,14 @@ class PlaceFields extends ConsumerWidget {
     required this.state,
     required this.city,
     required this.onChanged,
+    this.errors = const {},
   });
 
   final String country;
   final String state;
   final String city;
   final ValueChanged<PlaceSelection> onChanged;
+  final Map<AddressField, String> errors;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -80,12 +83,17 @@ class PlaceFields extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const PocketFieldLabel('Country'),
-        PocketSelectField(value: currentCountry, onTap: pickCountry),
+        PocketSelectField(
+          value: currentCountry,
+          errorText: errors[AddressField.country],
+          onTap: pickCountry,
+        ),
         const SizedBox(height: 12),
         const PocketFieldLabel('State'),
         PocketSelectField(
           value: hasState ? state : 'Select state',
           placeholder: !hasState,
+          errorText: errors[AddressField.state],
           onTap: pickState,
         ),
         const SizedBox(height: 12),
@@ -97,6 +105,7 @@ class PlaceFields extends ConsumerWidget {
                   ? 'Select city'
                   : 'Select state first',
           placeholder: city.trim().isEmpty,
+          errorText: errors[AddressField.city],
           onTap: hasState ? pickCity : null,
         ),
       ],
@@ -208,7 +217,8 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
         ..addAll(sorted);
     }
     final exact = matches.any((m) => m.toLowerCase() == q);
-    final canUseTyped = widget.allowTyped && q.isNotEmpty && !exact;
+    final canUseTyped =
+        widget.allowTyped && !exact && placeNameError(typed, '') == null;
     final hint = widget.allowTyped && q.isEmpty
         ? 'Not in the list? Type it in the box above.'
         : matches.isEmpty && !canUseTyped
@@ -246,7 +256,7 @@ class _PlaceSearchSheetState extends State<_PlaceSearchSheet> {
           PocketTextField(
             controller: _query,
             hint: 'Search',
-            maxLength: 60,
+            maxLength: maxPlaceLength,
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 8),
