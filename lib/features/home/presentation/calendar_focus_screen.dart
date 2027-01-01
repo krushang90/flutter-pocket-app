@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../core/navigation/pocket_back.dart';
 import '../../../core/storage/pocket_ui_store.dart';
+import '../domain/plan_calendar.dart';
 import 'member_data_controller.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
@@ -36,6 +37,35 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
         : (dash?.weekDays ?? const <Map<String, dynamic>>[]);
     final daysInMonth = DateTime(_month.year, _month.month + 1, 0).day;
     final firstWeekday = DateTime(_month.year, _month.month, 1).weekday;
+    final picked = DateTime(_month.year, _month.month, _selected.clamp(1, daysInMonth));
+    final slot = dash?.slotFor(picked);
+    Map<String, dynamic>? pickedRow;
+    for (final row in calendarRows) {
+      if (parsePlanDate(row['date']) == planDate(picked)) pickedRow = row;
+    }
+    final label = switch ('${pickedRow?['status'] ?? ''}') {
+      'workout' => 'Workout done',
+      'partly' => 'Partly done',
+      'rest' => 'Rest day',
+      'absent' => 'Absent',
+      'before_plan' => 'Before your plan',
+      _ when dash?.hasActivePlan != true => 'No plan',
+      _ when slot?.isBeforePlan == true => 'Before your plan',
+      _ when slot?.isRest == true => 'Rest day',
+      _ => 'Plan day',
+    };
+    final planDay = slot?.dayIndex == null ? null : dash!.planDays[slot!.dayIndex!];
+    final exercises = planDay?['exercises'];
+    final logged = '${pickedRow?['minutes'] ?? 0} min · ≈ ${pickedRow?['kcal'] ?? 0} kcal';
+    final detail = dash == null || dash.planDays.isEmpty
+        ? 'No plan day for this date yet.'
+        : slot!.isBeforePlan
+            ? (pickedRow?['status'] == 'workout' || pickedRow?['status'] == 'partly'
+                ? 'Earlier plan · $logged'
+                : planStartsLine(dash.startsOn))
+            : slot.isRest || planDay == null
+                ? 'No workout planned · $logged'
+                : 'Day ${planDayNumber(planDay, fallbackIndex: slot.dayIndex!)} · ${planDayFocus(planDay, fallback: 'Plan day')} · ${exercises is List ? exercises.length : 0} exercises · $logged';
     return Scaffold(
       backgroundColor: AppColors.canvasGrey,
       body: SafeArea(
@@ -171,24 +201,7 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          () {
-                            final dash = ref.watch(memberDashboardProvider).value;
-                            final iso =
-                                '${_month.year.toString().padLeft(4, '0')}-${_month.month.toString().padLeft(2, '0')}-${_selected.toString().padLeft(2, '0')}';
-                            Map<String, dynamic>? hit;
-                            for (final row in dash?.calendarDays ?? const <Map<String, dynamic>>[]) {
-                              if ('${row['date']}' == iso) hit = row;
-                            }
-                            final status = '${hit?['status'] ?? ''}';
-                            final label = switch (status) {
-                              'workout' => 'Workout done',
-                              'partly' => 'Partly done',
-                              'rest' => 'Rest day',
-                              'absent' => 'Absent',
-                              _ => 'Plan day',
-                            };
-                            return '$_selected ${_monthName(_month.month)} · $label';
-                          }(),
+                          '$_selected ${_monthName(_month.month)} · $label',
                           style: const TextStyle(
                             color: AppColors.navy,
                             fontWeight: FontWeight.w800,
@@ -196,47 +209,25 @@ class _CalendarFocusScreenState extends ConsumerState<CalendarFocusScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          () {
-                            final dash = ref.watch(memberDashboardProvider).value;
-                            final days = dash?.planDays ?? const <Map<String, dynamic>>[];
-                            if (days.isEmpty) return 'No plan day for this date yet.';
-                            final weekday = DateTime(_month.year, _month.month, _selected).weekday;
-                            var idx = days.indexWhere(
-                              (d) =>
-                                  (d['day_index'] is num
-                                      ? (d['day_index'] as num).toInt()
-                                      : 0) ==
-                                  weekday,
-                            );
-                            if (idx < 0) {
-                              idx = (weekday - 1).clamp(0, days.length - 1);
-                            }
-                            final day = days[idx];
-                            final focus = planDayFocus(day, fallback: 'Plan day');
-                            final ex = day['exercises'];
-                            final count = ex is List ? ex.length : 0;
-                            final iso =
-                                '${_month.year.toString().padLeft(4, '0')}-${_month.month.toString().padLeft(2, '0')}-${_selected.toString().padLeft(2, '0')}';
-                            Map<String, dynamic>? hit;
-                            for (final row in dash?.calendarDays ?? const <Map<String, dynamic>>[]) {
-                              if ('${row['date']}' == iso) hit = row;
-                            }
-                            final minutes = hit?['minutes'] ?? 0;
-                            final kcal = hit?['kcal'] ?? 0;
-                            return 'Day ${day['day_index'] ?? weekday} · $focus · $count exercises · $minutes min · ≈ $kcal kcal';
-                          }(),
+                          detail,
                           style: const TextStyle(color: AppColors.muted, height: 1.35),
                         ),
-                        TextButton(
-                          onPressed: () => context.push('/app/day-detail', extra: _selected),
-                          child: const Text(
-                            'See exercises ›',
-                            style: TextStyle(
-                              color: AppColors.orange,
-                              fontWeight: FontWeight.w700,
+                        if (slot?.isBeforePlan != true ||
+                            pickedRow?['status'] == 'workout' ||
+                            pickedRow?['status'] == 'partly')
+                          TextButton(
+                            onPressed: () => context.push(
+                              '/app/day-detail',
+                              extra: <String, dynamic>{'date': planDateIso(picked)},
+                            ),
+                            child: const Text(
+                              'See exercises ›',
+                              style: TextStyle(
+                                color: AppColors.orange,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
                           ),
-                        ),
                       ],
                     ),
                   ),

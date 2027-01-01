@@ -9,53 +9,44 @@ import '../../../core/widgets/pocket_canvas.dart';
 import '../../workout/domain/exercise_view.dart';
 import '../../workout/presentation/exercise_thumb.dart';
 import '../data/pocket_member_repository.dart';
+import '../domain/plan_calendar.dart';
 import 'member_data_controller.dart';
 
 class DayDetailScreen extends ConsumerWidget {
   const DayDetailScreen({
     super.key,
-    this.dayIndex = 0,
+    this.date,
     this.planListIndex,
   });
 
-  /// Calendar day-of-month when opened from calendar grid.
-  final int dayIndex;
+  /// Calendar date when opened from a calendar or the week strip.
+  final DateTime? date;
 
   /// Index into active `planDays` when opened from week plan list.
   final int? planListIndex;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final now = DateTime.now();
     final dashboard = ref.watch(memberDashboardProvider);
     final data = dashboard.value;
     final days = data?.planDays ?? const <Map<String, dynamic>>[];
-    var planIdx = -1;
-    if (planListIndex != null &&
-        planListIndex! >= 0 &&
-        planListIndex! < days.length) {
-      planIdx = planListIndex!;
-    }
-    final dayNumber = planListIndex != null
-        ? (days[planIdx]['day_index'] is num
-            ? (days[planIdx]['day_index'] as num).toInt()
-            : planIdx + 1)
-        : (dayIndex <= 0 ? now.day : dayIndex);
-    final title = planListIndex != null
-        ? 'Day $dayNumber'
-        : '$dayNumber ${_month(now.month)}';
-    final weekday = DateTime(now.year, now.month, dayNumber).weekday;
-    if (planIdx < 0) {
-      planIdx = days.indexWhere(
-        (d) =>
-            (d['day_index'] is num ? (d['day_index'] as num).toInt() : 0) ==
-            weekday,
-      );
-      if (planIdx < 0) {
-        planIdx = days.isEmpty ? 0 : (weekday - 1).clamp(0, days.length - 1);
+    final fromList = planListIndex != null;
+    final on = date ?? data?.todayDate ?? DateTime.now();
+    final slot = fromList ? null : data?.slotFor(on);
+    final planIdx = fromList ? planListIndex : slot?.dayIndex;
+    final day = planIdx != null && planIdx >= 0 && planIdx < days.length
+        ? days[planIdx]
+        : null;
+    final dayNumber = planDayNumber(day, fallbackIndex: planIdx ?? 0);
+    final title = fromList ? 'Day $dayNumber' : '${on.day} ${_month(on.month)}';
+    final beforePlan = data?.hasActivePlan == true && slot?.isBeforePlan == true;
+    Map<String, dynamic>? hit;
+    if (!fromList) {
+      for (final row in data?.calendarDays ?? const <Map<String, dynamic>>[]) {
+        if (parsePlanDate(row['date']) == planDate(on)) hit = row;
       }
     }
-    final day = days.isEmpty ? null : days[planIdx.clamp(0, days.length - 1)];
+    final trained = hit?['status'] == 'workout' || hit?['status'] == 'partly';
     final exercises = day == null
         ? const <Map<String, dynamic>>[]
         : [
@@ -64,7 +55,9 @@ class DayDetailScreen extends ConsumerWidget {
                 : const []))
               if (raw is Map) Map<String, dynamic>.from(raw),
           ];
-    final isRest = planDayIsRest(day);
+    final isRest = fromList
+        ? planDayIsRest(day)
+        : data?.hasActivePlan == true && slot?.isRest == true;
     final focus = planDayFocus(day, fallback: isRest ? 'Rest day' : 'No plan day');
     final restBody = contentCopy(
       data?.content ?? const {},
@@ -95,9 +88,26 @@ class DayDetailScreen extends ConsumerWidget {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                   children: [
-                    if (isRest) ...[
+                    if (beforePlan) ...[
+                      const Text(
+                        'Before your plan',
+                        style: TextStyle(
+                          color: AppColors.navy,
+                          fontWeight: FontWeight.w800,
+                          fontSize: 20,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
                       Text(
-                        'Day ${day?['day_index'] ?? weekday} · Rest day',
+                        trained
+                            ? 'You trained on this day with an earlier plan.'
+                            : '${planStartsLine(data?.startsOn)} This day does not count as missed.',
+                        style: const TextStyle(color: AppColors.muted, height: 1.35),
+                      ),
+                      if (trained) _stats(hit),
+                    ] else if (isRest) ...[
+                      Text(
+                        fromList ? 'Day $dayNumber · Rest day' : 'Rest day',
                         style: const TextStyle(
                           color: AppColors.navy,
                           fontWeight: FontWeight.w800,
@@ -127,7 +137,7 @@ class DayDetailScreen extends ConsumerWidget {
                       ),
                     ] else ...[
                       Text(
-                        'Day ${day?['day_index'] ?? weekday} · $focus',
+                        'Day $dayNumber · $focus',
                         style: const TextStyle(
                           color: AppColors.navy,
                           fontWeight: FontWeight.w800,
@@ -138,28 +148,7 @@ class DayDetailScreen extends ConsumerWidget {
                         '${exercises.length} exercises',
                         style: const TextStyle(color: AppColors.muted),
                       ),
-                      Builder(
-                        builder: (context) {
-                          final now = DateTime.now();
-                          final iso =
-                              '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${dayNumber.toString().padLeft(2, '0')}';
-                          Map<String, dynamic>? hit;
-                          for (final row in data?.calendarDays ?? const <Map<String, dynamic>>[]) {
-                            if ('${row['date']}' == iso) hit = row;
-                          }
-                          final done = hit?['done'] ?? 0;
-                          final skipped = hit?['skipped'] ?? 0;
-                          final minutes = hit?['minutes'] ?? 0;
-                          final kcal = hit?['kcal'] ?? 0;
-                          return Padding(
-                            padding: const EdgeInsets.only(top: 6),
-                            child: Text(
-                              'Done $done · Skipped $skipped · $minutes min · ≈ $kcal kcal',
-                              style: const TextStyle(color: AppColors.muted),
-                            ),
-                          );
-                        },
-                      ),
+                      if (!fromList) _stats(hit),
                       const SizedBox(height: 12),
                       Container(
                         decoration: BoxDecoration(
@@ -188,6 +177,14 @@ class DayDetailScreen extends ConsumerWidget {
       ),
     );
   }
+
+  Widget _stats(Map<String, dynamic>? hit) => Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Text(
+          'Done ${hit?['done'] ?? 0} · Skipped ${hit?['skipped'] ?? 0} · ${hit?['minutes'] ?? 0} min · ≈ ${hit?['kcal'] ?? 0} kcal',
+          style: const TextStyle(color: AppColors.muted),
+        ),
+      );
 
   Widget _row(BuildContext context, Map<String, dynamic> raw) {
     final view = ExerciseView.fromMap(raw);

@@ -7,32 +7,10 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
-import '../domain/active_session.dart';
 import '../domain/exercise_view.dart';
 import 'exercise_thumb.dart';
 import 'workout_nav.dart';
 import 'workout_session_controller.dart';
-
-/// Swap and Skip look off once a set is logged, but a tap still says why.
-class SwapSkipGate extends StatelessWidget {
-  const SwapSkipGate({super.key, required this.closed, required this.child});
-
-  final bool closed;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!closed) return child;
-    return Semantics(
-      enabled: false,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => showSwapSkipClosed(context),
-        child: Opacity(opacity: 0.45, child: AbsorbPointer(child: child)),
-      ),
-    );
-  }
-}
 
 void showSwapSkipClosed(BuildContext context) =>
     showPocketNotice(context, swapSkipClosedMessage, error: true);
@@ -167,8 +145,13 @@ Future<bool?> showWorkoutSkipConfirmSheet(BuildContext context) {
   return showCanvasSheet<bool>(
     context: context,
     child: CanvasSheetBody(
-      title: 'Are you sure you want to skip this exercise?',
+      title: 'Skip this exercise?',
       children: [
+        const Text(
+          'Are you sure you want to skip this exercise? It comes back the next time it is in your plan.',
+          style: TextStyle(color: AppColors.muted, height: 1.35),
+        ),
+        const SizedBox(height: 14),
         PocketPrimaryButton(
           label: 'Skip',
           onPressed: () => Navigator.pop(context, true),
@@ -192,11 +175,6 @@ Future<bool?> showWorkoutSkipSheet(BuildContext context) {
         const Text(
           "If you skip this exercise, more than half of today's workout is skipped. Today won't count as a workout day; you can repeat this day at your next session.",
           style: TextStyle(color: AppColors.muted, height: 1.35),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          "Shown only when this skip makes more than half of today's workout skipped; other skips need no pop-up.",
-          style: TextStyle(color: AppColors.muted, fontSize: 12, height: 1.3),
         ),
         const SizedBox(height: 14),
         PocketPrimaryButton(
@@ -290,7 +268,7 @@ Future<void> runWorkoutSwap(
   }
   final exercise =
       ref.read(workoutSessionProvider).session?.exercisesById[rowId];
-  if (!workoutCanSwap(exercise)) return;
+  if (!notifier.customiseFlags(rowId).canSwap) return;
   final reason = await showWorkoutSwapSheet(
     context,
     ExerciseView.fromMap(exercise!).title,
@@ -318,44 +296,40 @@ Future<void> runWorkoutSwap(
   await _openSwappedExercise(context, ref, healthSafety: pain);
 }
 
-/// Rule 15 skip for the open Equipment, Core or Floor row.
-Future<void> runWorkoutSkip(BuildContext context, WidgetRef ref) async {
+/// Rule 15 skip for one session row: confirm, Nest, then the half-skip warning
+/// only when Nest asks for it.
+Future<void> runWorkoutSkip(
+  BuildContext context,
+  WidgetRef ref,
+  String rowId,
+) async {
   final notifier = ref.read(workoutSessionProvider.notifier);
-  final session = ref.read(workoutSessionProvider).session;
-  final rowId = session?.currentId;
-  if (session == null || rowId == null) return;
   if (notifier.swapSkipClosed(rowId)) {
     showSwapSkipClosed(context);
     return;
   }
-  final sure = await showWorkoutSkipConfirmSheet(context);
-  if (sure != true || !context.mounted) return;
-
-  bool counts(String id) {
-    final ex = session.exercisesById[id];
-    return !workoutIsCardio(ex) && !workoutIsPro(ex);
+  final flags = notifier.customiseFlags(rowId);
+  if (!flags.canSkip) return;
+  if (flags.skipNeedsConfirm) {
+    final sure = await showWorkoutSkipConfirmSheet(context);
+    if (sure != true || !context.mounted) return;
   }
-
-  final total = session.exerciseIds.where(counts).length;
-  final skipped = session.exerciseIds
-      .where(counts)
-      .where((id) => session.outcomes[id] == ExerciseOutcome.skipped)
-      .length;
-  var confirmHalf = false;
-  if (total > 0 && (skipped + 1) > total / 2) {
-    final skip = await showWorkoutSkipSheet(context);
-    if (skip != true || !context.mounted) return;
-    confirmHalf = true;
+  // Cardio and Pro can show a row that is not the current one.
+  final session = ref.read(workoutSessionProvider).session;
+  if (session == null) return;
+  if (session.currentId != rowId) {
+    notifier.focusExercise(session.exerciseIds.indexOf(rowId));
+    if (ref.read(workoutSessionProvider).session?.currentId != rowId) return;
   }
   final exercise = session.exercisesById[rowId];
   bool finished;
   try {
-    finished = await notifier.skipCurrent(confirmHalf: confirmHalf);
+    finished = await notifier.skipCurrent();
   } on ApiFailure catch (e) {
     if (!context.mounted) return;
     final half = e.code == 'HALF_SKIP_WARNING' ||
         e.message.toLowerCase().contains('half');
-    if (confirmHalf || !half) {
+    if (!half) {
       showPocketNotice(context, e.message, error: true);
       return;
     }

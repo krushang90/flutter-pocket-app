@@ -10,6 +10,7 @@ import '../../home/data/pocket_member_repository.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../data/session_store.dart';
 import '../domain/active_session.dart';
+import '../domain/customise_flags.dart';
 import '../domain/exercise_kind.dart';
 import '../domain/exercise_timer.dart';
 
@@ -165,6 +166,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
         if (nest != null) {
           _pendingSwap = null;
           _restoreCurrentIndex(nest, local);
+          _keepSetCounts(nest, local);
           await _persist(nest);
           state = state.copyWith(session: nest);
           return;
@@ -205,6 +207,41 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     if (pending >= 0) nest.currentIndex = pending;
   }
 
+  /// Nest hears about a new set count only with the log, so a row that is
+  /// still open keeps the count picked on this phone.
+  void _keepSetCounts(ActiveSession nest, ActiveSession? local) {
+    if (local == null ||
+        local.remoteSessionId == null ||
+        local.remoteSessionId != nest.remoteSessionId) {
+      return;
+    }
+    for (final id in nest.exerciseIds) {
+      final kept = local.byExerciseId[id];
+      final next = nest.byExerciseId[id];
+      if (kept == null ||
+          next == null ||
+          kept.sets.isEmpty ||
+          kept.sets.length == kept.originalSetCount ||
+          kept.originalSetCount != next.originalSetCount ||
+          nest.outcomes[id] != ExerciseOutcome.pending ||
+          next.doneCount > 0 ||
+          workoutCatalogId(local.exercisesById[id]) !=
+              workoutCatalogId(nest.exercisesById[id])) {
+        continue;
+      }
+      _resizeSets(next, kept.sets.length);
+    }
+  }
+
+  static void _resizeSets(ExerciseSessionState row, int count) {
+    while (row.sets.length > count) {
+      row.sets.removeLast();
+    }
+    while (row.sets.length < count) {
+      row.sets.add(SetLog(reps: row.targetReps));
+    }
+  }
+
   Future<ActiveSession> startWorkout(
     List<Map<String, dynamic>> exercises, {
     int startIndex = 0,
@@ -242,6 +279,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
           );
           if (nest != null) {
             _restoreCurrentIndex(nest, existing);
+            _keepSetCounts(nest, existing);
             await _persist(nest);
             state = state.copyWith(session: nest, clearRest: true);
             return nest;
@@ -422,7 +460,14 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
           map['name'] = catalog['name'] ?? map['name'];
         }
         map['session_exercise_id'] = map['id'];
-        map['sets'] = map['plan_sets'] ?? map['sets'] ?? 3;
+        // On a logged row planned_sets is the number of logged sets.
+        final logs = map['set_logs'];
+        final logged = (int.tryParse('${map['logged_sets']}') ?? 0) > 0 ||
+            (logs is List && logs.isNotEmpty);
+        map['sets'] = (logged ? null : map['planned_sets']) ??
+            map['plan_sets'] ??
+            map['sets'] ??
+            3;
         map['reps'] = map['plan_reps_max'] ?? map['reps'];
         // Prefer Nest plan_block for Floor / Cardio / Pro labeling.
         if (map['block'] == null && map['plan_block'] != null) {
@@ -465,7 +510,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     put('rest_set_sec', const ['rest_set_sec']);
     put('rest_after_sec', const ['rest_after_sec']);
     if (workoutIsCardio(row)) return;
-    put('sets', const ['sets', 'plan_sets']);
+    put('sets', const ['sets', 'plan_sets', 'planned_sets']);
     if (workoutIsHold(row)) {
       put('hold_seconds', const ['hold_seconds', 'plan_hold_seconds']);
       return;
@@ -554,8 +599,47 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
 
     await _persist(session);
     state = state.copyWith(session: session);
-    unawaited(_syncNestLog(session, id, outcome: allDone ? 'done' : null));
+    final firstSet = exState.doneCount == 1 && !allDone;
+    unawaited(
+      _syncNestLog(session, id, outcome: allDone ? 'done' : null).then((_) {
+        if (firstSet) return _softNest(_reloadCustomiseFlags);
+      }),
+    );
     return kind;
+  }
+
+  /// Takes only the Customise flags from today's rows. Nest marks a row done
+  /// from its first set, so sets and outcome stay as they are on this phone.
+  Future<void> _reloadCustomiseFlags() async {
+    final remote = state.session?.remoteSessionId;
+    if (remote == null || remote.isEmpty) return;
+    final raw =
+        await ref.read(pocketMemberRepositoryProvider).fetchTodaySession();
+    if (!ref.mounted) return;
+    final live = state.session;
+    final sessionRaw = raw['session'];
+    final rows = raw['exercises'];
+    if (live == null ||
+        live.remoteSessionId != remote ||
+        sessionRaw is! Map ||
+        '${sessionRaw['id']}' != remote ||
+        rows is! List) {
+      return;
+    }
+    for (final row in rows.whereType<Map>()) {
+      final mine = live.exercisesById['${row['id']}'];
+      if (mine == null ||
+          workoutCatalogId(mine) !=
+              workoutCatalogId(Map<String, dynamic>.from(row))) {
+        continue;
+      }
+      for (final key in customiseFlagKeys) {
+        if (row[key] != null) mine[key] = row[key];
+      }
+    }
+    await _persist(live);
+    if (!ref.mounted || !identical(state.session, live)) return;
+    state = state.copyWith(session: live);
   }
 
   Future<void> _syncNestLog(
@@ -659,13 +743,11 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     state = state.copyWith(session: session, clearRest: true);
   }
 
-  int setChangeCount() {
-    final session = state.session;
-    if (session == null) return 0;
+  /// Rows other than [exceptId] with a changed set count.
+  int _otherSetChanges(ActiveSession session, String exceptId) {
     var changed = 0;
     for (final id in session.exerciseIds) {
-      final ex = session.exercisesById[id];
-      if (!_isAdjustableSets(ex)) continue;
+      if (id == exceptId || !customiseFlags(id).canAdjustSets) continue;
       final st = session.byExerciseId[id];
       if (st != null && st.sets.length != st.originalSetCount) changed++;
     }
@@ -675,9 +757,9 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
   int strengthCount() {
     final session = state.session;
     if (session == null) return 0;
-    return session.exerciseIds.where((id) {
-      return _isAdjustableSets(session.exercisesById[id]);
-    }).length;
+    return session.exerciseIds
+        .where((id) => customiseFlags(id).canAdjustSets)
+        .length;
   }
 
   int setAdjustCap() {
@@ -687,55 +769,43 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
     return half < 1 ? 1 : half;
   }
 
-  Future<String?> addSet() async {
+  /// What the Customise exercise slider may show for this row.
+  CustomiseFlags customiseFlags(String? rowId) => CustomiseFlags.of(
+        state.session?.exercisesById[rowId],
+        logged: swapSkipClosed(rowId),
+      );
+
+  /// Nest's minimum, or more when later sets are already done.
+  int minSetCount(String? rowId) {
+    final min = customiseFlags(rowId).setsMin;
+    final sets = state.session?.byExerciseId[rowId]?.sets ?? const <SetLog>[];
+    final done = sets.lastIndexWhere((s) => s.status == SetStatus.done) + 1;
+    return done > min ? done : min;
+  }
+
+  /// Changes the open exercise to [count] sets. Returns why not, or null.
+  Future<String?> setSetCount(int count) async {
     final session = state.session;
     final id = session?.currentId;
-    if (session == null || id == null) return 'No exercise is open.';
-    final ex = session.exercisesById[id];
-    if (_isLockedSetBlock(ex)) {
-      return 'Pro Workout and Floor Work sets cannot be changed.';
+    final st = session?.byExerciseId[id];
+    if (session == null || id == null || st == null) {
+      return 'No exercise is open.';
     }
-    final st = session.byExerciseId[id];
-    if (st == null) return 'No exercise is open.';
-    final alreadyChanged = st.sets.length != st.originalSetCount;
-    if (!alreadyChanged && setChangeCount() >= setAdjustCap()) {
+    if (count == st.sets.length) return null;
+    if (!customiseFlags(id).canAdjustSets) {
+      return 'Sets cannot be changed for this exercise.';
+    }
+    final min = minSetCount(id);
+    if (count < min) return 'At least $min ${min == 1 ? 'set' : 'sets'}.';
+    if (count != st.originalSetCount &&
+        _otherSetChanges(session, id) >= setAdjustCap()) {
       return 'Set-adjust limit reached for today (${setAdjustCap()})';
     }
-    st.sets.add(SetLog(reps: st.targetReps));
+    _resizeSets(st, count);
     await _persist(session);
     state = state.copyWith(session: session);
     return null;
   }
-
-  Future<String?> removeSet() async {
-    final session = state.session;
-    final id = session?.currentId;
-    if (session == null || id == null) return 'No exercise is open.';
-    final ex = session.exercisesById[id];
-    if (_isLockedSetBlock(ex)) {
-      return 'Pro Workout and Floor Work sets cannot be changed.';
-    }
-    final st = session.byExerciseId[id];
-    if (st == null) return 'No exercise is open.';
-    if (st.sets.length <= 1) return 'At least 1 set.';
-    if (st.sets.last.status == SetStatus.done) {
-      return 'Undo the last logged set before removing it.';
-    }
-    final alreadyChanged = st.sets.length != st.originalSetCount;
-    if (!alreadyChanged && setChangeCount() >= setAdjustCap()) {
-      return 'Set-adjust limit reached for today (${setAdjustCap()})';
-    }
-    st.sets.removeLast();
-    await _persist(session);
-    state = state.copyWith(session: session);
-    return null;
-  }
-
-  static bool _isLockedSetBlock(Map<String, dynamic>? ex) =>
-      workoutIsCardio(ex) || workoutIsPro(ex) || workoutIsFloor(ex);
-
-  static bool _isAdjustableSets(Map<String, dynamic>? ex) =>
-      !_isLockedSetBlock(ex);
 
   Future<bool> completeCurrentExercise() async {
     final session = state.session;
@@ -824,6 +894,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
         if (nest != null) {
           final idx = nest.exerciseIds.indexOf(exerciseId);
           if (idx >= 0) nest.currentIndex = idx;
+          _keepSetCounts(nest, session);
           await _persist(nest);
           state = state.copyWith(session: nest, clearRest: true);
         }
@@ -1154,6 +1225,7 @@ class WorkoutSessionController extends Notifier<WorkoutSessionUi> {
       final nest = _sessionFromNestPayload(today, startIndex: session.currentIndex);
       if (nest == null) return null;
       _restoreCurrentIndex(nest, session);
+      _keepSetCounts(nest, session);
       await _persist(nest);
       state = state.copyWith(session: nest);
       final mapped = nest.sessionExerciseIdFor(exerciseId);

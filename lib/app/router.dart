@@ -9,6 +9,7 @@ import '../features/auth/presentation/login_screen.dart';
 import '../features/home/presentation/notifications_screen.dart';
 import '../features/auth/presentation/otp_screen.dart';
 import '../features/auth/presentation/splash_screen.dart';
+import '../features/home/domain/plan_calendar.dart';
 import '../features/home/presentation/calendar_focus_screen.dart';
 import '../features/home/presentation/day_detail_screen.dart';
 import '../features/home/presentation/home_screen.dart';
@@ -185,9 +186,9 @@ GoRouter createAppRouter(Ref ref) {
             if (planList is int) {
               return DayDetailScreen(planListIndex: planList);
             }
+            return DayDetailScreen(date: parsePlanDate(map['date']));
           }
-          final index = extra is int ? extra : int.tryParse('$extra') ?? 0;
-          return DayDetailScreen(dayIndex: index);
+          return const DayDetailScreen();
         },
       ),
       GoRoute(

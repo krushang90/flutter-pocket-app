@@ -26,7 +26,15 @@ class WeekPlanScreen extends ConsumerWidget {
     final dashboard = ref.watch(memberDashboardProvider);
     final data = dashboard.value;
     final days = data?.planDays ?? const <Map<String, dynamic>>[];
-    final todayIdx = data?.todayDayIndex ?? 0;
+    // A rest day outside the plan's own rest rows marks no row.
+    final slot = data?.slotFor(data.todayDate);
+    final todayIdx = data == null || slot!.isBeforePlan
+        ? -1
+        : slot.isWorkout ||
+                (data.todayDayIndex < days.length &&
+                    planDayIsRest(days[data.todayDayIndex]))
+            ? data.todayDayIndex
+            : -1;
 
     return Scaffold(
       backgroundColor: AppColors.canvasGrey,

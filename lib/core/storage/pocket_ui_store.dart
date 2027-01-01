@@ -14,6 +14,7 @@ class PocketUiState {
     this.statsRange = 'week',
     this.reminderEmojis = true,
     this.weekdayTimes = const {},
+    this.remindersLoaded = false,
     this.favourites = const [],
     this.favouriteDetails = const {},
     this.guardianConsent = false,
@@ -39,6 +40,9 @@ class PocketUiState {
   final String statsRange;
   final bool reminderEmojis;
   final Map<String, String> weekdayTimes;
+
+  /// True once the weekday times were read from the backend.
+  final bool remindersLoaded;
   final List<String> favourites;
   final Map<String, FavouriteSlot> favouriteDetails;
   final bool guardianConsent;
@@ -64,6 +68,7 @@ class PocketUiState {
     String? statsRange,
     bool? reminderEmojis,
     Map<String, String>? weekdayTimes,
+    bool? remindersLoaded,
     List<String>? favourites,
     Map<String, FavouriteSlot>? favouriteDetails,
     bool? guardianConsent,
@@ -90,6 +95,7 @@ class PocketUiState {
       statsRange: statsRange ?? this.statsRange,
       reminderEmojis: reminderEmojis ?? this.reminderEmojis,
       weekdayTimes: weekdayTimes ?? this.weekdayTimes,
+      remindersLoaded: remindersLoaded ?? this.remindersLoaded,
       favourites: favourites ?? this.favourites,
       favouriteDetails: favouriteDetails ?? this.favouriteDetails,
       guardianConsent: guardianConsent ?? this.guardianConsent,
@@ -304,6 +310,7 @@ class PocketUiController extends Notifier<PocketUiState> {
     } catch (_) {}
     try {
       final rem = await ref.read(memberApiProvider).fetchReminders();
+      next = next.copyWith(remindersLoaded: true);
       final days = rem['items'] ?? rem['days'] ?? rem['reminders'];
       if (days is List && days.isNotEmpty) {
         const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];

@@ -11,6 +11,7 @@ import '../../../core/widgets/async_body.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../home/data/pocket_member_repository.dart';
+import '../../home/domain/plan_calendar.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../domain/active_session.dart';
@@ -111,6 +112,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
     final hasPlan = dashboard?.hasActivePlan == true;
     final isRest = dashboard?.isRestDay == true ||
         (hasPlan && planDayIsRest(day) && visible.isEmpty);
+    final beforePlan = hasPlan && dashboard?.isBeforePlan == true;
     final restLocked = isRest && dashboard?.canStartWorkout != true;
     final hold = dashboard?.today['medical_hold'] == true;
     final membershipEnded = dashboard?.today['membership_ended'] == true ||
@@ -185,7 +187,9 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
           )
         : !hasPlan
             ? contentCopy(contentMap, 'no_plan.title', 'No active plan')
-            : isRest
+            : beforePlan
+                ? 'Before your plan'
+                : isRest
                 ? contentCopy(contentMap, 'rest.title', 'Rest day')
                 : 'No exercises today';
     final expires =
@@ -209,7 +213,9 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
                 'no_plan.body',
                 'Generate a plan in Plan Setup, then come back to start your workout.',
               )
-            : isRest
+            : beforePlan
+                ? planStartsLine(dashboard?.startsOn)
+                : isRest
                 ? contentCopy(
                     contentMap,
                     'rest.body',
@@ -256,8 +262,7 @@ class _WorkoutScreenState extends ConsumerState<WorkoutScreen> {
               ),
               const SizedBox(height: 12),
               _WeekStrip(
-                weekDays: dashboard?.weekDays ?? const [],
-                planDays: dashboard?.planDays ?? const [],
+                dashboard: dashboard,
               ),
               if (finishedToday) ...[
                 const SizedBox(height: 12),
@@ -977,26 +982,32 @@ List<Map<String, dynamic>> _filteredExercises(
 }
 
 class _WeekStrip extends StatelessWidget {
-  const _WeekStrip({required this.weekDays, required this.planDays});
+  const _WeekStrip({required this.dashboard});
 
-  final List<Map<String, dynamic>> weekDays;
-  final List<Map<String, dynamic>> planDays;
+  final MemberDashboard? dashboard;
 
   static const _labels = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
   @override
   Widget build(BuildContext context) {
-    final today = DateTime.now();
+    final data = dashboard;
+    final weekDays = data?.weekDays ?? const <Map<String, dynamic>>[];
+    final hasPlan = data?.hasActivePlan == true && data!.planDays.isNotEmpty;
+    final today = data?.todayDate ?? planDate(DateTime.now());
     final monday = today.subtract(Duration(days: today.weekday - 1));
-    return Row(
+    final before = [
+      for (var i = 0; i < 7; i++)
+        if (hasPlan && data.slotFor(monday.add(Duration(days: i))).isBeforePlan)
+          i + 1,
+    ];
+    final strip = Row(
       children: [
         for (var i = 0; i < 7; i++)
           Expanded(
             child: Builder(
               builder: (context) {
                 final date = monday.add(Duration(days: i));
-                final iso =
-                    '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+                final iso = planDateIso(date);
                 Map<String, dynamic>? hit;
                 for (final row in weekDays) {
                   if ('${row['date']}'.startsWith(iso) ||
@@ -1005,32 +1016,19 @@ class _WeekStrip extends StatelessWidget {
                     break;
                   }
                 }
-                final isToday = date.year == today.year &&
-                    date.month == today.month &&
-                    date.day == today.day;
+                final isToday = date == today;
                 final status = '${hit?['status'] ?? ''}';
                 final marked = status == 'workout' || status == 'partly';
-                final weekday = i + 1;
-                final planIdx = planDays.indexWhere((day) {
-                  final idx = day['day_index'];
-                  final n = idx is num ? idx.toInt() : int.tryParse('$idx');
-                  return n == weekday;
-                });
-                final restDay = planIdx >= 0 && planDayIsRest(planDays[planIdx]);
+                final slot = hasPlan ? data.slotFor(date) : null;
+                final restDay = slot != null && !slot.isWorkout;
                 final faded = restDay && !isToday;
                 return Opacity(
                   opacity: faded ? 0.55 : 1,
                   child: InkWell(
-                    onTap: () {
-                      if (planIdx >= 0) {
-                        context.push(
-                          '/app/day-detail',
-                          extra: <String, dynamic>{'planListIndex': planIdx},
-                        );
-                        return;
-                      }
-                      context.push('/app/day-detail', extra: date.day);
-                    },
+                    onTap: () => context.push(
+                      '/app/day-detail',
+                      extra: <String, dynamic>{'date': iso},
+                    ),
                     borderRadius: BorderRadius.circular(12),
                     child: Container(
                       margin: const EdgeInsets.symmetric(horizontal: 2),
@@ -1091,7 +1089,7 @@ class _WeekStrip extends StatelessWidget {
                             )
                           else if (restDay)
                             Text(
-                              'REST',
+                              slot.isBeforePlan ? 'BEFORE' : 'REST',
                               style: TextStyle(
                                 color: isToday
                                     ? AppColors.onOrange
@@ -1120,6 +1118,21 @@ class _WeekStrip extends StatelessWidget {
               },
             ),
           ),
+      ],
+    );
+    if (before.isEmpty) return strip;
+    final days = before.length == 1
+        ? shortWeekday(before.first)
+        : '${shortWeekday(before.first)} – ${shortWeekday(before.last)}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        strip,
+        const SizedBox(height: 6),
+        Text(
+          '$days · Before your plan',
+          style: const TextStyle(color: AppColors.muted, fontSize: 12),
+        ),
       ],
     );
   }

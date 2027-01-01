@@ -17,21 +17,31 @@ bool dashboardCheckInDue(WidgetRef ref) {
   return checkIn is Map && checkIn['show'] == true;
 }
 
+/// The missed day the backend wants an answer for. Never in the first week.
+int? missedDayToAsk(Map<String, dynamic> today) {
+  final missed = today['missed_day_index'];
+  return missed is num &&
+          today['can_shift'] == true &&
+          today['first_week'] != true
+      ? missed.toInt()
+      : null;
+}
+
 /// Rule 9: ask to repeat a missed day. Closing the sheet counts as Yes.
 Future<void> promptMissedDayIfNeeded(WidgetRef ref, BuildContext context) async {
-  final dash = ref.read(memberDashboardProvider).value;
-  var ui = ref.read(pocketUiProvider);
-  final missed = dash?.today['missed_day_index'];
-  if (ui.pendingRepeatDay == null &&
-      missed is num &&
-      dash?.today['can_shift'] == true) {
-    await ref.read(pocketUiProvider.notifier).patch(
-          ui.copyWith(pendingRepeatDay: missed.toInt()),
-        );
-    ui = ref.read(pocketUiProvider);
+  final today = ref.read(memberDashboardProvider).value?.today ?? const {};
+  // Today did not load: nothing is known, so ask and clear nothing.
+  if (today.isEmpty) return;
+  final ui = ref.read(pocketUiProvider);
+  final dayIndex = missedDayToAsk(today);
+  if (dayIndex == null) {
+    if (ui.pendingRepeatDay != null) {
+      await ref
+          .read(pocketUiProvider.notifier)
+          .patch(ui.copyWith(clearPendingRepeat: true));
+    }
+    return;
   }
-  if (ui.pendingRepeatDay == null || !context.mounted) return;
-  final dayIndex = ui.pendingRepeatDay!;
   final repeat = await showCanvasSheet<bool>(
     context: context,
     child: CanvasSheetBody(
@@ -67,8 +77,15 @@ Future<void> promptMissedDayIfNeeded(WidgetRef ref, BuildContext context) async 
     } else if (shift) {
       shiftsUsed = ui.weekShiftsUsed + 1;
     }
-  } catch (_) {
-    if (shift) shiftsUsed = ui.weekShiftsUsed + 1;
+  } catch (e) {
+    // Refused or not sent: no shift was used.
+    if (context.mounted) {
+      showPocketNotice(
+        context,
+        memberFacingError(e, 'Could not save your answer. Try again.'),
+        error: true,
+      );
+    }
   }
   await ref.read(pocketUiProvider.notifier).patch(
         ui.copyWith(

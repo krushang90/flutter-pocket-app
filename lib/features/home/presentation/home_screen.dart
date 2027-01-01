@@ -20,6 +20,7 @@ import '../../workout/domain/exercise_view.dart';
 import '../../workout/presentation/start_workout_flow.dart';
 import '../../workout/presentation/workout_session_controller.dart';
 import 'body_weight_sheet.dart';
+import '../domain/plan_calendar.dart';
 import 'member_data_controller.dart';
 import 'miss_day_prompt.dart';
 import 'notifications_screen.dart';
@@ -401,6 +402,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final exercises = data?.exercises ?? const <Map<String, dynamic>>[];
     final hasPlan = data?.hasActivePlan == true;
     final isRest = data?.isRestDay == true;
+    final beforePlan = hasPlan && data?.isBeforePlan == true;
     final restLocked = isRest && data?.canStartWorkout != true;
     final strength = [
       if (!restLocked)
@@ -522,12 +524,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                 PocketHeroPill(
                                   label: !hasPlan
                                       ? 'TODAY'
+                                      : beforePlan
+                                      ? 'TODAY · BEFORE YOUR PLAN'
+                                      : isRest
+                                      ? 'TODAY · REST DAY'
                                       : 'TODAY · DAY $dayNo OF ${_planWorkoutDays(data)}',
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
                                   !hasPlan
                                       ? 'No active plan yet'
+                                      : beforePlan
+                                      ? 'Before your plan'
                                       : isRest
                                       ? 'Rest day'
                                       : dayName,
@@ -545,6 +553,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                           'no_plan.body',
                                           'Generate a plan to see today’s workout.',
                                         )
+                                      : beforePlan
+                                      ? planStartsLine(data?.startsOn)
                                       : isRest
                                       ? contentCopy(
                                           data?.content ?? const {},
@@ -693,7 +703,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         : (data?.weekDays ?? const []),
                     stats: data?.stats ?? const {},
                     onOpen: () => context.push('/app/calendar-focus'),
-                    onDay: (day) => context.push('/app/day-detail', extra: day),
+                    onDay: (date) => context.push(
+                      '/app/day-detail',
+                      extra: <String, dynamic>{'date': planDateIso(date)},
+                    ),
                   ),
               ],
             ),
@@ -1205,7 +1218,7 @@ class _CalendarCard extends StatelessWidget {
   });
 
   final VoidCallback onOpen;
-  final ValueChanged<int> onDay;
+  final ValueChanged<DateTime> onDay;
   final List<Map<String, dynamic>> weekDays;
   final Map<String, dynamic> stats;
 
@@ -1223,7 +1236,7 @@ class _CalendarCard extends StatelessWidget {
           partly++;
         case 'absent':
           absent++;
-        default:
+        case 'rest':
           rest++;
       }
     }
@@ -1339,7 +1352,7 @@ class _CalendarCard extends StatelessWidget {
                             : CanvasDayStatus.upcoming)
                       : canvasDayStatusFromApi('${hit['status']}');
                   return GestureDetector(
-                    onTap: () => onDay(day),
+                    onTap: () => onDay(DateTime(now.year, now.month, day)),
                     child: CanvasDayCircle(
                       day: day,
                       status: status,

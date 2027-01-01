@@ -1796,7 +1796,16 @@ Future<T?> showCanvasSheet<T>({
   );
 }
 
-enum CanvasDayStatus { workout, partly, rest, absent, returnDay, upcoming, today }
+enum CanvasDayStatus {
+  workout,
+  partly,
+  rest,
+  absent,
+  beforePlan,
+  returnDay,
+  upcoming,
+  today,
+}
 
 CanvasDayStatus canvasDayStatusFromApi(String status) {
   switch (status) {
@@ -1808,6 +1817,8 @@ CanvasDayStatus canvasDayStatusFromApi(String status) {
       return CanvasDayStatus.absent;
     case 'rest':
       return CanvasDayStatus.rest;
+    case 'before_plan':
+      return CanvasDayStatus.beforePlan;
     default:
       return CanvasDayStatus.upcoming;
   }
@@ -1829,6 +1840,7 @@ Color canvasDayFill(CanvasDayStatus status) {
     CanvasDayStatus.partly => const Color(0xFFFFF3C4),
     CanvasDayStatus.rest => AppColors.restFill,
     CanvasDayStatus.absent => const Color(0xFFFFD6D6),
+    CanvasDayStatus.beforePlan => AppColors.chipGrey,
     CanvasDayStatus.returnDay => const Color(0xFFE8E4FF),
     CanvasDayStatus.today || CanvasDayStatus.upcoming => AppColors.card,
   };
@@ -1840,7 +1852,7 @@ Color canvasDayInk(CanvasDayStatus status) {
     CanvasDayStatus.partly => const Color(0xFFB8860B),
     CanvasDayStatus.returnDay => AppColors.calendarReturn,
     CanvasDayStatus.absent => AppColors.danger,
-    CanvasDayStatus.rest => AppColors.muted,
+    CanvasDayStatus.rest || CanvasDayStatus.beforePlan => AppColors.muted,
     CanvasDayStatus.today || CanvasDayStatus.upcoming => AppColors.navy,
   };
 }
@@ -1863,7 +1875,9 @@ class CanvasDayCircle extends StatelessWidget {
   Widget build(BuildContext context) {
     final fill = today && !selected ? AppColors.navy : canvasDayFill(status);
     final ink = today && !selected ? AppColors.onNavy : canvasDayInk(status);
-    final faded = status == CanvasDayStatus.upcoming && !today;
+    final faded = !today &&
+        (status == CanvasDayStatus.upcoming ||
+            status == CanvasDayStatus.beforePlan);
     return Opacity(
       opacity: faded ? 0.45 : 1,
       child: Container(
@@ -1924,6 +1938,7 @@ class CanvasCalendarLegend extends StatelessWidget {
       (AppColors.calendarRest, 'Rest'),
       (AppColors.danger, 'Missed'),
       (AppColors.calendarReturn, 'Return'),
+      (AppColors.border, 'Before your plan'),
     ];
     return Wrap(
       alignment: WrapAlignment.center,

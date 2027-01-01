@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/network/api_exception_mapper.dart';
+import '../../../core/notifications/phone_notifications.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
@@ -149,14 +150,20 @@ class _PlanReadyScreenState extends ConsumerState<PlanReadyScreen> {
     );
     // Closed without an answer: stay here.
     if (choice == null || !mounted) return;
-    await ref.read(final9PrefsProvider.notifier).patch(
-          prefs.copyWith(
-            reminderEnabled: choice,
-            reminderHour: hour,
-            reminderMinute: minute,
-          ),
-          markDirty: false,
+    final saved = await ref.read(final9PrefsProvider.notifier).saveReminder(
+          on: choice,
+          hour: hour,
+          minute: minute,
+          base: prefs,
         );
+    if (choice && saved) await PhoneNotifications.request();
+    if (choice && !saved && mounted) {
+      showPocketNotice(
+        context,
+        'Your reminder was not saved. Turn it on in Settings.',
+        error: true,
+      );
+    }
     await ref.read(authControllerProvider.notifier).finishFirstPlanReminder();
     router.go(route);
   }

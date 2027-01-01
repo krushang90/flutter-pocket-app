@@ -5,6 +5,7 @@ import '../../../core/network/api_exception_mapper.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../data/pocket_member_repository.dart';
+import '../domain/plan_calendar.dart';
 
 class MemberDashboard {
   const MemberDashboard({
@@ -51,6 +52,42 @@ class MemberDashboard {
   final bool canStartWorkout;
   final bool welcomeBack;
   final int daysAway;
+
+  /// The day the plan was generated. Null from an older backend.
+  DateTime? get startsOn =>
+      parsePlanDate(activePlan['starts_on']) ?? parsePlanDate(today['starts_on']);
+
+  /// The backend's date (India), else the phone's.
+  DateTime get todayDate =>
+      parsePlanDate(today['calendar_date']) ?? planDate(DateTime.now());
+
+  bool get isFirstWeek => today['first_week'] is bool
+      ? today['first_week'] == true
+      : inSpecialFirstWeek(startsOn, todayDate);
+
+  bool get isBeforePlan => today['before_plan'] is bool
+      ? today['before_plan'] == true
+      : hasActivePlan &&
+          startsOn != null &&
+          todayDate.isBefore(startsOn!);
+
+  /// What the plan has on [date]. Today is the backend's answer.
+  PlanSlot slotFor(DateTime date) {
+    final workoutToday = !isBeforePlan && !isRestDay && planDays.isNotEmpty;
+    if (planDate(date) == todayDate) {
+      if (isBeforePlan) return PlanSlot.beforePlan;
+      return workoutToday
+          ? PlanSlot(PlanSlotKind.workout, todayDayIndex)
+          : const PlanSlot(PlanSlotKind.rest);
+    }
+    return planSlotFor(
+      date,
+      days: planDays,
+      startsOn: startsOn,
+      today: todayDate,
+      todayIndex: workoutToday ? todayDayIndex : null,
+    );
+  }
 }
 
 final memberDashboardProvider =
@@ -141,13 +178,13 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
           : const []))
         if (raw is Map) Map<String, dynamic>.from(raw),
     ];
-    final nestDayIndex = today['day_index'];
-    final calendarIdx = nestDayIndex is num
-        ? nestDayIndex.toInt() - 1
-        : DateTime.now().weekday - 1;
-    var dayIndex = days.isEmpty ? 0 : calendarIdx.clamp(0, days.length - 1);
-    final isRest = today['is_rest'] == true ||
-        (days.isNotEmpty && planDayIsRest(days[dayIndex]));
+    final startsOn =
+        parsePlanDate(activePlan['starts_on']) ?? parsePlanDate(today['starts_on']);
+    var dayIndex = resolveTodayPlanIndex(days, today, startsOn: startsOn);
+    // The backend knows first weeks and moved days; the saved plan day does not.
+    final isRest = today['is_rest'] is bool
+        ? today['is_rest'] == true
+        : days.isNotEmpty && planDayIsRest(days[dayIndex]);
     final sessionMap = todaySession['session'] is Map
         ? Map<String, dynamic>.from(todaySession['session'] as Map)
         : null;
@@ -166,6 +203,16 @@ class MemberDashboardController extends AsyncNotifier<MemberDashboard> {
             todayDate.isEmpty ||
             sessionDate.startsWith(todayDate) ||
             todayDate.startsWith(sessionDate));
+    final sessionStatus = '${sessionMap?['status'] ?? ''}'.toLowerCase();
+    if (sessionIsToday &&
+        (sessionStatus == 'completed' || sessionStatus == 'closed')) {
+      // After a finished workout the backend may already point at the next one.
+      final doneId = '${sessionMap['plan_day_id'] ?? ''}'.trim();
+      final done = doneId.isEmpty
+          ? -1
+          : days.indexWhere((day) => '${day['id'] ?? ''}' == doneId);
+      if (done >= 0) dayIndex = done;
+    }
     var exercises = <Map<String, dynamic>>[];
     if (!restLocked && sessionMap != null && sessionIsToday) {
       final fromSession = extractExercises(todaySession, dayIndex: dayIndex);

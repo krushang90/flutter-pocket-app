@@ -27,6 +27,7 @@ class Final9Prefs {
     this.reminderEnabled = true,
     this.reminderHour = 6,
     this.reminderMinute = 30,
+    this.remindersLoaded = false,
     this.weightUnit = 'kg',
     this.sessionMinutes = 60,
     this.setRestSeconds = setRestSecondsDefault,
@@ -46,6 +47,9 @@ class Final9Prefs {
   final bool reminderEnabled;
   final int reminderHour;
   final int reminderMinute;
+
+  /// True once On/Off and the usual time come from the backend.
+  final bool remindersLoaded;
   final String weightUnit;
   final int sessionMinutes;
   final int setRestSeconds;
@@ -68,6 +72,7 @@ class Final9Prefs {
     bool? reminderEnabled,
     int? reminderHour,
     int? reminderMinute,
+    bool? remindersLoaded,
     String? weightUnit,
     int? sessionMinutes,
     int? setRestSeconds,
@@ -87,6 +92,7 @@ class Final9Prefs {
       reminderEnabled: reminderEnabled ?? this.reminderEnabled,
       reminderHour: reminderHour ?? this.reminderHour,
       reminderMinute: reminderMinute ?? this.reminderMinute,
+      remindersLoaded: remindersLoaded ?? this.remindersLoaded,
       weightUnit: weightUnit ?? this.weightUnit,
       sessionMinutes: sessionMinutes ?? this.sessionMinutes,
       setRestSeconds: setRestSeconds ?? this.setRestSeconds,
@@ -136,6 +142,20 @@ class Final9Prefs {
       exerciseRestSeconds: savedExerciseRestSeconds(
         _asInt(r['exercise_rest_seconds'], exerciseRestSecondsDefault),
       ),
+    );
+  }
+
+  /// `GET /members/me/settings`. The runtime has no reminder fields.
+  Final9Prefs withReminderSettings(Map<String, dynamic> payload) {
+    final s = payload['settings'] is Map ? payload['settings'] as Map : payload;
+    if (s['reminders_on'] is! bool) return this;
+    final time = RegExp(r'^(\d{1,2}):(\d{2})')
+        .firstMatch('${s['reminder_usual_time'] ?? ''}');
+    return copyWith(
+      reminderEnabled: s['reminders_on'] == true,
+      reminderHour: time == null ? null : int.parse(time.group(1)!),
+      reminderMinute: time == null ? null : int.parse(time.group(2)!),
+      remindersLoaded: true,
     );
   }
 
@@ -207,6 +227,9 @@ class Final9PrefsStore {
     try {
       final runtime = await _repo.fetchRuntime();
       var prefs = Final9Prefs.fromRuntimePayload(runtime);
+      try {
+        prefs = prefs.withReminderSettings(await _repo.fetchMemberSettings());
+      } catch (_) {}
       try {
         final ds = await _repo.memberApi.fetchDontShow();
         final items = ds['items'] ?? ds['exercise_ids'] ?? ds['ids'];
@@ -356,6 +379,43 @@ class Final9PrefsController extends Notifier<Final9PrefsUi> {
       return e.message;
     } catch (e) {
       return e.toString();
+    }
+  }
+
+  /// Saves On/Off and the usual time. False, with nothing changed, when the
+  /// backend did not take it.
+  Future<bool> saveReminder({
+    bool? on,
+    int? hour,
+    int? minute,
+    Final9Prefs? base,
+  }) async {
+    final before = state.prefs;
+    final next = (base ?? before).copyWith(
+      reminderEnabled: on,
+      reminderHour: hour,
+      reminderMinute: minute,
+      remindersLoaded: true,
+    );
+    await patch(next, markDirty: false);
+    String two(int n) => n.toString().padLeft(2, '0');
+    try {
+      await ref.read(pocketMemberRepositoryProvider).putMemberSettings({
+        'reminders_on': next.reminderEnabled,
+        'reminder_usual_time':
+            '${two(next.reminderHour)}:${two(next.reminderMinute)}:00',
+      });
+      return true;
+    } catch (_) {
+      state = state.copyWith(
+        prefs: state.prefs.copyWith(
+          reminderEnabled: before.reminderEnabled,
+          reminderHour: before.reminderHour,
+          reminderMinute: before.reminderMinute,
+          remindersLoaded: before.remindersLoaded,
+        ),
+      );
+      return false;
     }
   }
 

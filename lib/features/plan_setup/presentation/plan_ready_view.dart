@@ -4,6 +4,7 @@ import '../../../core/profile/member_profile.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../home/data/pocket_member_repository.dart';
+import '../../home/domain/plan_calendar.dart';
 import '../../home/presentation/member_data_controller.dart';
 import '../data/home_profile_options.dart';
 
@@ -97,6 +98,26 @@ int? planReadyFirstDay(List<PlanReadyRow> rows, int weekday) {
   final days = _workoutNumbers(rows);
   if (days.isEmpty) return null;
   return days.firstWhere((n) => n >= weekday, orElse: () => days.first);
+}
+
+/// The workouts of a Tuesday to Sunday start, until the first Sunday: real
+/// weekday and plan day number. Null in a normal week.
+List<({int weekday, int day})>? planReadyFirstWeek(MemberDashboard data) {
+  final startsOn = data.startsOn;
+  if (startsOn == null || !data.isFirstWeek) return null;
+  final out = <({int weekday, int day})>[];
+  for (var d = startsOn;
+      !d.isAfter(planWeekSunday(startsOn));
+      d = d.add(const Duration(days: 1))) {
+    final slot = planSlotFor(d, days: data.planDays, startsOn: startsOn);
+    final index = slot.dayIndex;
+    if (!slot.isWorkout || index == null) continue;
+    out.add((
+      weekday: d.weekday,
+      day: planDayNumber(data.planDays[index], fallbackIndex: index),
+    ));
+  }
+  return out;
 }
 
 /// The values on the navy card, read from the saved plan.
@@ -384,7 +405,13 @@ class _Ready extends StatelessWidget {
   Widget build(BuildContext context) {
     final rows = planReadyRows(data.planDays);
     final workouts = _workoutNumbers(rows).length;
+    final firstWeek = planReadyFirstWeek(data);
     final notes = [
+      if (firstWeek != null)
+        firstWeek.isEmpty
+            ? 'Your first workout is on Monday.'
+            : 'First week: ${[for (final w in firstWeek) shortWeekday(w.weekday)].join(', ')}. '
+                'From Monday, your plan follows the days below.',
       if (summary.message.isNotEmpty) summary.message,
       ?note,
     ];
@@ -410,7 +437,14 @@ class _Ready extends StatelessWidget {
             rows: rows,
             workouts: workouts,
             minutes: summary.minutes,
-            first: planReadyFirstDay(rows, weekday),
+            first: firstWeek == null
+                ? planReadyFirstDay(rows, weekday)
+                : firstWeek.isEmpty
+                    ? planReadyFirstDay(rows, DateTime.monday)
+                    : firstWeek.first.day,
+            firstWeekday: firstWeek == null || firstWeek.isEmpty
+                ? null
+                : firstWeek.first.weekday,
           ),
         ],
         const SizedBox(height: 12),
@@ -606,12 +640,16 @@ class _Schedule extends StatelessWidget {
     required this.workouts,
     required this.minutes,
     required this.first,
+    this.firstWeekday,
   });
 
   final List<PlanReadyRow> rows;
   final int workouts;
   final int minutes;
   final int? first;
+
+  /// Real weekday of the first workout when it is not the row's own.
+  final int? firstWeekday;
 
   @override
   Widget build(BuildContext context) {
@@ -662,6 +700,7 @@ class _Schedule extends StatelessWidget {
                 row: row,
                 minutes: minutes,
                 first: !row.rest && row.dayNumbers.single == first,
+                firstWeekday: firstWeekday,
               ),
             ],
           ],
@@ -672,11 +711,17 @@ class _Schedule extends StatelessWidget {
 }
 
 class _DayRow extends StatelessWidget {
-  const _DayRow({required this.row, required this.minutes, required this.first});
+  const _DayRow({
+    required this.row,
+    required this.minutes,
+    required this.first,
+    this.firstWeekday,
+  });
 
   final PlanReadyRow row;
   final int minutes;
   final bool first;
+  final int? firstWeekday;
 
   @override
   Widget build(BuildContext context) {
@@ -738,7 +783,9 @@ class _DayRow extends StatelessWidget {
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        _weekdays[row.dayNumbers.single - 1],
+                        _weekdays[((first ? firstWeekday : null) ??
+                                row.dayNumbers.single) -
+                            1],
                         style: const TextStyle(
                           color: AppColors.muted,
                           fontSize: 11,

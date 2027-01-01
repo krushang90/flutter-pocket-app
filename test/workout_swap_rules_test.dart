@@ -245,6 +245,12 @@ class _App {
     await settle();
   }
 
+  /// Opens the slider and taps Swap or Skip in it.
+  Future<void> customise(String label) async {
+    await tap('Customise exercise');
+    await tap(label);
+  }
+
   /// Unmounts the screens, then lets notices and saves finish.
   Future<void> close() async {
     await tester.pumpWidget(const SizedBox());
@@ -469,7 +475,7 @@ void main() {
       final repo = _coreRepo();
       final app = await _open(tester, repo);
       expect(app.path, '/app/workout-log');
-      await app.tap('Swap');
+      await app.customise('Swap');
       expect(find.textContaining('Equipment and Core'), findsOneWidget);
       await app.tap(_busy);
       expect(find.text('Plan pick'), findsOneWidget);
@@ -488,7 +494,7 @@ void main() {
     ) async {
       final app = await _open(tester, _coreRepo(holdFirst: true));
       expect(app.path, '/app/workout-hold');
-      await app.tap('Swap');
+      await app.customise('Swap');
       await app.tap(_busy);
       app.pages.opened.clear();
       await app.tap('Leg Raise');
@@ -505,14 +511,14 @@ void main() {
       final repo = _coreRepo()
         ..swapError = ApiFailure('Swap limit reached for today (1)');
       final app = await _open(tester, repo);
-      await app.tap('Swap');
+      await app.customise('Swap');
       await app.tap(_dontLike);
       await app.tap('Forearm Plank');
       expect(find.text('Swap limit reached for today (1)'), findsOneWidget);
       expect(app.path, '/app/workout-log');
       expect(app.hidden, isEmpty);
       repo.swapError = null;
-      await app.tap('Swap');
+      await app.customise('Swap');
       await app.tap(_dontLike);
       await app.tap('Forearm Plank');
       expect(app.hidden, ['cat-crunch']);
@@ -524,7 +530,7 @@ void main() {
       tester,
     ) async {
       final app = await _open(tester, _coreRepo());
-      await app.tap('Swap');
+      await app.customise('Swap');
       await app.tap('Pain');
       await app.tap('Forearm Plank');
       expect(app.path, '/app/health-safety');
@@ -540,7 +546,7 @@ void main() {
       final repo = _coreRepo()
         ..options = {'ok': true, 'items': const [], 'message': 'From Nest'};
       final app = await _open(tester, repo);
-      await app.tap('Swap');
+      await app.customise('Swap');
       await app.tap(_busy);
       expect(find.text('From Nest'), findsOneWidget);
       for (final message in const [
@@ -550,7 +556,7 @@ void main() {
         'Can only swap a pending exercise',
       ]) {
         repo.optionsError = ApiFailure(message, statusCode: 400);
-        await app.tap('Swap');
+        await app.customise('Swap');
         await app.tap(_busy);
         expect(find.text(message), findsOneWidget);
       }
@@ -576,7 +582,7 @@ void main() {
       expect(app.path, '/app/workout-cardio');
       expect(find.textContaining('Change it before you log'), findsNothing);
       await tester.pump(const Duration(seconds: 5));
-      await app.tap('Swap');
+      await app.customise('Swap');
       expect(find.textContaining('50%'), findsNothing);
       await app.tap(_busy);
       await app.tap('Treadmill Walk');
@@ -586,7 +592,7 @@ void main() {
       );
       expect(find.text('Stationary Bicycle'), findsOneWidget);
       repo.swapError = null;
-      await app.tap('Swap');
+      await app.customise('Swap');
       await app.tap(_busy);
       await app.tap('Treadmill Walk');
       expect(app.path, '/app/workout-cardio');
@@ -612,7 +618,10 @@ void main() {
           _row('twist', 'Russian Twist'),
         ]);
         final app = await _open(tester, repo);
+        await app.tap('Customise exercise');
         expect(find.text('Swap'), canSwap ? findsOneWidget : findsNothing);
+        expect(find.text('Skip'), findsOneWidget);
+        await app.tap('Discard');
         app.active.byExerciseId['${row['id']}']!.sets.first.status =
             SetStatus.done;
         tester
@@ -620,11 +629,18 @@ void main() {
             .markNeedsBuild();
         await app.settle();
         final before = repo.calls.length;
-        for (final label in [if (canSwap) 'Swap', 'Skip']) {
-          await app.tap(label);
-          expect(find.text(_closed), findsOneWidget);
-          await tester.pump(const Duration(seconds: 5));
-          await app.settle();
+        // Equipment and Core keep the set stepper; the others have nothing left.
+        final sets = name == 'log' || name == 'hold';
+        expect(
+          find.text('Customise exercise'),
+          sets ? findsOneWidget : findsNothing,
+        );
+        if (sets) {
+          await app.tap('Customise exercise');
+          expect(find.byTooltip('More sets'), findsOneWidget);
+          expect(find.text('Swap'), findsNothing);
+          expect(find.text('Skip'), findsNothing);
+          await app.tap('Discard');
         }
         expect(repo.calls.length, before);
         await app.close();
@@ -637,16 +653,16 @@ void main() {
       await app.settle();
       await app.tap('Skip rest');
       expect(app.session.swapSkipClosed('sex-crunch'), isTrue);
-      await app.tap('Swap');
-      expect(find.text(_closed), findsOneWidget);
-      expect(find.text('Why swap Crunch?'), findsNothing);
+      await app.tap('Customise exercise');
+      expect(find.text('Swap'), findsNothing);
+      expect(find.text('Skip'), findsNothing);
       await app.close();
     });
   });
 
   group('3-skip offer', () {
     Future<void> skip(_App app) async {
-      await app.tap('Skip');
+      await app.customise('Skip');
       await app.tap('Skip');
       if (find.text('Skip it').evaluate().isNotEmpty) await app.tap('Skip it');
     }

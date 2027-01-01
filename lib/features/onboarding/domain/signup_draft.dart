@@ -358,7 +358,10 @@ class SignupDraft {
       equipmentIds: strings(json['equipmentIds']),
       cardioIds: strings(json['cardioIds']),
       goal: normalizeProfileGoal('${json['goal'] ?? 'stay_fit'}'),
-      planType: '${json['planType'] ?? 'full_body'}',
+      // Older drafts can hold `without_equipment`, which has no card any more.
+      planType: json['planType'] == 'without_equipment'
+          ? 'full_body'
+          : '${json['planType'] ?? 'full_body'}',
       injuries: strings(json['injuries']),
       medicalProblems: strings(json['medicalProblems']),
       doctorConsent: json['doctorConsent'] == true,

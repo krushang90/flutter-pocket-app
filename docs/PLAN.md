@@ -5,7 +5,7 @@ Rule: new features add a row here first, then Nest/Supabase, then UI. No new sta
 
 Latest inventory is Mobile Screens S00–S20, H01–H07, T09–T12, W01–W13, P01–P15, Settings T01–T08 / T13 / T15–T25. Workout plan rules follow `Workout_Plan_Goal_Wise_Final_7.pdf`. How-to texts come from `Exercise_How_To_Do_List_v3.xlsx`.
 
-Out this round: partner-gym linking/classes, Superadmin panel, FCM / local device alarms. Live store/UPI/card charge waits on merchant keys; beige QA uses sandbox pay.
+Out this round: partner-gym linking/classes, Superadmin panel, FCM. Workout reminders are local phone notifications. Live store/UPI/card charge waits on merchant keys; beige QA uses sandbox pay.
 
 | ID | Flutter route | Nest API | DB / image | Popup / copy |
 |----|---------------|----------|------------|--------------|
@@ -113,6 +113,17 @@ Routes in [`lib/app/router.dart`](../lib/app/router.dart) + signup steps in `Sig
 
 ## Goal
 Flutter Pocket **Member APK only** (`flutter-pocket-app`) — **Hybrid App** (Gym + Home dual-mode) on Nest (`pocketgym-app-beige.vercel.app/api`) + Supabase.
+
+## This run (2027-01-01) — Customise exercise slider
+- [x] Log, hold, cardio, Pro and Floor screens get one Customise exercise button in place of Remove set, Add set, Swap and Skip. Its slider follows the Nest row flags (`can_adjust_sets`, `can_swap`, `can_skip`, `skip_needs_confirm`, `sets_min`, `planned_sets`). Skip always asks first, and `confirm_half` is sent only after `HALF_SKIP_WARNING`. Swap reasons, swap list, 3-skip offer and redo stay. Flutter only; no APK in this round. Cardio and Pro now scroll on small phones. Analyze: 6 infos, 0 errors. Tests: 352 passed, 4 skipped. All five screens, the slider, 3 to 4 sets and the Skip pop-up were checked on the emulator with sample data; the half-skip warning in tests only.
+- [ ] Check against the live backend once `Pocketgym-app` `36e6dd3` is confirmed on beige.
+
+## This run (2027-01-01) — Muscle area without the No equipment card
+- [x] Signup's Muscle area never shows `without_equipment`, even from an old catalog cache. A saved draft with that value opens as Full Body. The No equipment training place and the forced `plan_type: without_equipment` on generate stay. Flutter only; no APK in this round. Analyze: 6 infos, 0 errors. Tests: 327 passed, 4 skipped. Not tried on a device or the live backend.
+
+## This run (2027-01-01) — Rule 9 first week
+- [x] Today's plan day comes from Nest `due_plan_day_id` / `plan_day_id` / `due_day_index`, never from `today.day_index`. Other dates follow the same first-week rules as Nest (`lib/features/home/domain/plan_calendar.dart`). Days before `starts_on` show "Before your plan" and are not missed. The miss question opens only when Nest asks for it. Workout reminders become real phone notifications on workout days. Flutter only; no APK in this round. Analyze: 6 infos, 0 errors. Tests: 320 passed, 4 skipped. Thursday start, Monday start with the miss question, first Saturday and one real reminder with the app closed were checked on the emulator with sample data.
+- [ ] Check against the live backend once the first-week Nest code is deployed, and check reminders on an iPhone.
 
 ## This run (2027-01-01) — Phone Back works like the app's back button
 - [x] The phone's Back (button and swipe) does what the top-left back button does on every screen that has one, through `PocketBackScope` in `PocketNavHeader`. Signup goes one step back, OTP and email login go to Login, exercise screens go to the workout list. Workout, Plan Setup and Settings tabs go to Home; Home closes the app. Open sheets close first. Flutter only; no release APK in this round. Analyze: 6 infos, 0 errors. Tests: 293 passed, 4 skipped. Checked with Android's Back on the emulator with sample data; signup and OTP in tests only.

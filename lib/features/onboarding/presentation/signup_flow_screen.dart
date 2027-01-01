@@ -499,11 +499,10 @@ class _StepBody extends ConsumerWidget {
         final planTypes = (optionsAsync.value?.planTypes ?? const [])
             .where((p) {
               final code = p.value;
-              if (fat) return code == 'full_body';
-              if (none) {
-                return code == 'full_body' || code == 'without_equipment';
-              }
-              return code != 'without_equipment' && code != 'custom';
+              // Old catalog caches can still send it. Generate picks it by itself.
+              if (code == 'without_equipment') return false;
+              if (fat || none) return code == 'full_body';
+              return code != 'custom';
             })
             .toList();
         return Column(
@@ -549,7 +548,6 @@ class _StepBody extends ConsumerWidget {
                     'full_body' => 'Every main muscle each week, every day',
                     'upper_body' => 'Chest, back, shoulders, arms, abs',
                     'lower_body' => 'Legs, glutes, abs',
-                    'without_equipment' => 'Bodyweight Full Body',
                     _ => null,
                   },
                   selected: draft.planType == plan.value,

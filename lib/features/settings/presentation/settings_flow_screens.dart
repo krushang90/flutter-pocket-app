@@ -6,6 +6,8 @@ import '../../../core/navigation/pocket_back.dart';
 import '../../../core/profile/height_units.dart';
 import '../../../core/profile/member_profile.dart';
 import '../../../core/network/api_exception_mapper.dart';
+import '../../../core/notifications/phone_notifications.dart';
+import '../../../core/notifications/workout_reminders.dart';
 import '../../../core/storage/pocket_ui_store.dart';
 import '../../address/data/places_provider.dart';
 import '../../address/presentation/place_fields.dart';
@@ -17,32 +19,14 @@ import '../../../core/validation/input_formatters.dart';
 import '../../../core/widgets/pocket_canvas.dart';
 import '../../../core/widgets/pocket_notice.dart';
 import '../../home/data/pocket_member_repository.dart';
+import '../../home/domain/plan_calendar.dart';
 import '../../home/presentation/member_data_controller.dart';
+import '../../home/presentation/notifications_screen.dart';
 import '../../plan_setup/data/final9_prefs_store.dart';
 import '../../workout/domain/exercise_view.dart';
 import '../../workout/presentation/exercise_thumb.dart';
 import '../../workout/presentation/favourite_actions.dart';
 import 'settings_screen.dart';
-
-String reminderPreviewCopy({required int hour, required bool emojis}) {
-  final greeting = hour >= 5 && hour < 12
-      ? 'Good morning'
-      : hour >= 12 && hour < 17
-          ? 'Good afternoon'
-          : hour >= 17 && hour < 22
-              ? 'Good evening'
-              : 'Hi';
-  final sun = emojis
-      ? (hour >= 5 && hour < 12
-          ? ' ☀️'
-          : hour >= 12 && hour < 17
-              ? ' 🌤️'
-              : hour >= 17 && hour < 22
-                  ? ' 🌙'
-                  : ' 👋')
-      : '';
-  return '$greeting$sun · Time for your workout.';
-}
 
 void _showSaveError(BuildContext context, Object error) {
   showPocketNotice(
@@ -1335,8 +1319,18 @@ class WorkoutRemindersScreen extends ConsumerWidget {
     final prefs = ref.watch(final9PrefsProvider).prefs;
     final ui = ref.watch(pocketUiProvider);
     final times = ui.weekdayTimes.isEmpty
-        ? {for (final day in _days) day: day == 'Sun' ? 'Off' : 'Usual'}
+        ? {for (final day in _days) day: 'Usual'}
         : ui.weekdayTimes;
+    final dash = ref.watch(memberDashboardProvider).value;
+    final week = dash == null || !dash.hasActivePlan
+        ? const <String>[]
+        : [
+            for (var i = 1; i <= 7; i++)
+              if (dash
+                  .slotFor(dash.todayDate.add(Duration(days: i - dash.todayDate.weekday)))
+                  .isWorkout)
+                shortWeekday(i),
+          ];
     final split = times.values.any((value) => value != 'Usual');
     return _SettingsScaffold(
       title: 'Workout reminders',
@@ -1348,17 +1342,34 @@ class WorkoutRemindersScreen extends ConsumerWidget {
             subtitle: 'On plan days only',
             value: prefs.reminderEnabled,
             onChanged: (v) async {
-              await ref.read(final9PrefsProvider.notifier).patch(
-                    prefs.copyWith(reminderEnabled: v),
-                    markDirty: false,
-                  );
-              try {
-                await ref.read(pocketMemberRepositoryProvider).putMemberSettings({
-                  'reminders_on': v,
-                });
-              } catch (_) {}
+              final container = ProviderScope.containerOf(context, listen: false);
+              final saved = await ref
+                  .read(final9PrefsProvider.notifier)
+                  .saveReminder(on: v);
+              if (!saved) {
+                if (context.mounted) {
+                  showPocketNotice(context, 'Could not save. Try again.', error: true);
+                }
+                return;
+              }
+              if (!v) return;
+              final allowed = await PhoneNotifications.request();
+              container.invalidate(localNoticeStateProvider);
+              if (!allowed && context.mounted) {
+                showPocketNotice(
+                  context,
+                  'Phone notifications are off. Turn them on in your phone settings to get reminders.',
+                );
+              }
             },
           ),
+          if (week.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              'This week: ${week.join(', ')}',
+              style: const TextStyle(color: AppColors.muted, height: 1.35),
+            ),
+          ],
           const SizedBox(height: 12),
           const PocketFieldLabel('Usual time'),
           InkWell(
@@ -1368,10 +1379,12 @@ class WorkoutRemindersScreen extends ConsumerWidget {
                 initialTime: TimeOfDay(hour: prefs.reminderHour, minute: prefs.reminderMinute),
               );
               if (picked == null) return;
-              await ref.read(final9PrefsProvider.notifier).patch(
-                    prefs.copyWith(reminderHour: picked.hour, reminderMinute: picked.minute),
-                    markDirty: false,
-                  );
+              final saved = await ref
+                  .read(final9PrefsProvider.notifier)
+                  .saveReminder(hour: picked.hour, minute: picked.minute);
+              if (!saved && context.mounted) {
+                showPocketNotice(context, 'Could not save. Try again.', error: true);
+              }
             },
             child: Container(
               width: double.infinity,

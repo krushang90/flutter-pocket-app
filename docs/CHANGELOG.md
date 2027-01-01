@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## 2027-01-01 — Customise exercise slider
+- **What:** Log, hold, cardio, Pro and Floor screens have one Customise exercise button instead of Remove set, Add set, Swap and Skip. Its slider has Discard / Done, Swap, the set count and Skip, each shown only when the Nest row flag allows it; the button hides when nothing is allowed. The count starts at `planned_sets`, never goes below `sets_min` or the sets already done, and is saved on Done. Skip always asks first; the half-skip warning comes only from Nest `HALF_SKIP_WARNING`, and only then is `confirm_half: true` sent. Without the flags (older server) the app uses its own rules.
+- **Fixed:** A changed set count was lost when the workout was loaded again. Cardio and Pro did not scroll, so their bottom buttons were out of reach on small phones.
+- **Why:** Client request, for the new Nest customise flags (`Pocketgym-app` `36e6dd3`).
+- **Risk:** Medium. Touches every exercise screen. Cardio and Pro skips can now show the half-skip warning too. Nest marks an exercise done on its first logged set, so one left halfway can show as done after the app is reopened; this was already so. Checked on the emulator with sample data, not on a real phone or the live backend. Not in a `dist` APK yet.
+
+## 2027-01-01 — Muscle area without the No equipment card
+- **What:** Signup's Muscle area never shows the No equipment card (`without_equipment`), even when an old catalog cache still sends it. Members who train without equipment see Full Body only. An unfinished signup saved with the old choice opens as Full Body. The No equipment card on Where do you train? stays.
+- **Why:** Client request. Nest `GET /catalog/options` no longer lists it in `plan_types`.
+- **Risk:** Low. Generate is unchanged and still sends `plan_type: without_equipment` when the place is none or there is no strength equipment. Checked in tests only, not on a device or the live backend. Not in an APK yet.
+
+## 2027-01-01 — Rule 9 first week and real workout reminders
+- **What:** Today's workout comes from Nest `due_plan_day_id` / `plan_day_id` / `due_day_index`, never from `today.day_index`. Home, Workout, the week strip, day detail, week plan, both calendars and Plan Ready follow the same first-week dates as Nest (`plan_calendar.dart`): Day 1 on the start day, no workout on the first Sunday, normal weeks from Monday. Days before `starts_on` show "Before your plan" and are not counted as rest or missed. Without the new fields the app uses the normal weekly calendar.
+- **Reminders:** Workout reminders are now real phone notifications, planned 14 days ahead on workout days only and cleared on logout. On / Off and the usual time are saved in Nest member settings. New packages `flutter_local_notifications` and `timezone`; Android now compiles with SDK 37.
+- **Fixed:** The miss question could open from an old saved answer; now it opens only when Nest sends `missed_day_index` outside the first week. Opening a day from the plan list showed another date's stats. Sunday showed Off in reminder settings when nothing was saved.
+- **Why:** Client request, for the new backend first-week rule.
+- **Risk:** Medium. Touches every screen that shows plan days. Needs the first-week Nest code live on beige, which is not confirmed. Android can show a reminder up to about an hour late, because exact alarms need an extra permission. Reminders stop after 14 days if the app is not opened. Checked on the emulator with sample data; not on a real phone, an iPhone or the live backend. Not in a `dist` APK yet.
+
 ## 2027-01-01 — Phone Back works like the app's back button
 - **What:** The phone's Back (button and swipe) runs the same action as the top-left back button on every screen that has one (`PocketBackScope`, used by `PocketNavHeader`). Signup goes one step back and keeps the answers, its first step and OTP go to Login, and exercise screens go to the workout list. The Email tab on Login goes to the Mobile tab. Workout, Plan Setup and Settings tabs go to Home; Home closes the app. An open sheet closes first.
 - **Fixed:** Back closed the app from signup, OTP, the tabs and pages with nothing below them.
